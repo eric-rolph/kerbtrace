@@ -1,8 +1,8 @@
-// node-beam Soft-Body JBeam Node-Beam Deformation Engine for the player AR-01.
+// Soft-Body Node-Beam Deformation Engine for the player AR-01.
 //
-// A 220-node (5 × 4 × 11) anatomical F1 lattice with ~1,223 typed structural,
+// A 220-node (5 × 4 × 11) anatomical lattice with ~1,223 typed structural,
 // shear, cross, and cross-zone attachment beams encloses the car body. Each node
-// is tagged with its FIA/motorsport structural zone (rigid survival cell,
+// is tagged with its structural zone (rigid survival cell,
 // progressive accordion nose cone, cantilevered carbon front/rear wings, hollow
 // sidepods, engine cover, diffuser, Venturi floor).
 //
@@ -186,7 +186,7 @@ function classifyAnatomicalZone(x, y, z) {
   if (z < -1.55 && y > 0.18) return "rear_wing";
   if (z < -1.55) return "diffuser";
 
-  // FIA Survival Cell (cockpit monocoque around driver, steering column & halo mounts)
+  // Survival Cell (cockpit monocoque around driver, steering column & halo mounts)
   if (ax < 0.36 && z >= -0.45 && z <= 0.72 && y >= 0.16 && y <= 0.56) return "survival_cell";
   if (ax < 0.36 && z >= -0.45 && z <= 1.35 && y > 0.16) return "survival_cell";
 
@@ -462,7 +462,7 @@ export class Crumple {
     }
 
     // ---- 3. Part-aware BIND_K = 4 vertex binding --------------------------
-    // Holds the FIA survival cell & suspension hardpoint sockets fixed in chassis
+    // Holds the survival cell & suspension hardpoint sockets fixed in chassis
     // space while giving full mobility to nose, front/rear wings, sidepods & diffuser.
     const { smoothstep } = THREE.MathUtils;
     const nearIdx = new Int32Array(BIND_K);
