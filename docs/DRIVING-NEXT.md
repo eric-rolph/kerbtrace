@@ -1345,7 +1345,7 @@ An independent reviewer read the first version and reported 2 blockers, 11 major
 
 ## 20. Tyre lab of 30 December: what it changed
 
-`C:/path/to/tyre-bench notes`: external source's tyre lab, 450 tests on the sample GT slick and 166 on its rain tyre, against Apex's own bench. A GT tyre is not an F1 tyre and reference model is a model, not a measurement, so only shapes and ratios are taken, and every number below stays an estimate with a better base than before.
+`tyre-bench notes`: external source's tyre lab, 450 tests on the sample GT slick and 166 on its rain tyre, against Apex's own bench. A GT tyre is not an F1 tyre and reference model is a model, not a measurement, so only shapes and ratios are taken, and every number below stays an estimate with a better base than before.
 
 | Plan said | Lab shows | Now in the plan | Where |
 |---|---|---|---|
