@@ -187,6 +187,6 @@ describe("a ledger from before the cup", () => {
     expect(await post(event, "a", 85_500, START + 2)).toMatchObject({ improved: true, rank: 1, total: 2 });
     expect(events()).toHaveLength(2);
     expect(cupOf(START + 5)).toBe(1157);
-    expect(POINTS).toHaveLength(8);
+    expect(POINTS).toHaveLength(10);
   });
 });

@@ -1145,7 +1145,10 @@ export class AIRaceManager {
     const quali = grid ?? (qualifyingLapMs > 15_000 && this._qualiField?.key === this._fieldKey() ? this._qualiField : null);
     if (quali) this.basePace = quali.basePace;
     const rivals = quali?.rivals ?? this._field(this.gridMeta.rivals, qualifyingLapMs ?? playerBestMs, referenceMs);
-    const totalCars = rivals.length + 1;
+    // Who misses the start is drawn once. A race that is driven on brings its own list, and its people have their places.
+    const real = this.settings.failures !== false;
+    this.absent = grid ? grid.absent ?? [] : real ? missingAtStart(rivals, seed) : [];
+    const totalCars = rivals.length + 1 + (grid ? this.absent.length : 0), starters = rivals.length - (grid ? 0 : this.absent.length);
 
     // The grid: everybody where his qualifying lap puts him, the player too if he has set one
     const reversed = this.settings.gridOrder === "reversed";
@@ -1160,9 +1163,7 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
-    const real = this.settings.failures !== false;
-    this.absent = real ? missingAtStart(rivals, seed) : [];
-    this._breaks = real ? breakdowns(rivals.length - this.absent.length, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
+    this._breaks = real ? breakdowns(starters, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -1202,7 +1203,7 @@ export class AIRaceManager {
     let rCursor = 0;
     for (let slot = 0; slot < totalCars; slot++) {
       if (slot === this.playerGridSlot) continue;
-      const prof = sortedRivals[rCursor++];
+      const prof = grid?.slots ? rivals[grid.slots.indexOf(slot)] : sortedRivals[rCursor++];
       if (!prof || this.absent.some((a) => a.who === prof)) continue; // his place on the grid stays empty
       const pose = computeGridSlot(this.track, slot, this.geom);
       const mesh = this._meshPool.get(carKey(prof)) ?? null;

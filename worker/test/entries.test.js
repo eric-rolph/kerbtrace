@@ -73,3 +73,18 @@ describe("entries and results", () => {
     expect(M.getStandings("Me").find((r) => r.id === c.id)).toMatchObject({ retired: true, why: "gearbox" });
   });
 });
+
+describe("a race with a gap on its grid that is driven on later", () => {
+  it("finds the same people in the same places, and nobody else goes missing", async () => {
+    const { gridOf } = await import("../public/js/race-save.js");
+    for (const seed of [10, ...many(400, (s) => s).filter((s) => missingAtStart(start(s).M._field(field), s).length > 0).slice(0, 12)]) {
+      const { M } = start(seed), saved = { grid: { rivals: M.cars.map((c) => structuredClone(c.profile)), basePace: M.basePace, slot: M.playerGridSlot, slots: M.cars.map((c) => c.gridSlot), absent: structuredClone(M.absent) } };
+      const on = new AIRaceManager(track, {});
+      on.setupRace({ rivals: saved.grid.rivals }, M.settings, { wet: false, playerBestMs: 0, grid: gridOf(saved) });
+      expect(on.cars.map((c) => [c.id, c.gridSlot])).toEqual(M.cars.map((c) => [c.id, c.gridSlot]));
+      expect(on.absent.map((a) => a.who.id)).toEqual(M.absent.map((a) => a.who.id));
+      expect(on.playerGridSlot).toBe(M.playerGridSlot);
+      expect(on._breaks).toEqual(M._breaks);
+    }
+  });
+});
