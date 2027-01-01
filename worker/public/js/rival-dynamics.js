@@ -3,6 +3,8 @@
 // and collisions change momentum even when the driver wants the exact opposite.
 import { CAR as SPEC, DRS, HYBRID, lateralAt, onCar } from "./car-data.js";
 import { CAR, boostAccel, brakeAccel, engineAccel } from "./rival-pace.js";
+import { drivelineShare, measuredBoost, measuredPull } from "./rival-launch.js";
+import { HOLD_RPM } from "./driveline-data.js";
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const AXLE = 1.30; // half wheelbase in vehicle.c
@@ -50,13 +52,23 @@ export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, mot
   const front = af * inv, rear = ar * inv;
   const fyF = 0.5 * side * front, fyR = 0.5 * side * rear;
   const ay = fyF + fyR;
-  const ice = Math.max(0, engineAccel(v, wet) + drag) * launch * (1 - 0.24 * c.damage);
-  const assist = Math.min(motor * boostAccel(v), c.energy * HYBRID.capacityJ * 0.93 / (dt * u * CAR.mass));
+  const share = c.driveline ? drivelineShare(v) : 0;
+  let pull = engineAccel(v, wet), extra = boostAccel(v);
+  if (share > 0) {
+    pull += (measuredPull(v, wet) - pull) * share;
+    extra += (measuredBoost(v, wet) - extra) * share;
+  }
+  const ice = Math.max(0, pull + drag) * (c.driveline ? 1 : launch) * (1 - 0.24 * c.damage);
+  const assist = Math.min(motor * extra, c.energy * HYBRID.capacityJ * 0.93 / (dt * u * CAR.mass));
   // Combined slip. Braking uses both axles. Only the rear is driven. Air
   // resistance acts on the body and never consumes tyre grip.
   const backLeft = Math.sqrt(Math.max(0, 1 - rear * rear));
   const decel = 0.5 * stop * (backLeft + Math.sqrt(Math.max(0, 1 - front * front)));
-  const drive = Math.min(ice + assist, 0.85 * side * backLeft);
+  // A standing start measures longitudinal grip on the rear axle
+  // directly. Use the remaining share of the tyre in a corner.
+  const longitudinal = Math.max(.85 * side, (pull + drag) * gripScale * share);
+  const pedal = c.driveline ? launch : 1;
+  const drive = Math.min(ice + assist, longitudinal * backLeft) * pedal;
   const fx = clamp(demand, -decel, drive);
   const ax = fx - resistance;
   const throttle = clamp(fx / Math.max(0.6, ice + assist), 0, 1);
@@ -90,7 +102,9 @@ export function rivalGear(c) {
   while (g + 1 < ratios.length && rpm * ratios[g] >= SPEC.shiftUpRpm) ++g;
   while (g > 0 && rpm * ratios[g] < SPEC.shiftDownRpm && rpm * ratios[g - 1] < SPEC.shiftUpRpm) --g;
   c.gear = g + 1;
-  c.rpm = clamp(rpm * ratios[g], 1150, SPEC.redlineRpm);
+  const launching = c.driveline && c.launchAge > 0 && c.launchAge < 4 && g === 0;
+  const wheel = launching ? rpm * (1 + c.wheelspin) : rpm;
+  c.rpm = clamp(wheel * ratios[g], launching ? HOLD_RPM : 1150, SPEC.redlineRpm);
 }
 
 function reach(fx, fz, x, z, halfL = CAR_HALF_L, halfW = CAR_HALF_W) {

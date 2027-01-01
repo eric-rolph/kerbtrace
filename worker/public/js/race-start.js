@@ -27,8 +27,8 @@ const pairOffset = i => ROW * (i >> 1) + (i & 1) * PAIR;
 
 // A speed for each station that even the outside row can follow. Brake
 // before the corner, including when the brake point is on the previous lap.
-function paceMap(g, wet, count, short) {
-  const v = new Float32Array(g.S), limit = (wet ? 130 : 155) / 3.6;
+function paceMap(g, wet, count, short, extra = 0) {
+  const v = new Float32Array(g.S), limit = (wet ? 130 : 155) / 3.6 + extra;
   // Hold corner pace until the *last* car clears the bend. Otherwise
   // the back row accelerates into the tightest part of a hairpin.
   const behind = (short ? pairOffset(count - 1) : FILE * (count - 1)) + 6;
@@ -71,14 +71,15 @@ export class RaceStart {
     this.elapsed = 0;
     this.debt = null;
     this.atBack = false;
-    this.notice = "";
+    this.warningSec = 0;
+    this.runUpWarned = false;
   }
 
   // Letting go of a control counts once, at the falling edge. The
   // automatic clutch holds a car revving on the throttle alone.
   brakeReleased(raw, lit) {
     const held = raw.brake > .15 || Boolean(raw.handbrake);
-    const early = this.held && !held && lit >= 3 && raw.throttle > .35;
+    const early = this.held && !held && lit > 0 && raw.throttle > .35;
     this.held = held;
     return !!early;
   }
@@ -99,10 +100,23 @@ export class RaceStart {
     // Keep the missed box vacant. The other drivers have already chosen
     // lanes, so changing their order now would have them swap sides.
     this.atBack = true;
-    p.slot = tail.slot + 1;
+    // Starting rank is saved with the race. Only the physical marks
+    // keep the vacant station. Never save a ninth rank for eight cars.
+    this.rows.splice(p.slot, 1);
+    for (let i = p.slot; i < this.rows.length; ++i) {
+      const b = this.rows[i];
+      // A reassignment is not a pass. Only a fresh overtake after this
+      // car has gone by should open a give-back case.
+      b.over = p.d > b.d + 3;
+      b.car.gridSlot = b.slot = i;
+    }
+    p.slot = this.rows.length;
+    p.station = tail.station + 1;
+    p.reassigned = true;
+    this.rows.push(p);
     p.box = tail.box - 8;
     const sm = this.at(p.box, -tail.grid.lat);
-    p.grid = { pos: [sm.x, sm.y + .9, sm.z], yaw: Math.atan2(sm.tx, sm.tz),
+    p.grid = { slot: p.slot, pos: [sm.x, sm.y + .9, sm.z], yaw: Math.atan2(sm.tx, sm.tz),
       lat: -tail.grid.lat, sampleIdx: sm.idx, s: p.box+this.length };
     r.playerGridSlot = p.slot;
     r.onRadio?.("We missed the formation. Stay at the back.", "engineer");
@@ -127,6 +141,33 @@ export class RaceStart {
     for (const b of this.rows) if (b.car && r.stewards.owes(b.car.idx)) { this.debt = b; break; }
   }
 
+  // The row, not a particular pedal position, is the reference. The
+  // driver may catch up, then must bleed off the closing speed before
+  // green. A completed pass is dealt with by the give-back rule alone.
+  _holdPace(dt) {
+    const p = this.you;
+    if (!this.rolling || this.front < -440 || this.runUpFined) return;
+    const gap = p.target - p.d;
+    if (gap > 10) this.leftGap = true;
+    const excess = p.v - Math.max(p.speed, this.want);
+    if (this.debt || this.atBack && gap > 10 || excess < 1.5) {
+      this.warningSec = 0;
+      if (gap < 3) this.leftGap = false;
+      return;
+    }
+    if (this.leftGap && gap < 18 && excess > 3) {
+      this.warningSec += dt;
+      if (!this.runUpWarned && this.warningSec > .2) {
+        this.runUpWarned = true;
+        this.race.onRadio?.("Ease off. Hold formation speed until green.", "engineer");
+      }
+      if (this.warningSec > 1.7 && gap < 1) {
+        this.race.stewards.startPace(this.race);
+        this.runUpFined = true;
+      }
+    }
+  }
+
   // Between rolling green and the line passing is free on the outside.
   // A pair starts in different lanes, so judge a completed pass, not
   // fractions of a metre as two cars straighten out of a bend.
@@ -146,18 +187,41 @@ export class RaceStart {
 
   _protect(p, d, line, dt, room) {
     const you = this.you, along = d - you.d;
-    // A straggler, or somebody taking his place back. Leave the space
-    // on the side he already occupies. Only steer within the white lines.
-    if (!p.dodge && you.actual != null && Math.abs(you.d-you.target) > 5 &&
-        Math.abs(along) < 12 + .9*Math.abs(p.v - you.v) && Math.abs(you.actual-line) < 2.7) {
-      p.dodge = line > you.actual ? 1 : -1;
+    // Start moving while a slowing car still has a whole car length
+    // behind it. In a pair the other row opens a second lane as well.
+    const lag = you.target - you.d, closing = p.v - you.v;
+    // Judge a lag relative to the assigned station. Other rows are
+    // naturally faster as the line closes up into pairs.
+    const slowing = you.speed - you.v > .75 && you.v < p.v;
+    const gaining = lag > 4 || lag > .35 && slowing && along > -9;
+    const overlap = Math.abs(along) < 12 + .9*Math.abs(closing);
+    const converging = gaining && (along < 5.7 || closing < -.5) ||
+      lag < -4 && (along > -5.7 || closing > .5);
+    if (!p.dodge && overlap && converging && Math.abs(you.actual-line) < 2.7) {
+      // A driver regaining a row from behind will move to the same
+      // side as the painted marks. Leave that side open early, before
+      // the rows part and a second change of direction becomes unsafe.
+      if (lag > 12 && (Math.abs(you.actual) < .85 || you.actual * you.grid.lat > 0))
+        p.dodge = -Math.sign(you.grid.lat);
+      else if (Math.abs(you.actual) > .7) p.dodge = -Math.sign(you.actual);
+      else p.dodge = line > you.actual ? 1 : -1;
     }
-    if (!p.dodge) return line;
-    const clear = Math.abs(along) > 12 && (p.speed-you.v)*along > 0;
-    const want = clear ? line : clamp(p.dodge > 0 ? Math.max(line, you.actual+2.85) :
-      Math.min(line, you.actual-2.85), -room, room);
-    const next = p.lat + clamp(want-p.lat, -4*dt, 4*dt);
+    const outside = Math.abs(line) > 1.5 && (lag > .35 && slowing || Math.abs(lag) > 3) &&
+      Math.abs(along) < 23 + .9*Math.abs(closing) && line * you.actual < 0;
+    if (!p.dodge && !outside && !p.open) return line;
+    p.open = outside;
+    const clear = p.dodge && (Math.abs(along) > 9 && closing*along > 0 ||
+      Math.abs(lag) < 2.5 && Math.abs(along) > 6 && !slowing);
+    const direction = p.dodge || Math.sign(line);
+    const offset = p.dodge ? 2.75 : 5.85;
+    const paired = p.dodge && Math.abs(line) > 1.5 && direction*line < 0;
+    const bound = paired ? room - 2.67 : room;
+    const want = clear || (!p.dodge && !outside) ? line : clamp(direction > 0 ?
+      Math.max(line, you.actual+offset) : Math.min(line, you.actual-offset), -bound, bound);
+    const rate = p.dodge ? 3.45 : 4;
+    const next = p.lat + clamp(want-p.lat, -rate*dt, rate*dt);
     if (clear && Math.abs(line-next) < .01) p.dodge = 0;
+    if (!p.dodge && !outside) p.open = Math.abs(next-line) > .01;
     return next;
   }
 
@@ -166,12 +230,15 @@ export class RaceStart {
     if (this.mode === "standing") { this.stage = "lights"; return null; }
     const short = this.mode === "short";
     this.pace = paceMap(r.geom, r.wet, r.cars.length + 1, short);
+    // A straggler can still be braking for a hairpin when the rest of
+    // the field is already flat out. Read the limit at the car too.
+    this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
     this.stage = short ? "forming" : "formation";
     this.moving = true;
     this.rows = Array.from({ length: r.cars.length + 1 }, (_, i) => {
       const grid = this.gridPose(r.track, i, r.geom);
       return { grid, box: grid.s - L, car: r.cars.find(c => c.gridSlot === i),
-        slot: i, d: 0, lat: grid.lat, v: 0, latV: 0, target: 0 };
+        slot: i, station: i, d: 0, lat: grid.lat, v: 0, target: 0 };
     });
     this.you = this.rows[r.playerGridSlot];
     this.pole = this.rows[0].box;
@@ -264,15 +331,16 @@ export class RaceStart {
     const close = short ? 1 : smooth((this.front + near*.79) / (.65*near));
     for (let i = 0; i < this.rows.length; ++i) {
       const p = this.rows[i], c = p.car;
-      const home = this.pole - p.box, train = FILE*p.slot;
+      const home = this.pole - p.box, train = FILE*p.station;
       const initial = home + leave*(train-home);
-      let d = this.front - initial - close*((this.rolling ? pairOffset(p.slot) : home) - initial);
+      let d = this.front - initial - close*((this.rolling ? pairOffset(p.station) : home) - initial);
       const side = Math.max(1-separate, open);
       const width = r.track.width[r.idxAt(wrap(d, L))];
       const room = width*.5-1.38;
       const line = Math.sign(p.grid.lat)*Math.min(Math.abs(p.grid.lat), room)*side;
       const lat = dt && c ? this._protect(p, d, line, dt, room) : line;
-      const v = dt ? (d - p.target) / dt : 0;
+      const v = dt && !p.reassigned ? (d - p.target) / dt : this.v;
+      p.reassigned = false;
       const latV = dt ? (lat - p.lat) / dt : 0;
       p.drive = dt ? clamp((v - (p.speed || 0)) / dt, -4, 4) : 0;
       p.target = d; p.lat = lat; p.speed = v;
@@ -324,7 +392,11 @@ export class RaceStart {
     const left = p.box - p.d;
     const vmax = stop && left < 42 ? Math.min(Math.sqrt(6.9 * Math.max(0, left)), Math.max(0, left * 1.5)) : 50;
     let want = clamp(p.speed + clamp(.85*dxGoal, -9, 9), 0, vmax);
-    if (this.debt) want = Math.min(want, Math.max(0,this.debt.v-6));
+    if (dxGoal > 6) want = Math.min(want, this.rejoin[this.race.idxAt(p.d)]);
+    if (this.rolling && this.front > -440 && dxGoal > 3) {
+      want = Math.min(want, p.speed + 2.55 + .32*(dxGoal - 3));
+    }
+    if (this.debt) want = Math.min(want, Math.max(0, this.debt.v-6));
     this.want = want;
     const lead = Math.max(6, 4.5 + .37*v);
     const at = this.at(p.d+lead, p.lat + (p.slide || 0)*.30);
@@ -374,6 +446,7 @@ export class RaceStart {
         "One lap complete. Stop in the marked box.", "engineer");
     }
     this._order(dt);
+    this._holdPace(dt);
     r._formationStep(dt, sim, state);
     if (this.rolling && this.front >= this.greenAt) {
       this.release(sim);
@@ -402,6 +475,7 @@ export class RaceStart {
       : this.rolling && !this.race.sc.inLane ? "Follow the safety car" : "Lead the field";
     if (this.debt) order = "Give the place back to " + code;
     else if (close || (!front && this.rolling && !this.race.sc.inLane && gap < 9)) order = "Too close · ease off";
+    else if (this.warningSec > .2 && !this.runUpFined) order = "Ease off · no run-up";
     else if (this.atBack && error > 10) order = "Join at the back";
     else if (stop && left < 36) {
       if (left < -1.25) order = "Past your box · skip to lights";
@@ -415,7 +489,7 @@ export class RaceStart {
     else if (this.stage === "forming" && this.rolling) order = "Hold " + side + " row until green";
     else if (this.v > 8 && Math.abs(error) < 2 && p.v < this.want - 2.5) order = "Hold " + speed + " km/h";
     this.gap = front || this.rolling && !this.race.sc.inLane ? Math.max(0, gap) : null;
-    this.caution = !!this.debt || close || p.v > this.want + 3 || error < -3;
+    this.caution = !!this.debt || this.warningSec > .2 || close || p.v > this.want + 3 || error < -3;
     return order;
   }
 
@@ -453,6 +527,7 @@ export class RaceStart {
     r.playerPassedHalf = false;
     for (const c of r.cars) {
       c.launchElapsed = c.launchDelay;
+      c.launchAge = 7;
       c.passedHalf = false;
     }
     sim.setWear?.(r.tyreWearRate);

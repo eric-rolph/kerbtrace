@@ -223,6 +223,13 @@ export class Stewards {
     this._say(PLAYER, "yellow", 'Give the place back to ' + this._code(from) + '.', 0);
   }
 
+  startPace(race) {
+    if (this.mode === "off") return;
+    this._race = race;
+    this._t = race.raceElapsedMs * .001;
+    this._fine(PLAYER, this.player, "delta", "Took a run-up before green");
+  }
+
   startStep(dt) {
     if (this._cases.length) this._giveBack(this._race, dt);
   }

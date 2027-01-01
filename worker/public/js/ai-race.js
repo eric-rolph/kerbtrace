@@ -27,6 +27,8 @@ import {
 import { CAR as SPEC } from "./car-data.js";
 import { raceLifeFactor } from "./tyre-life.js";
 import { mediumLaps } from "./surface-map.js";
+import { hasDriveline, startPedal } from "./rival-launch.js";
+import { HOLD_RPM } from "./driveline-data.js";
 import { PART_FLAG } from "./sim.js";
 import { CAR_HALF_W, CAR_HALF_L, driveRival, rivalGear, carContact, strikeRival, barrierIndex } from "./rival-dynamics.js";
 import { RaceStory } from "./race-story.js";
@@ -1174,6 +1176,9 @@ export class AIRaceManager {
       : this.settings.stewards ?? (this.basePace < 1 / levelFactor(30) ? "warnings" : "full"));
 
     // With only a few laps to go nobody stops and everybody is on the same tyre
+    const driveline = hasDriveline(this.track.bytes);
+    const level = levelFromSettings(this.settings) ?? 45;
+    const cautionAtStart = clamp((80-level)/65, 0, 1);
     const DRY_COMPOUNDS = this.totalLaps >= 5 ? ["S", "M", "S", "M", "H", "S", "M"] : ["S"];
     // On a circuit whose tyres have a life the race matches it to its distance (tyre-life.js); "real" is the other choice.
     this.tyreWearRate = tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
@@ -1265,7 +1270,7 @@ export class AIRaceManager {
         incidentCaution: 0,
         spinTimer: 0,
         spinVelYaw: 0,
-        launchBite,
+        launchBite, driveline, cautionAtStart, launchAge: 0, wheelspin: 0,
         launchDelay: 0.12 + (1 - prof.optimism) * 0.16 + ((slot * 37) % 11) * 0.011 + this._rand() * 0.06,
         launchElapsed: 0,
         tactic: "hold",
@@ -3309,7 +3314,7 @@ export class AIRaceManager {
 
       if (c.launchElapsed < c.launchDelay) {
         c.launchElapsed += dt;
-        c.rpm = 5400 + (c.launchBite - 1) * 2400;
+        c.rpm = c.driveline ? HOLD_RPM : 5400 + (c.launchBite - 1) * 2400;
         c.throttle = 0.72;
         c.brake = 0.35;
         c.ax = 0;
@@ -4031,7 +4036,8 @@ export class AIRaceManager {
 
       const drsZone = !this.wet && !neutral ? this._findActiveDrsZone(c.s) : null;
       c.drs = drsZone !== null && c.v > 38 && absKNow < 0.0065 && c.braking < 0.1 && targetV > c.v;
-      const launch = 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
+      const launch = c.driveline ? startPedal(c, dt)
+        : 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
       const motor = neutral ? 0 : c.boostOn ? 1 : c.deploy;
       const demand = (targetV - c.v) / CONTROL_SEC;
 

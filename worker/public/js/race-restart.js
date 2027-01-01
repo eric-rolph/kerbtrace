@@ -51,7 +51,7 @@ export function endHere(race) {
 /** A rival on the grid once more: whole, still and with the lap he begins. */
 function place(race, c, pose, behind, lap) {
   const L = race.geom.totalLen, still = { v: 0, vLat: 0, ax: 0, ay: 0, slipYaw: 0, crab: 0, yawRate: 0, lift: 0, lightSec: 0, steerRad: 0, pitch: 0, roll: 0, gear: 1, prevGear: 1, rpm: 3800,
-    throttle: 0, prevThrottle: 0, damage: 0, smoking: false, spinTimer: 0, spinVelYaw: 0, spinTurns: 0, shownSpin: 0, incidentCaution: 0, launchElapsed: 0, tactic: "hold", defendTimer: 0, atkOn: false, atkIdx: -2,
+    throttle: 0, prevThrottle: 0, damage: 0, smoking: false, spinTimer: 0, spinVelYaw: 0, spinTurns: 0, shownSpin: 0, incidentCaution: 0, launchElapsed: 0, launchAge: 0, wheelspin: 0, tactic: "hold", defendTimer: 0, atkOn: false, atkIdx: -2,
     atkPhase: 0, atkCool: 0, stalkIdx: -2, stalkDist: 0, shy: 0, recovered: 0, wingOpen: 0, boostOn: false, drs: false, draftLevel: 0, dirtyAirLevel: 0, brakeGlow: 0, overrunPop: 0, slipKind: 0, slipT: 0, slipNext: 0,
     lapDirty: false, offRoad: false, yieldTo: 0, giveBackTimer: 0, blueFlagTimer: 0, pressure: 0, lockupTimer: 0, lockupSide: 0, cornerYieldAx: Infinity, laneBrakeLimited: false, brakeZoneLocked: false,
     pitPhase: "track", pitReason: "", pitComing: "", pitChecked: 0, pitTimer: 0, pitHold: 0, pitThrough: false, pitWork: true, pitWait: 0, pitSide: 0, pitProg: 0, pitAt: 0, rejoin: 0, pitCrossedSF: false, pitPrevAlong: -999,
