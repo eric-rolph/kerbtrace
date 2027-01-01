@@ -139,7 +139,8 @@ Read the [architecture](docs/ARCHITECTURE.md) for the details and the [developme
 
 | I want to | Go to |
 | --- | --- |
-| Design and drive my own circuit | [Make a circuit](docs/DEVELOPMENT.md#make-a-circuit) |
+| Draw a circuit in Blender and drive it | [Drive a circuit you drew](docs/CIRCUIT-IMPORT.md) |
+| Generate a circuit | [Make a circuit](docs/DEVELOPMENT.md#make-a-circuit) |
 | Build the physics to WebAssembly | [Build the physics](docs/DEVELOPMENT.md#build-the-physics) |
 | Race in the native Rust client | [Run the native client](docs/DEVELOPMENT.md#run-the-native-client) |
 | Run the tests and benchmarks | [Reproduce the checks](docs/DEVELOPMENT.md#reproduce-the-checks) |
