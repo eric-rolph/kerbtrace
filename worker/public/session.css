@@ -680,6 +680,10 @@ body.ai-race-mode h1 { font-size: min(5.8vw, 8.0vh); margin: .6vh 0 1.0vh -.02em
 @media (max-width: 700px) { .rcKept button { min-height: 40px; } }
 .rcNote { margin: -2px 0 0 60px; font-size: 12px; line-height: 1.35; color: #9fc8d4; }
 .rcNote[hidden], .rcInline[hidden] { display: none !important; }
+.rcLink { padding: 2px 4px; border: 0; background: none; color: #59e1d6; font: inherit; text-decoration: underline; cursor: pointer; }
+.rcLink[hidden] { display: none; }
+.roundTable .teamDot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; }
+.roundTable tr.cut td { border-top: 2px solid #e1261c; }
 @media (max-width: 700px) {
   #rcLaps { flex-wrap: wrap; }
   #rcLaps button { flex: 1 1 22%; }
@@ -709,6 +713,9 @@ body.ai-race-mode h1 { font-size: min(5.8vw, 8.0vh); margin: .6vh 0 1.0vh -.02em
   font: 600 12px/1.15 var(--mono); color: #dce4f0;
   transition: background-color 180ms ease;
 }
+#raceTower.many #rtList { gap: 0; }
+#raceTower.many #rtList li { height: 16px; padding-block: 0; font-size: 11px; }
+#raceTower.many #rtList :is(.rtGap, .rtDelta) { font-size: 11px; }
 #rtList li.you { background: rgba(240,56,46,.24); color: #fff; box-shadow: inset 2px 0 0 #ff4638; }
 #rtList li.ov-flash { background: rgba(52,224,130,.26); }
 #rtList li.you.ov-flash { background: rgba(89,225,214,.30); }

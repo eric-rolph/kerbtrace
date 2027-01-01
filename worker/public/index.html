@@ -261,10 +261,12 @@
       <div class="rcRow">
         <span class="rcLbl">Format</span>
         <div class="rcPills" id="rcFormat" role="group" aria-label="Race format">
+          <button type="button" data-val="weekend">Weekend</button>
           <button type="button" data-val="qualify_race">Qualify first</button>
           <button type="button" data-val="straight" aria-pressed="true">Race</button>
         </div>
       </div>
+      <p id="rcWeekend" class="rcNote" role="status" hidden><span id="rcWeekendNote"></span> <button type="button" id="rcWeekendNew" class="rcLink" hidden>Start over</button></p>
       <div class="rcRow" id="rcGoalRow" hidden>
         <span class="rcLbl">Goal</span>
         <div class="rcPills" id="rcGoal" role="group" aria-label="Your goal for this race"></div>
@@ -290,6 +292,9 @@
               <button type="button" data-val="6">P6</button>
               <button type="button" data-val="7">P7</button>
               <button type="button" data-val="8">P8</button>
+              <button type="button" data-val="12">P12</button>
+              <button type="button" data-val="16">P16</button>
+              <button type="button" data-val="22">P22</button>
             </div>
           </div>
           <div class="rcRow">
