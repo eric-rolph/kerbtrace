@@ -79,6 +79,11 @@ typedef struct Road
 	struct RoadState* state;
 	struct Relief* relief; // surface_relief.c, SIM_FEATURE_RELIEF only
 	struct Water* water;   // water.c, SIM_FEATURE_WATER only
+	// Several cars on one road (docs/SEVERAL-CARS.md). Every car after the
+	// first drives on a copy of this struct with its own `car`; NULL is the
+	// first car. `cars` is the list of them, in the circuit's own struct only.
+	struct RoadCar* car;
+	struct RoadCar* cars;
 } Road;
 
 typedef struct RoadQuery

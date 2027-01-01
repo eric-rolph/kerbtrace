@@ -108,9 +108,7 @@ struct Water
 	float line, beside;			// mean depth of the last round of the sweep: in the driest pair of wheel tracks, and 3 m and more beside the driven line
 	float sum_line, sum_beside; // of this round
 	uint32_t n_line, n_beside;
-	float tyre[SIM_WHEEL_COUNT]; // depth under each tyre, settled
-	float fit_speed[SIM_WHEEL_COUNT], fit_tread[SIM_WHEEL_COUNT];
-	uint32_t fit_kind[SIM_WHEEL_COUNT];
+	WaterTyres tyres; // of the first car; the others have theirs in RoadCar
 	float* film;  // mm, the state
 	float* slope; // mm at 1 mm/h
 	float* pocket;
@@ -154,6 +152,18 @@ static float sColumn( float half, float lateral )
 {
 	float c = ( lateral + half + W_BEYOND ) * ( (float)W_COLUMNS / ( 2.0f * ( half + W_BEYOND ) ) ) - 0.5f;
 	return sClamp( c, 0.0f, (float)( W_COLUMNS - 1u ) );
+}
+
+// The tyres of the car this struct belongs to, and a row as it meets it.
+static WaterTyres* sTyres( const Road* r )
+{
+	return r->car != NULL ? &r->car->wet : &r->water->tyres;
+}
+
+static const float* sRow( const Road* r, uint32_t row )
+{
+	int32_t slot = road_car_holds( r, row );
+	return slot >= 0 ? r->car->film[slot] : r->water->film + (size_t)row * W_COLUMNS;
 }
 
 int water_on( const Road* r )
@@ -359,7 +369,7 @@ void water_reset( Road* r )
 		return;
 	}
 	w->sweep = 0u;
-	memset( w->tyre, 0, sizeof( w->tyre ) );
+	memset( w->tyres.depth, 0, sizeof( w->tyres.depth ) );
 	w->ground = 0.0f;
 	w->line = w->beside = 0.0f;
 	size_t cells = (size_t)w->rows * W_COLUMNS;
@@ -406,6 +416,47 @@ int32_t water_weather( Road* r, const SimWeatherPoint* points, uint32_t count )
 	return 1;
 }
 
+// Rain on a row of `film`, or its drying, since the last time round.
+static void sRain( const struct Water* w, uint32_t row, float* film, float rain )
+{
+	float dt = (float)w->rows * SIM_DT;
+	float drain = sClamp( dt * ( 1.0f / W_DRAIN ), 0.0f, 1.0f );
+	const float *slope = w->slope + (size_t)row * W_COLUMNS, *pocket = w->pocket + (size_t)row * W_COLUMNS;
+	// As sFull, with what is the same for the whole row taken out.
+	const float root = w->root, wet = sClamp( w->now.rain * ( 1.0f / W_POCKET_RAIN ), 0.0f, 1.0f ), falls = rain * dt,
+				dries = w->dry * dt;
+	for ( uint32_t k = 0; k < W_COLUMNS; ++k )
+	{
+		float d = film[k];
+		if ( rain <= 0.0f && d <= 0.0f )
+		{
+			continue;
+		}
+		float full = slope[k] * root;
+		full = ( full > W_HELD ? full : W_HELD ) + pocket[k] * wet;
+		if ( d < full )
+		{
+			if ( rain > 0.0f )
+			{
+				d += falls * ( 1.0f + W_GATHER * pocket[k] );
+				d = d > full ? full : d;
+			}
+			else
+			{
+				d -= dries;
+			}
+		}
+		else
+		{
+			// Running off. A hollow keeps its water and only dries.
+			float keep = rain > 0.0f ? full : W_HELD + pocket[k];
+			d -= d > keep ? ( d - keep ) * drain : 0.0f;
+			d -= rain > 0.0f ? 0.0f : dries;
+		}
+		film[k] = d < 0.002f ? 0.0f : d;
+	}
+}
+
 // One row per tick, the weather ten times a second.
 void water_step( Road* r, uint32_t tick )
 {
@@ -425,41 +476,14 @@ void water_step( Road* r, uint32_t tick )
 		w->ground = sClamp( w->ground + ( rain > 0.0f ? rain : -w->dry ) * dt, 0.0f, 1.0f );
 	}
 	uint32_t row = w->sweep;
-	float dt = (float)w->rows * SIM_DT;
-	float drain = sClamp( dt * ( 1.0f / W_DRAIN ), 0.0f, 1.0f );
-	size_t at = (size_t)row * W_COLUMNS;
-	// As sFull, with what is the same for the whole row taken out.
-	const float root = w->root, wet = sClamp( w->now.rain * ( 1.0f / W_POCKET_RAIN ), 0.0f, 1.0f ), falls = rain * dt,
-				dries = w->dry * dt;
-	for ( size_t i = at; i < at + W_COLUMNS; ++i )
+	sRain( w, row, w->film + (size_t)row * W_COLUMNS, rain );
+	uint32_t slot = road_car_slot( r, row );
+	for ( RoadCar* c = r->cars; c != NULL; c = c->next )
 	{
-		float d = w->film[i];
-		if ( rain <= 0.0f && d <= 0.0f )
+		if ( c->row[slot] == row + 1u )
 		{
-			continue;
+			sRain( w, row, c->film[slot], rain );
 		}
-		float full = w->slope[i] * root;
-		full = ( full > W_HELD ? full : W_HELD ) + w->pocket[i] * wet;
-		if ( d < full )
-		{
-			if ( rain > 0.0f )
-			{
-				d += falls * ( 1.0f + W_GATHER * w->pocket[i] );
-				d = d > full ? full : d;
-			}
-			else
-			{
-				d -= dries;
-			}
-		}
-		else
-		{
-			// Running off. A hollow keeps its water and only dries.
-			float keep = rain > 0.0f ? full : W_HELD + w->pocket[i];
-			d -= d > keep ? ( d - keep ) * drain : 0.0f;
-			d -= rain > 0.0f ? 0.0f : dries;
-		}
-		w->film[i] = d < 0.002f ? 0.0f : d;
 	}
 	if ( ( row & 3u ) == 0u )
 	{
@@ -486,16 +510,16 @@ static float sDepth( const Road* r, const RoadQuery* q, uint32_t i, uint32_t nex
 	uint32_t k = (uint32_t)c, k1 = k + 1u < W_COLUMNS ? k + 1u : k;
 	float t = c - (float)k;
 	u = sClamp( u, 0.0f, 1.0f );
-	const float *a = w->film + (size_t)i * W_COLUMNS, *b = w->film + (size_t)next * W_COLUMNS;
+	const float *a = sRow( r, i ), *b = sRow( r, next );
 	return ( 1.0f - u ) * ( a[k] + t * ( a[k1] - a[k] ) ) + u * ( b[k] + t * ( b[k1] - b[k] ) );
 }
 
 void water_fit( const Road* r, int wheel, uint32_t compound, float pressure_bar, float tread )
 {
-	struct Water* w = r->water;
-	w->fit_kind[wheel] = compound == SIM_COMPOUND_RAIN ? 2u : ( compound == SIM_COMPOUND_INTERMEDIATE ? 1u : 0u );
-	w->fit_speed[wheel] = 6.35f * ( 1.0f / 3.6f ) * sqrtf( pressure_bar > 0.2f ? 100.0f * pressure_bar : 20.0f );
-	w->fit_tread[wheel] = sClamp( tread, 0.0f, 1.0f );
+	WaterTyres* t = sTyres( r );
+	t->fit_kind[wheel] = compound == SIM_COMPOUND_RAIN ? 2u : ( compound == SIM_COMPOUND_INTERMEDIATE ? 1u : 0u );
+	t->fit_speed[wheel] = 6.35f * ( 1.0f / 3.6f ) * sqrtf( pressure_bar > 0.2f ? 100.0f * pressure_bar : 20.0f );
+	t->fit_tread[wheel] = sClamp( tread, 0.0f, 1.0f );
 }
 
 float water_keeps( uint32_t kind, float mm, float speed, float float_speed, float tread )
@@ -524,21 +548,21 @@ float water_keeps( uint32_t kind, float mm, float speed, float float_speed, floa
 float water_contact( const Road* r, const RoadQuery* q, int wheel, uint32_t i, uint32_t next, float u, float speed,
 					 float* wet )
 {
-	struct Water* w = r->water;
 	float d = sDepth( r, q, i, next, u );
-	float* under = &w->tyre[wheel];
+	WaterTyres* t = sTyres( r );
+	float* under = &t->depth[wheel];
 	*under += ( d - *under ) * ( SIM_DT / W_SETTLE_S );
 	*wet = water_wet( *under );
-	return 1.0f - water_keeps( w->fit_kind[wheel], *under, speed, w->fit_speed[wheel], w->fit_tread[wheel] );
+	return 1.0f - water_keeps( t->fit_kind[wheel], *under, speed, t->fit_speed[wheel], t->fit_tread[wheel] );
 }
 
 // The pit lane is open asphalt without a line.
 float water_open( const Road* r, int wheel, float speed, float* wet )
 {
-	struct Water* w = r->water;
-	w->tyre[wheel] += ( w->ground - w->tyre[wheel] ) * ( SIM_DT / W_SETTLE_S );
-	*wet = water_wet( w->tyre[wheel] );
-	return 1.0f - water_keeps( w->fit_kind[wheel], w->tyre[wheel], speed, w->fit_speed[wheel], w->fit_tread[wheel] );
+	WaterTyres* t = sTyres( r );
+	t->depth[wheel] += ( r->water->ground - t->depth[wheel] ) * ( SIM_DT / W_SETTLE_S );
+	*wet = water_wet( t->depth[wheel] );
+	return 1.0f - water_keeps( t->fit_kind[wheel], t->depth[wheel], speed, t->fit_speed[wheel], t->fit_tread[wheel] );
 }
 
 // Share of a contact that is wet: whole from the film the texture holds.
@@ -549,7 +573,7 @@ float water_wet( float mm )
 
 float water_under( const Road* r, int wheel )
 {
-	return water_on( r ) ? r->water->tyre[wheel] : 0.0f;
+	return water_on( r ) ? sTyres( r )->depth[wheel] : 0.0f;
 }
 
 float water_air( const Road* r )
@@ -584,7 +608,8 @@ void water_pass( const Road* r, uint32_t row, float half, float lateral, float p
 	float c = sColumn( half, lateral );
 	uint32_t k = (uint32_t)c;
 	float t = c - (float)k;
-	float* film = w->film + (size_t)row * W_COLUMNS;
+	int32_t slot = road_car_take( r, row );
+	float* film = slot >= 0 ? r->car->film[slot] : w->film + (size_t)row * W_COLUMNS;
 	// Away from the line; on it to both sides by the half the tyre runs in.
 	int out = lateral < r->line[row] ? -1 : 1;
 	sThrow( film, k, passes * ( 1.0f - t ), out );
@@ -632,6 +657,11 @@ float water_now( const Road* r, uint32_t which )
 	}
 }
 
+uint64_t water_tyre_hash( uint64_t h, const Road* r )
+{
+	return water_on( r ) ? gen3_fnv( h, sTyres( r )->depth, sizeof( r->water->tyres.depth ) ) : h;
+}
+
 uint64_t water_hash( uint64_t h, const Road* r )
 {
 	if ( !water_on( r ) )
@@ -642,7 +672,7 @@ uint64_t water_hash( uint64_t h, const Road* r )
 	const float slow[2] = { w->ground, w->road_c };
 	h = gen3_fnv( h, w->points, w->count * sizeof( SimWeatherPoint ) );
 	h = gen3_fnv( h, slow, sizeof( slow ) );
-	h = gen3_fnv( h, w->tyre, sizeof( w->tyre ) );
+	h = water_tyre_hash( h, r );
 	const unsigned char* p = (const unsigned char*)w->film;
 	for ( size_t i = 0; i < (size_t)w->rows * W_COLUMNS / 2u; ++i )
 	{
