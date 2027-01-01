@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Scene, ShaderLib } from "../public/vendor/three.module.js";
 import { buildCar } from "../public/js/car.js";
+import { AIRaceManager, GRID_MAX } from "../public/js/ai-race.js";
+import { pickCast } from "../public/js/rival-pace.js";
 import { RivalWheels } from "../public/js/rival-wheels.js";
 
-const scene = new Scene(), fleet = new RivalWheels(scene);
+const scene = new Scene(), fleet = new RivalWheels(scene, 8);
 const cars = [0xed3b31, 0x2255cc].map((c, i) => {
   const car = buildCar(c, 1, true, false, null, { rival: true, movingHubs: true });
   car.position.set(i * 5, 0, i * 20);
@@ -83,5 +85,17 @@ describe("the wheels of the field", () => {
     expect(seen(-30, 50)).toEqual(masks);
     expect(seen(-200, 50)).toEqual(masks.map(() => 0));
     expect(seen(-200, 8)).toEqual(masks);
+  });
+
+  it("gives tyres, rims and spokes to every car of a full grid", () => {
+    const scene = new Scene(), race = { scene, heroAssets: null, _meshPool: new Map(), playerTeam: { id: "valenza" } };
+    AIRaceManager.prototype.ensureFleetPool.call(race, pickCast(GRID_MAX - 1, "valenza"));
+    const field = [...race._meshPool.values()];
+    expect(field.length).toBe(GRID_MAX - 1);
+    for (const car of field) car.visible = true;
+    scene.updateMatrixWorld(); scene.onBeforeRender();
+    for (const axle of ["front", "rear"]) for (const part of ["tire", "alloy", "spokes"]) {
+      expect(race._fleetWheels.group.children.find((m) => m.name === `Rival wheels / ${axle} ${part}`).count, axle + " " + part).toBe(2 * field.length);
+    }
   });
 });
