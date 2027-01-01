@@ -35,7 +35,7 @@ function readCode(text, kind) {
     checkSdp(sdp);
     return { id: match[2], sdp };
   } catch {
-    throw Error("Paste the complete Apex " + name + " code from the other driver.");
+    throw Error("Paste the complete Kerbtrace " + name + " code from the other driver.");
   }
 }
 

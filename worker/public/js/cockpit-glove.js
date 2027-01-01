@@ -4,6 +4,7 @@
 // of the LEFT hand: x towards the thumb, y towards the finger tips, z out of the back of the hand, wrist at 0.
 // The right hand is the mirror image. No real maker's glove is copied: seams outside, knit back, suede palm
 // with a silicone print and the game's own name.
+import { brandText } from "./brand.js";
 import * as THREE from "../vendor/three.module.js";
 import { gripForm, WHEEL_GRIP } from "./cockpit-wheel.js";
 
@@ -599,7 +600,7 @@ function drawGlove(ctx, px, layer, team) {
   // The game's name, printed in raised rubber
   ctx.fillStyle = ink("#16181b", 215, RUBBER);
   ctx.font = "italic 900 15px Arial, Helvetica, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.save(); ctx.translate(mid, py0 + 82); ctx.rotate(-.27); ctx.scale(1.25, 1); ctx.fillText("APEX", 0, 0); ctx.restore();
+  ctx.save(); ctx.translate(mid, py0 + 82); ctx.rotate(-.27); ctx.scale(1.25, 1); brandText(ctx, 0, 0); ctx.restore();
   ctx.restore();
   // Print across the palm: a field of small hexagons, bigger pads under the knuckles and on the heel
   for (const [x0, w] of [[px0 + 2, pw / 2 - half - 5], [mid + half + 3, pw / 2 - half - 5]]) {

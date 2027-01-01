@@ -70,7 +70,7 @@ export async function traceInWorker(job) {
 
 function runWorker(job, progress, signal) {
   return new Promise((resolve,reject) => {
-    const worker = new Worker(new URL("./replay-worker.js",import.meta.url), {type:"module",name:"APEX replay"});
+    const worker = new Worker(new URL("./replay-worker.js",import.meta.url), {type:"module",name:"Kerbtrace replay"});
     function finish(value) {
       worker.terminate();
       signal.removeEventListener("abort",abort);

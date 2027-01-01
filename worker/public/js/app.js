@@ -434,7 +434,7 @@ let _infoBoardLastRawName = null;
 let _infoBoardCachedCode = "YOU";
 const _infoBoardState = {
   mode: "grid",
-  venue: ambience.userData.venue || "APEX CIRCUIT",
+  venue: ambience.userData.venue || "KERBTRACE",
   lap: 1,
   totalLaps: 1,
   flagMode: 0,

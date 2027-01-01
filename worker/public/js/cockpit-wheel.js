@@ -533,7 +533,7 @@ function labels() {
   });
   // Words on the plate and the housings
   const INK = "#e9ebee";
-  print(0, 18.6, Z_PLATE - .1, 24, 6.6, 0, 256, word("APEX", INK, "italic 900", .96));
+  print(0, 18.6, Z_PLATE - .1, 24, 6.6, 0, 256, word("KERBTRACE", INK, "italic 900", .96));
   for (const [u, , , text] of ROTARIES.slice(0, 2)) print(u, 21.6, Z_PLATE - .1, 17, 4.1, 0, 192, word(text, INK, 800));
   print(ROTARIES[2][0], -60, Z_PLATE - .1, 16, 6.4, 0, 160, word(ROTARIES[2][3], "#fff", 900, .9, "#8a3fc4"));
   print(ROTARIES[3][0], -60, Z_PLATE - .1, 16, 6.4, 0, 160, word(ROTARIES[3][3], "#fff", 900, .9, "#2a6fd6"));

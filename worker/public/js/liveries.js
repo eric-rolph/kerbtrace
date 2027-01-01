@@ -902,7 +902,7 @@ function drawCrest(pen, t, u, v, r, angle, a, b, m) {
 
 /** The game's own approval mark: a peak over a bar. */
 function drawSafetyMark(pen, zone, u, v, colour) {
-  const units = letteringWidth("APEX SAFETY", PLAIN), k = Math.min(zone.cap / 7.25, zone.len / (units + 12));
+  const units = letteringWidth("KERBTRACE", PLAIN), k = Math.min(zone.cap / 7.25, zone.len / (units + 12));
   const total = (units + 12) * k;
   const step = pen.dir * -1;
   pen.local(u - step * (total / 2 - 4.5 * k), v, 0, (c) => {
@@ -911,7 +911,7 @@ function drawSafetyMark(pen, zone, u, v, colour) {
     c.fill();
     c.fillRect(-1, 0.65, 2, 0.32);
   }, colour, pen.print);
-  pen.text("APEX SAFETY", u + step * (total / 2 - (units * k) / 2), v, units * k + 1e-6, zone.cap, 0, colour, PLAIN);
+  pen.text("KERBTRACE", u + step * (total / 2 - (units * k) / 2), v, units * k + 1e-6, zone.cap, 0, colour, PLAIN);
 }
 
 // ---------------------------------------------------------------------------
