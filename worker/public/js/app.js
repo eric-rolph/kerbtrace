@@ -3401,7 +3401,7 @@ function renderRaceTower(force = false) {
     if (isOut) {
       entry.badgeEl.hidden = false;
       entry.badgeEl.className = "rtBadge out";
-      entry.badgeEl.textContent = "OUT";
+      entry.badgeEl.textContent = r.notStarted ? "DNS" : "OUT";
     } else if (inPit) {
       entry.badgeEl.hidden = false;
       entry.badgeEl.className = "rtBadge pit";
@@ -3419,7 +3419,7 @@ function renderRaceTower(force = false) {
     }
 
     if (forming || onGrid) {
-      setText(entry.gapEl, i === 0 ? "POLE" : "");
+      setText(entry.gapEl, i === 0 && !isOut ? "POLE" : "");
       setText(entry.deltaSpan, "");
       entry.deltaSpan.className = "rtDelta";
     } else if (showQuali) {

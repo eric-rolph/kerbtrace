@@ -1407,6 +1407,7 @@ export class AIRaceManager {
         racePos: slot + 1,
         gapSec: 0,
         retired: false,
+        notStarted: false,
         wreck: WRECK_NONE,
         wreckSide: 1,
         wreckExtra: 1.7,
@@ -1986,6 +1987,10 @@ export class AIRaceManager {
   _retire(c, index, severity, nx = 0, nz = 0, lateralKick = 0, always = false) {
     if (!(always ? !c.retired && c.pitPhase === "track" : this._canRetire(c))) return false;
     c.retired = true;
+    // Keep the car for recovery and the physical station for the field.
+    // A red flag can put a starter back under the same lamps.
+    c.notStarted = this.phase === "formation" ||
+      (this.phase === "grid_lights" && !this.start?.restarts && !this.resumed);
     c.why = this._cause || "accident";
     c.yawRate = 0;
     c.wreck = WRECK_COASTING;
@@ -5398,6 +5403,7 @@ export class AIRaceManager {
       row.hurt = c.hurt ?? 0;
       row.penaltySec = this.phase === "qualifying" ? 0 : this.stewards.rivals[i].seconds;
       row.retired = c.retired;
+      row.notStarted = !!c.notStarted;
       row.why = c.retired ? c.why ?? "" : "";
       row.finishTimeMs = c.finishTimeMs;
       row.damage = c.damage;

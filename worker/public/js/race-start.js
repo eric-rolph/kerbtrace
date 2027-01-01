@@ -18,7 +18,7 @@ export function startKind(settings) {
 export function outOfStart(c) {
   if (!c) return false;
   const s = c.entry?.state;
-  return !!(c.retired || c.disqualified || s === "withdrawn" || s === "did not qualify" ||
+  return !!(c.retired || c.notStarted || c.disqualified || s === "withdrawn" || s === "did not qualify" ||
     s === "did not start" || s === "not qualified" || s === "not started" ||
     s === "retired" || s === "disqualified");
 }

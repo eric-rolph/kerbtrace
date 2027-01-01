@@ -126,6 +126,28 @@ describe("Race control", () => {
     expect(r.stewards.list().filter(d => d.seconds)).toHaveLength(1);
   });
 
+  it("keeps a non-starter for recovery without classing a red flag restart as a first start", () => {
+    for (const mode of ["standing", "formation", "short", "rolling"]) {
+      const { r, m } = prepare(mode);
+      const first = r.cars[0], box = first.gridSlot, id = r.markHurt(0);
+      expect(id).toBe(first.profile.id);
+      expect(first).toMatchObject({ gridSlot:box, retired:true, notStarted:true, why:"driver hurt" });
+      expect(r.getStandings().find(row => row.code === first.profile.code)).toMatchObject({
+        retired:true, notStarted:true, why:"driver hurt",
+      });
+      expect(r.cars.includes(first)).toBe(true);
+      expect(r.absent?.some(a => a.who === id)).toBeFalsy();
+      r.goGreen();
+      expect(first.notStarted).toBe(true);
+      r.markHurt(1);
+      expect(r.cars[1].notStarted).toBe(false);
+      r.phase = "grid_lights";
+      m.restart("lights");
+      r.markHurt(2);
+      expect(r.cars[2]).toMatchObject({ retired:true, notStarted:false });
+    }
+  });
+
   it("does not ask for a place back from a car lost before green", () => {
     for (const state of ["withdrawn", "did not qualify", "did not start", "not qualified", "not started", "retired", "disqualified"]) {
       const { r, m } = prepare("short", 3);
