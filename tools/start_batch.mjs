@@ -110,6 +110,8 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   if (r.phase !== "racing" || r.raceElapsedMs || r.playerLap !== 1 || r.cars.some(c => c.lap !== 1)) errors.push("timing");
   if (rolling && (leadOut == null || lightsOff == null || lightsOff >= leadOut || r.sc.on ||
       m.front < -150 || m.front > -49.8)) errors.push("safety car or green zone");
+  if (rolling && m.rows.some((b, i) => i > 1 && Math.abs(m.rows[i-2].target - b.target - 8) > .001 &&
+      m.rows[i-2].station + 2 === b.station)) errors.push("pair still forming at green");
   if (start === "short" && (seconds < 20 || seconds > 40)) errors.push("joining time");
   if (start === "formation" && (Math.abs(m.you.d - m.you.box) > 1.25 ||
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");

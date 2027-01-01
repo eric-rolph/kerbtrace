@@ -3,7 +3,7 @@
 // Rivals plan their line and pace in rival-pace.js, then steer and brake a
 // two-axle car in rival-dynamics.js at the player's 400 Hz physics rate.
 
-import { RaceStart } from "./race-start.js";
+import { RaceStart, outOfStart } from "./race-start.js";
 import * as THREE from "../vendor/three.module.js";
 import { circuitGuide, smoothedCurvature } from "./track.js";
 import { buildCar } from "./car.js";
@@ -3289,6 +3289,7 @@ export class AIRaceManager {
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
       if (this.phase === "grid_lights") {
+        if (outOfStart(c)) continue;
         if (c.overrunPop > 0) c.overrunPop = Math.max(0, c.overrunPop - dt * 5.8);
         // Staged 5-light standing-grid launch choreography (backward-compatible when litLights === 0)
         if (lights >= 5) {
@@ -4654,6 +4655,15 @@ export class AIRaceManager {
   // run contacts, and spend rubber at the same reduced rate as the player.
   _formationStep(dt, sim, state) {
     for (const c of this.cars) {
+      if (outOfStart(c)) {
+        // A real incident still coasts to a stop. The virtual station
+        // left behind it must never tow the damaged car back into line.
+        if (c.retired && c.wreck && c.wreck !== WRECK_REMOVED) {
+          const sample = sampleTrackAtS(this.track, this.geom, c.s, this._sampleBuf);
+          this._stepWreck(c, c.idx, sample, sample.width * .5, dt);
+        }
+        continue;
+      }
       rollWheels(c, dt);
       const k = Math.abs(this.geom.kappa[this.idxAt(c.s)]);
       const tyre = this.tyres[c.compound] ?? this.tyres.M;

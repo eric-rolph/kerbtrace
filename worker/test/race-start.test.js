@@ -111,6 +111,59 @@ describe("Race control", () => {
     expect(r.stewards.list().filter(d => d.seconds)).toHaveLength(1);
   });
 
+  it("does not ask for a place back from a car lost before green", () => {
+    for (const state of ["withdrawn", "did not qualify", "did not start", "retired", "disqualified"]) {
+      const { r, m } = prepare("short", 3);
+      const first = m.rows[0], other = m.rows[1];
+      first.car.retired = true;
+      other.v = 30;
+      position(m, 3, other.d + 4);
+      m._order(.1);
+      expect(m.debt).toBe(other);
+      const last = other.car.totalDist;
+      other.car.entry = { state };
+      m.front += 10;
+      m._line(.5);
+      m._order(16);
+      expect(m.debt).toBeNull();
+      expect(r.stewards.list().some(d => d.seconds)).toBe(false);
+      expect(m.instruction()).not.toContain(other.car.code);
+      expect(m.marker).toBeUndefined();
+      expect(other.car.totalDist).toBe(last);
+    }
+  });
+
+  it("keeps a vacant grid box without changing the driver's rank or row", () => {
+    const { r, m } = prepare("rolling", 3, 104, { gridSize: 6 });
+    for (const car of r.cars) if (car.gridSlot > 0) car.gridStation = car.gridSlot + 1;
+    r.playerGridStation = 3;
+    m.begin();
+    expect(m.rows.map(b => b.station)).toEqual([0, 2, 3, 4, 5, 6]);
+    expect(m.you.slot).toBe(2);
+    expect(m.you.grid.lat).toBeGreaterThan(0);
+    m.front = -170;
+    m._line(0);
+    expect(m.you.target - m.rows[3].target).toBeCloseTo(6.6, 5);
+    expect(m.rows[0].target - m.rows[1].target).toBeCloseTo(8, 5);
+  });
+
+  it("makes no stationary rival drive backwards when the queue spreads out", () => {
+    // Extra stations exercise the movement law even on a short entry list.
+    const { r, m } = prepare("formation", 1);
+    const pose = m.gridPose;
+    m.gridPose = (course, slot, path) => ({ ...pose(course, slot % 8, path), s:path.totalLen - 7.5*(slot+1) });
+    for (const car of r.cars) car.gridStation = car.gridSlot * 3;
+    m.begin();
+    expect(m.rows.at(-1).station).toBe(21);
+    let slowest = Infinity;
+    for (let i = 1; i <= 500; i++) {
+      m.front = m.initial + i;
+      m._line(.05);
+      for (const b of m.rows) slowest = Math.min(b.speed, slowest);
+    }
+    expect(slowest).toBeGreaterThan(0);
+  });
+
   it("does not relocate the others when a delayed driver misses the cut, even after saving and resuming", async () => {
     const { r, m } = prepare("formation", 2);
     const sim = await Sim.instantiate(wasm);

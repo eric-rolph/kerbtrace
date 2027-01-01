@@ -11,6 +11,7 @@
 //
 // Whoever was hit himself has two seconds in which nothing counts against him.
 
+import { outOfStart } from "./race-start.js";
 import { account, AT_END, atBox, byLap, due, heldWords, hold, IGNORED, intoLane, order, orderWords, overLine, stood, tooLate, wentThrough } from "./race-penalties.js";
 
 export const STEWARD_MODES = Object.freeze(["off", "warnings", "full"]);
@@ -255,7 +256,7 @@ export class Stewards {
       const margin = w.start ? .55 : CLEAR_M;
       const back = flagged !== null ? flagged === w.from : this._dist(race, w.from) > this._dist(race, w.by) + margin;
       const gone = w.from === PLAYER ? race.playerInPits || race.playerOut || race.playerCarLeft
-        : race.cars[w.from].retired || race.cars[w.from].pitPhase !== "track";
+        : race.cars[w.from].retired || race.cars[w.from].pitPhase !== "track" || w.start && outOfStart(race.cars[w.from]);
       w.left -= race.sc.on && !w.start ? dt * 0.5 : dt;
       if (flagged === null && !back && !gone && w.left > 0) continue;
       this._cases.splice(k, 1);

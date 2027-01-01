@@ -13,6 +13,15 @@ export function startKind(settings) {
   return STARTS.includes(settings.start) ? settings.start : isLong(settings.laps) ? "formation" : "standing";
 }
 
+// Entries own their classification. The start only needs to know whose
+// mark must be left empty, including a withdrawal after forming up.
+export function outOfStart(c) {
+  if (!c) return false;
+  const s = c.entry?.state;
+  return !!(c.retired || c.disqualified || s === "withdrawn" || s === "did not qualify" ||
+    s === "did not start" || s === "retired" || s === "disqualified");
+}
+
 // Do not draw from the stream used for the race, weather or drivers.
 function draw(seed, salt) {
   let x = (seed | 0) ^ salt;
@@ -126,13 +135,13 @@ export class RaceStart {
     const r = this.race, p = this.you;
     if (!this.cut && this.front >= this.cutoff) {
       this.cut = true;
-      if (this.rows.some(b => b.car && b.slot > p.slot && b.d > p.d + 3)) this._fallBack();
+      if (this.rows.some(b => b.car && !outOfStart(b.car) && b.slot > p.slot && b.d > p.d + 3)) this._fallBack();
     }
     this.debt = null;
     for (const b of this.rows) {
-      if (!b.car || b.slot >= p.slot) continue;
+      if (!b.car || b.slot >= p.slot || outOfStart(b.car)) continue;
       const passed = p.d > b.d + 3;
-      if (!b.over && passed && b.v > 4 && !b.car.retired) {
+      if (!b.over && passed && b.v > 4) {
         r.stewards.startPass(r, b.car.idx);
       }
       b.over = passed;
@@ -177,7 +186,7 @@ export class RaceStart {
     if (r.playerTotalDist >= 0) { this.checkInside = false; return; }
     for (const b of this.rows) {
       const c = b.car;
-      if (!c || !b.ahead || c.retired || c.pitPhase !== "track" || c.v < 4) continue;
+      if (!c || !b.ahead || outOfStart(c) || c.pitPhase !== "track" || c.v < 4) continue;
       if (r.playerTotalDist > c.totalDist + 3) {
         if ((lat-c.lat) * this.inside > .6) r.stewards.startPass(r, c.idx, "rolling start rules");
         b.ahead = false;
@@ -229,7 +238,6 @@ export class RaceStart {
     const r = this.race, L = this.length;
     if (this.mode === "standing") { this.stage = "lights"; return null; }
     const short = this.mode === "short";
-    this.pace = paceMap(r.geom, r.wet, r.cars.length + 1, short);
     // A straggler can still be braking for a hairpin when the rest of
     // the field is already flat out. Read the limit at the car too.
     this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
@@ -238,12 +246,14 @@ export class RaceStart {
     const atRank = new Array(r.cars.length + 1);
     for (const c of r.cars) atRank[c.gridSlot] = c;
     this.rows = Array.from({ length: atRank.length }, (_, i) => {
-      const grid = this.gridPose(r.track, i, r.geom);
-      return { grid, box: grid.s - L, car: atRank[i],
-        slot: i, station: i, d: 0, lat: grid.lat, v: 0, target: 0 };
+      // Race ranks remain contiguous even if a physical box is vacant.
+      const car = atRank[i], station = (car ? car.gridStation : r.playerGridStation) ?? i;
+      const grid = this.gridPose(r.track, station, r.geom);
+      return { grid, box: grid.s - L, car, slot: i, station, d: 0, lat: grid.lat, v: 0, target: 0 };
     });
     this.you = this.rows[r.playerGridSlot];
-    this.pole = this.rows[0].box;
+    this.pole = this.gridPose(r.track, 0, r.geom).s - L;
+    this.pace = paceMap(r.geom, r.wet, this.rows.at(-1).station + 1, short);
     // Stretch the train over enough road that the back row always moves
     // forward. A smooth step takes up to 1.5 times its average rate.
     const tail = this.rows.at(-1), train = FILE * tail.station;
@@ -315,7 +325,7 @@ export class RaceStart {
   _pace(dt) {
     const r = this.race, remaining = this.pole - this.front;
     let cap = this.pace[r.idxAt(wrap(this.front, this.length))];
-    if (this.mode !== "short" && this.rows.at(-1).target < -this.length + this.pole)
+    if (this.mode !== "short" && this.front < -this.length + this.pole + FILE*this.rows.at(-1).station)
       cap = Math.min(cap, r.pitLane?.speedLimitMps ?? 20);
     if (this.rolling) {
       // After the lights go out on the roof the pole sitter holds speed.
@@ -337,9 +347,14 @@ export class RaceStart {
     const separate = short ? 1 : smooth((away - 25) / 155);
     const near = this.approach;
     const open = short ? 1 : smooth((this.front + near) / (.39*near));
-    const close = short ? 1 : smooth((this.front + near*.79) / (.65*near));
+    // Both columns must be in place before even the earliest green.
+    // Otherwise the tail can still be accelerating to make its row.
+    const close = short ? 1 : this.rolling
+      ? smooth((this.front + near*.9) / Math.max(1, near*.9 - ZONE_IN - 30))
+      : smooth((this.front + near*.79) / (.65*near));
     for (let i = 0; i < this.rows.length; ++i) {
       const p = this.rows[i], c = p.car;
+      if (outOfStart(c)) continue;
       const home = this.pole - p.box, train = FILE*p.station;
       const initial = home + leave*(train-home);
       let d = this.front - initial - close*((this.rolling ? pairOffset(p.station) : home) - initial);
@@ -473,7 +488,7 @@ export class RaceStart {
     let front;
     for (let i = p.slot - 1; i >= 0; --i) {
       const b = this.rows[i];
-      if (!b.car || b.car.retired || b.car.disqualified) continue;
+      if (!b.car || outOfStart(b.car)) continue;
       front ??= b;
       if (file || b.lat * grid.lat > 0) { front = b; break; }
     }
@@ -541,13 +556,14 @@ export class RaceStart {
     r.playerPrevProgress = wrap(this.you.d, this.length)/this.length;
     r.playerPassedHalf = false;
     for (const c of r.cars) {
+      if (outOfStart(c)) continue;
       c.launchElapsed = c.launchDelay;
       c.launchAge = 7;
       c.passedHalf = false;
     }
     sim.setWear?.(r.tyreWearRate);
     this.checkInside = true;
-    for (const b of this.rows) if (b.car) b.ahead = b.d > this.you.d + .5;
+    for (const b of this.rows) if (b.car) b.ahead = !outOfStart(b.car) && b.d > this.you.d + .5;
     r.sc.leaveFormation();
     r.goGreen();
   }
