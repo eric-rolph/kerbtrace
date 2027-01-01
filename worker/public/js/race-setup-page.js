@@ -39,7 +39,11 @@ export function syncRaceSetup(settings, circuit) {
 export function wireRaceSetup(settings, changed) {
   const on = (id, take) => $(id)?.addEventListener("click", (e) => {
     const val = e.target.closest("button[data-val]")?.dataset.val;
-    if (val) { take(val); changed(); }
+    if (val) {
+      take(val);
+      changed();
+      if (id === "rcStart") $("rcStartNote")?.scrollIntoView?.({ block: "nearest" });
+    }
   });
   on("rcLaps", (val) => {
     settings.laps = isLong(val) ? val : Number(val) || 3;

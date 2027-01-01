@@ -39,7 +39,10 @@ export class PitBoard {
   tell(s) {
     if (!s || s.mode === "replay") return;
     const race = Number.isFinite(s.playerRank) && s.playerRank > 0 && s.totalLaps > 1, left = Math.max(0, (s.totalLaps ?? 1) - (s.lap ?? 1));
-    const a = race ? `P${s.playerRank}` : s.lastMs > 0 ? time(s.lastMs) : "GO", b = race ? `L${left}` : s.lastMs > 0 && s.bestMs > 0 ? (s.lastMs <= s.bestMs ? "BEST" : `+${((s.lastMs - s.bestMs) / 1000).toFixed(1)}`) : "";
+    const waiting = s.mode === "grid" || s.mode === "ai_race";
+    const a = race ? `P${s.playerRank}` : waiting ? "--" : s.lastMs > 0 ? time(s.lastMs) : "GO";
+    const b = race ? `L${left}` : !waiting && s.lastMs > 0 && s.bestMs > 0
+      ? (s.lastMs <= s.bestMs ? "BEST" : `+${((s.lastMs - s.bestMs) / 1000).toFixed(1)}`) : "";
     if (this.lines[0] !== a || this.lines[1] !== b) { this.lines[0] = a; this.lines[1] = b; this.next = true; }
   }
 

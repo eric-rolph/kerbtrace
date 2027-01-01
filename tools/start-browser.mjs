@@ -36,9 +36,14 @@ try {
       if (!touch) return down ? page.keyboard.down("w") : page.keyboard.up("w");
       const gas = await page.locator("#touchPad .tcPedal.gas").boundingBox();
       assert.ok(gas?.width && gas?.height, "touch pedal not visible");
+      const ring = await page.locator("#touchPad .tcSteer .tcRing").boundingBox();
+      assert.ok(ring?.width && ring?.height, "steering pad not visible");
       await touch.send("Input.dispatchTouchEvent", {
         type: down ? "touchStart" : "touchEnd",
-        touchPoints: down ? [{ x: gas.x + gas.width*.5, y: gas.y + 6, id: 1 }] : [],
+        touchPoints: down ? [
+          { x: ring.x + ring.width*.5, y: ring.y + ring.height*.5, id: 1 },
+          { x: gas.x + gas.width*.5, y: gas.y + 6, id: 2 },
+        ] : [],
       });
     }
     page.setDefaultTimeout(120000);
@@ -61,9 +66,10 @@ try {
     try {
       await page.goto(url+"#review-check",{ waitUntil:"commit" });
       await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"));
-      await page.click("#raceTab");
+      const press = async locator => skip ? locator.tap() : locator.click();
+      await press(page.locator("#raceTab"));
       const button = page.locator('#rcStart button[data-val="'+mode+'"]');
-      await button.click();
+      await press(button);
       assert.equal(await button.getAttribute("aria-pressed"),"true");
       await page.evaluate(() => __sttr.input.setLevel("easy"));
       if (mode === "short") {
@@ -74,11 +80,12 @@ try {
         if (skip) assert.ok(await page.evaluate(() => {
           const rect = id => document.getElementById(id).getBoundingClientRect();
           return rect("trackName").top >= rect("raceTab").bottom &&
-            rect("rcStart").bottom <= rect("drive").top;
+            rect("rcStartNote").bottom <= rect("drive").top &&
+            rect("rcStartNote").bottom <= rect("raceConfig").bottom;
         }), "selecting a start hid the circuit or a control");
         await shot("setup");
       }
-      await page.getByRole("button", { name:"Start race", exact:true }).click();
+      await press(page.getByRole("button", { name:"Start race", exact:true }));
       await page.waitForFunction(kind => __sttr.aiRace.start?.mode === kind &&
         __sttr.aiRace.cars.length === 7 && __sttr.canAdvance() &&
         (kind === "standing" ? __sttr.info().countdownMs < 6000 : !document.querySelector("#startGuide").hidden),
@@ -109,13 +116,15 @@ try {
           const radio = document.querySelector("#raceRadio").getBoundingClientRect();
           return box.width < 100 || box.bottom > innerHeight || radio.bottom > box.top + 1;
         }), false, "formation panel should clear radio and fit");
-        if (opt === "short") {
-          await page.click("#startFollow");
+        if (mode === "short") {
+          await press(page.locator("#startFollow"));
           assert.equal((await read()).follow,false);
-          await page.click("#startFollow");
+          await shot("manual");
+          assert.match(await page.locator("#startControl").innerText(), /Manual/);
+          await press(page.locator("#startFollow"));
           assert.equal((await read()).follow,true);
         }
-        if (skip) await page.click("#skipStart");
+        if (skip) await press(page.locator("#skipStart"));
         else {
           // Use the same 400 Hz app loop in larger wall clock slices in
           // between the drawn sections. Leave the entire last approach live.
@@ -155,8 +164,11 @@ try {
           const held = await page.evaluate(() => __sttr.input._touch);
           assert.equal(held.throttle, 1);
           assert.equal(held.boost, false);
+          assert.equal(await page.evaluate(() => __sttr.input.touch.steerId != null), true);
         }
         await shot("lights");
+        assert.equal(await page.locator("#countdown").isVisible(), true, "missing start instruction");
+        assert.doesNotMatch(await page.locator("#rtList").innerText(), /[+]\d+\.\d/);
         const radio = await page.locator("#raceRadio").innerText();
         if (await page.locator("#raceRadio").isVisible()) {
           const a = await page.locator("#raceRadio").boundingBox(), b = await page.locator("#countdown").boundingBox();

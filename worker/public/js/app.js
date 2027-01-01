@@ -3304,6 +3304,7 @@ function renderRaceTower(force = false) {
   const pName = sanitizeClientDriverName($("name").value) || "YOU";
   const rows = aiRace.getStandings(pName);
   const forming = aiRace.phase === "formation";
+  const onGrid = aiRace.phase === "grid_lights";
   let myRow = rows[0];
   for (let i = 0; i < rows.length; i++) {
     if (rows[i].isPlayer) { myRow = rows[i]; break; }
@@ -3311,7 +3312,7 @@ function renderRaceTower(force = false) {
   if (rtPosBigEl && myRow) setText(rtPosBigEl, `P${myRow.pos}`);
   if (rtLapEl) {
     setText(rtLapEl, showQuali
-      ? "Qualifying" : forming ? "Formation"
+      ? "Qualifying" : forming ? "Formation" : onGrid ? "Grid"
       : `Lap ${Math.min(aiRace.playerLap, aiRace.totalLaps)} / ${aiRace.totalLaps}`);
   }
   if (rtAiTagEl && !rtAiTagEl.hidden) rtAiTagEl.hidden = true;
@@ -3369,7 +3370,7 @@ function renderRaceTower(force = false) {
       orderChanged = true;
     }
     // A restart can draw the new grid while the previous race's rows still exist.
-    if (forming || aiRace.phase === "grid_lights") entry.flashUntil = 0;
+    if (forming || onGrid) entry.flashUntil = 0;
     else if (r.pos !== entry.prevPos) entry.flashUntil = !force && r.pos < entry.prevPos ? now + 350 : 0;
     entry.prevPos = r.pos;
     entry.li.classList.toggle("you", !!r.isPlayer);
@@ -3416,7 +3417,7 @@ function renderRaceTower(force = false) {
       entry.badgeEl.hidden = true;
     }
 
-    if (forming) {
+    if (forming || onGrid) {
       setText(entry.gapEl, i === 0 ? "POLE" : "");
       setText(entry.deltaSpan, "");
       entry.deltaSpan.className = "rtDelta";
@@ -4946,6 +4947,7 @@ function showOverlay(text, { color = "", fontSize = "", hideAfterMs = 0, head = 
   el.style.display = inTiming ? "flex" : "block";
   if (hideAfterMs) countdownHideTimer = setTimeout(() => {
     el.style.display = "none";
+    el.classList.remove("launch", "go");
     if (inTiming) startGantryWrapEl.append(el);
   }, hideAfterMs);
 }
@@ -5821,7 +5823,7 @@ async function placeField(gridResp, kept, qualifyingLapMs) {
   if (kept) return putRaceBack(kept);
   countdownMs = countdownTotalMs = m.moving ? 0 : m.lightsMs;
   if (m.moving) {
-    aiRace.onRadio?.(m.rolling ? "Follow the safety car. No passing before green." :
+    aiRace.onRadio?.(m.rolling ? "Hold your row. No passing before green." :
       "Formation lap. Hold position and return to your box.", "engineer");
     setStatus(goalNotice || "", goalNotice ? "bad" : "ok");
     return;
@@ -9990,7 +9992,9 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (countdownMs > 0) {
       currentCountdownLit = lit;
       cdEl.classList.remove("go");
-      cdEl.textContent = !isLiveAiRace() ? "Get ready" : lit < 5 ? "Wait" : "Ready";
+      const stage = lit < 5 ? "Wait" : "Ready";
+      cdEl.textContent = !isLiveAiRace() ? "Get ready" : holdingClutch ? stage + " · keep holding"
+        : raw.throttle > .1 ? stage + " · clutch held" : stage;
       ambience.userData.setStartLights?.(lit, false);
       syncStartGantry(lit, false, true);
       if (lit !== countdownLitN) {
@@ -12563,6 +12567,10 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       for (let bi = 0; bi < boardEntries.length; bi++) {
         if (boardEntries[bi].pubkey === myKeyHex) { pRank = bi + 1; break; }
       }
+    }
+    // A time-trial record is not this driver's place on the starting grid.
+    if (isLiveAiRace() && !viewer && !netField) {
+      for (const row of _infoBoardState.standings) if (row.isPlayer) { pRank = row.pos; break; }
     }
     _infoBoardState.playerRank = pRank;
     _infoBoardState.timeSec = timeSec;

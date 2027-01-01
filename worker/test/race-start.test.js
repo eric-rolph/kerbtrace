@@ -164,12 +164,33 @@ describe("Race control", () => {
     expect(slowest).toBeGreaterThan(0);
   });
 
+  it("keeps the outside partner clear until the return to the row is complete", () => {
+    const { m } = prepare("short", 4);
+    const outside = m.rows[4], inside = m.rows[5];
+    m.you.d = m.you.target;
+    m.you.actual = 2.4;
+    m.you.v = m.you.speed;
+    inside.lat = -.3;
+    inside.dodge = -1;
+    outside.lat = -3.25;
+    outside.open = true;
+    for (let i = 0; i < 40; i++) {
+      outside.lat = m._protect(outside, m.you.d + 12, -2.35, .01, 5.2);
+      expect(inside.lat - outside.lat).toBeGreaterThan(2.8);
+    }
+    inside.lat = 2.35;
+    inside.dodge = 0;
+    for (let i = 0; i < 40; i++) outside.lat = m._protect(outside, m.you.d + 12, -2.35, .01, 5.2);
+    expect(outside.lat).toBeCloseTo(-2.35, 4);
+  });
+
   it("does not relocate the others when a delayed driver misses the cut, even after saving and resuming", async () => {
     const { r, m } = prepare("formation", 2);
     const sim = await Sim.instantiate(wasm);
     sim.loadTrack(bytes);
     const report = new RaceReport();
     report.reset();
+    const originalSide = m.you.grid.lat;
     const boxes = m.rows.filter(b => b.car).map(b => [b.grid.s, b.grid.lat]);
     m.front = m.cutoff;
     m._line(.01);
@@ -177,6 +198,7 @@ describe("Race control", () => {
     m._order(.01);
     expect(m.atBack).toBe(true);
     expect(m.you.slot).toBe(7);
+    expect(m.you.grid.lat * originalSide).toBeGreaterThan(0);
     expect(m.rows.at(-1)).toBe(m.you);
     expect(r.cars.map(c => c.gridSlot)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(m.rows.slice(0, -1).map(b => [b.grid.s, b.grid.lat])).toEqual(boxes);

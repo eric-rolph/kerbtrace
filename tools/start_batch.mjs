@@ -57,6 +57,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   sim.setWear(m.moving ? .25 : r.tyreWearRate);
   let state = sim.state(), shownAt = null, leadOut = null, lightsOff = null;
   let slowest = 0, fastest = 0, maxError = 0, maxDrift = 0, falseStart = false, ticks = 0;
+  let passedBy = 0;
   const initialHeat = [sim.brakeTemp(0), sim.tireTemp(1)];
   while (m.moving && ticks++ < 320*400) {
     if (shownAt == null && !m.joining) shownAt = m.elapsed;
@@ -74,7 +75,11 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
     }
     sim.step(Math.round(u.steer*32767), Math.round(u.throttle*65535), Math.round(u.brake*65535), u.flags);
     state = sim.state();
+    const atCut = m.cut;
     m.step(DT, sim, state);
+    if (!atCut && m.cut) {
+      for (const b of m.rows) if (b.car && b.station >= slot && b.d > m.you.d + 3) ++passedBy;
+    }
     for (const b of m.rows) {
       slowest = Math.min(slowest, b.speed);
       fastest = Math.max(fastest, b.speed);
@@ -105,6 +110,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   rows.sort((a,b) => b[1] - a[1]);
   const expected = (hold || slow) && m.atBack ? rows.length : slot;
   if (!rows.every(([n,d],i) => n === i+1 && Number.isFinite(d)) || expected !== r.playerGridSlot+1) errors.push("grid order");
+  if (m.cut && Boolean(m.atBack) !== (passedBy > 0)) errors.push("cut decision");
   if (falseStart || r.stewards.list().length) errors.push("decision against a compliant driver");
   if (impulses || r.rivalContacts || r.rivalBarrierHits || r.totalContacts) errors.push("contact");
   if (r.phase !== "racing" || r.raceElapsedMs || r.playerLap !== 1 || r.cars.some(c => c.lap !== 1)) errors.push("timing");
@@ -117,7 +123,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");
   const heat = [sim.brakeTemp(0), sim.tireTemp(1)];
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
-  return { id, size, slowest, fastest, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  return { id, size, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
@@ -149,7 +155,7 @@ if (values.delayed) {
     for (const [slot, hold, mode = "rolling", wet = false, slow = false] of cases) {
       if (slot > size) continue;
       const row = await drive(id, mode, 829, slot, wet, 45, hold, slow);
-      if (id === "rot-970009" && hold >= 35 && !row.atBack) row.errors.push("missed cut");
+      if (size === 8 && id === "rot-970009" && hold >= 35 && !row.atBack) row.errors.push("missed cut");
       if (row.errors.length) {
         console.error(JSON.stringify(row));
         process.exitCode = 1;

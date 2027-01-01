@@ -4957,6 +4957,8 @@ export class AIRaceManager {
         const forming = this.start?.moving, mark = forming && this.start.marker === c;
         const width = mark ? clamp(dist * .145, 1.9, 4.5) : 1.18;
         tagSprite.scale.set(width, mark ? width * .25 : .30, 1);
+        // Point at the rear wing, not the gap above the next pair.
+        tagSprite.position.set(0, mark ? 1.07 + width * .125 : 1.42, mark ? -1.96 : 0);
         tagSprite.material.opacity = forming && !mark ? 0 : mark && dist < 80 && !c.wreck && !this.playerCarLeft ? 1 :
           c.wreck || this.playerCarLeft || dist < 4.5 ? 0.0 : dist < 9.0 ? ((dist - 4.5) / 4.5) * 0.85 : dist > 75 ? 0.0 : 0.85;
       }
@@ -5411,7 +5413,7 @@ export class AIRaceManager {
         if (aSec !== bSec) return bSec - aSec;
         return a.gridSlot - b.gridSlot;
       });
-    } else if (this.phase === "formation") {
+    } else if (this.phase === "formation" || this.phase === "grid_lights") {
       // A car drawing level during the procession has not won a place.
       // Keep the tower and the order on the road on the same grid.
       rows.sort((a, b) => a.gridSlot - b.gridSlot);
@@ -5431,7 +5433,7 @@ export class AIRaceManager {
       r.pos = i + 1;
       r.lapsDown = r.finished && leader.finished && !r.retired ? Math.max(0, leader.lapsDone - r.lapsDone) : 0;
       r.gapLabel = lapsDownLabel(r.lapsDown);
-      if (i === 0 || this.phase === "formation" || r.retired || r.disqualified) {
+      if (i === 0 || this.phase === "formation" || this.phase === "grid_lights" || r.retired || r.disqualified) {
         r.gapSec = 0;
       } else if (this.phase === "qualifying") {
         const lMs = leader.bestLapMs;

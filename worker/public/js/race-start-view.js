@@ -81,13 +81,13 @@ export class RaceStartView {
       this.device = device;
       const action = device === "wheel" ? "Throttle" : device === "touch" ? "Gas" :
         this.input.bindings.label("gas", { device }) || "Gas";
-      const take = m.rolling ? "Take over at green" : "Take over at lights out";
-      say(this.control, m.follow ? take + " · " + action : "You steer and control speed");
+      const release = m.rolling ? " at green" : " at lights out";
+      say(this.control, m.follow ? "Auto-follow · " + action + release : "Manual · You steer and set the pace");
       this.guide.classList.toggle("following", m.follow);
     }
     say(this.order, m.instruction());
-    say(this.gap, m.gap == null ? "Pole" : Math.round(m.gap) + " m ahead");
-    say(this.speed, Math.round(p.v * 3.6) + " / " + Math.round(m.want * 3.6) + " km/h");
+    say(this.gap, m.gap == null ? "Pole" : "Gap " + Math.round(m.gap) + " m");
+    say(this.speed, "Target " + Math.round(m.want * 3.6) + " km/h");
     this.guide.classList.toggle("caution", m.caution);
     this.needle.style.left = Math.round(50 + Math.min(49, Math.max(-49, (p.v-m.want)*7))) + "%";
     if (this.follow.getAttribute("aria-pressed") !== String(m.follow))

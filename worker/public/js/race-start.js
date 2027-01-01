@@ -120,13 +120,17 @@ export class RaceStart {
       b.car.gridSlot = b.slot = i;
     }
     p.slot = this.rows.length;
-    p.station = tail.station + 1;
+    // A delayed driver can still have a pair alongside. Stay on the
+    // original side when moving to the back instead of cutting across it.
+    const skip = p.grid.lat * tail.grid.lat > 0 ? 2 : 1;
+    const lat = Math.sign(p.grid.lat) * Math.abs(tail.grid.lat);
+    p.station = tail.station + skip;
     p.reassigned = true;
     this.rows.push(p);
-    p.box = tail.box - 8;
-    const sm = this.at(p.box, -tail.grid.lat);
+    p.box = tail.box - 8*skip;
+    const sm = this.at(p.box, lat);
     p.grid = { slot: p.slot, pos: [sm.x, sm.y + .9, sm.z], yaw: Math.atan2(sm.tx, sm.tz),
-      lat: -tail.grid.lat, sampleIdx: sm.idx, s: p.box+this.length };
+      lat, sampleIdx: sm.idx, s: p.box+this.length };
     r.playerGridSlot = p.slot;
     r.onRadio?.("We missed the formation. Stay at the back.", "engineer");
   }
@@ -217,8 +221,17 @@ export class RaceStart {
     }
     const outside = Math.abs(line) > 1.5 && (lag > .35 && slowing || Math.abs(lag) > 3) &&
       Math.abs(along) < 23 + .9*Math.abs(closing) && line * you.actual < 0;
-    if (!p.dodge && !outside && !p.open) return line;
-    p.open = outside;
+    // One member of a pair can be easing back in while the other is
+    // still alongside the delayed driver. Reserve that lane until the
+    // neighbouring car is back on its own side.
+    const side = Math.sign(line);
+    const other = this.rows[p.slot + (p.station & 1 ? -1 : 1)];
+    const pairedUp = this.rolling && Math.abs(line) > 1.5 && other?.car &&
+      other.station === (p.station ^ 1) && !outOfStart(other.car);
+    const space = pairedUp ? side * other.lat + 2.95 : -Infinity;
+    const hold = space > Math.abs(line);
+    if (!p.dodge && !outside && !p.open && !hold) return line;
+    p.open = outside || hold;
     const clear = p.dodge && (Math.abs(along) > 9 && closing*along > 0 ||
       Math.abs(lag) < 2.5 && Math.abs(along) > 6 && !slowing);
     const direction = p.dodge || Math.sign(line);
@@ -228,7 +241,8 @@ export class RaceStart {
     const want = clear || (!p.dodge && !outside) ? line : clamp(direction > 0 ?
       Math.max(line, you.actual+offset) : Math.min(line, you.actual-offset), -bound, bound);
     const rate = p.dodge ? 3.45 : 4;
-    const next = p.lat + clamp(want-p.lat, -rate*dt, rate*dt);
+    const safe = hold && !p.dodge ? side * Math.min(room, Math.max(space, side*want)) : want;
+    const next = p.lat + clamp(safe-p.lat, -rate*dt, rate*dt);
     if (clear && Math.abs(line-next) < .01) p.dodge = 0;
     if (!p.dodge && !outside) p.open = Math.abs(next-line) > .01;
     return next;
