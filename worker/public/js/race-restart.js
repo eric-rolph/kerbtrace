@@ -88,6 +88,7 @@ export function lineUp(race) {
   Object.assign(race.story, story);
   race._resetSpotter();
   race.phase = "grid_lights";
+  race.start?.restart("lights");
   race.resumed = true;
   race.gridClockSec = 0;
   halt.order.forEach((id, i) => {

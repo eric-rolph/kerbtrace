@@ -3152,3 +3152,40 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
   body:has(#pitMfd:not([hidden])) #map { display:none }
   #pitMfd { z-index:30 }
 }
+
+/* Race start. The target sits in the centre of the speed band. */
+#rcStart { flex-wrap:wrap }
+#rcStart button { padding-inline:5px }
+#startGuide[hidden] { display:none!important }
+#startGuide {
+  position:relative; grid-area:4/1; margin-top:7px; z-index:9;
+  width:min(354px,54cqw); box-sizing:border-box; padding:8px 10px; pointer-events:auto;
+  background:rgba(7,15,24,.93); color:#f9fbff; border-left:3px solid var(--formation-ink);
+  border-radius:4px; font-weight:600; --formation-ink:#80e6ff;
+}
+#startGuide.caution { --formation-ink:#ffc66d }
+.formationOrder, .formationStats, .formationButtons { display:flex; align-items:center; gap:9px }
+.formationOrder { font-size:16px; line-height:1.18 }
+#startPlace { color:var(--formation-ink); font:bold 16px/1.2 var(--mono) }
+.formationStats { margin:7px 0 8px; font:600 12px/1.2 var(--mono); color:#d2e0ea; white-space:nowrap }
+.formationStats > i { position:relative; flex:1; height:5px; background:linear-gradient(90deg,#526475 35%,#12b48a 35% 65%,#526475 65%) }
+#startNeedle { position:absolute; top:-3px; width:3px; height:11px; background:#fff }
+#startGuide button { flex:1; background:#21303f; color:#e4eff8; font-size:13px; font-weight:600; line-height:1.2; padding:6px; border:1px solid #48607a; border-radius:3px }
+#startGuide button:hover, #startGuide button:focus-visible { border-color:white }
+#startGuide button[aria-pressed=true] { color:#c0ffff; background:#123e48; border-color:#51cdd9 }
+#startGuide button[aria-pressed=true]::before { content:"✓ "; }
+@container race (max-width:760px) {
+  #startGuide { width:min(330px,76cqw); padding:6px 8px }
+  .formationOrder { font-size:14px }
+  .formationStats { margin:5px 0; font-size:11px }
+}
+@media (max-height:580px) {
+  #startGuide { margin-top:2px; width:min(305px,55cqw) }
+  #startGuide button { padding-block:4px }
+  #dockTC:has(#startGuide:not([hidden])) :is(#virtualMirror, .rrTag, .rrWave) { display:none }
+  #dockTC:has(#startGuide:not([hidden])) #raceRadio { padding:3px 7px; font-size:13px; max-width:48cqw }
+}
+#dockTC:has(#startGuide:not([hidden])) #cornerCue { display:none }
+@container race (max-width:540px) {
+  #startGuide { width:min(310px,92cqw); margin-top:3px }
+}

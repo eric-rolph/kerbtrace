@@ -102,6 +102,7 @@ import { DutyRadio, firstChoice, fromShelf, laneWords, showDuty, showOwed, showS
 import { endHere, lineUp, placeCar } from "./race-restart.js";
 import { RestartPage, restartTyres } from "./race-restart-view.js";
 import { readSet, writeSet } from "./tyre-sets.js";
+import { RaceStartView } from "./race-start-view.js";
 import { syncRaceSetup, wireRaceSetup } from "./race-setup-page.js";
 import { Lighting, WORLD_ATMO, applyWorldAtmosphere, askForSkyMap } from "./lighting.js";
 import { SEASON_ROUNDS, SEASON_TRIES, Season, fastestFinisher, periodOf } from "./season.js";
@@ -2374,7 +2375,7 @@ let lightsOutTick = 0;
 let launchArmed = false;
 let launchReactionMs = null;
 let gridTrigger = null;
-let gridHeldBrakeDuringBuild = false;
+let startView = null, placingField = false;
 let aiJumpStartFlagged = false;
 let aiPitSpeedingCount = 0;
 let lapTopSpeedMps = 0;
@@ -2974,9 +2975,9 @@ async function askForRestart(ev) {
   sectorTicks = [];
   prevCpMask = 0;
   renderSectors([]);
-  launchArmed = gridHeldBrakeDuringBuild = aiJumpStartFlagged = gantryFadedForLap = false;
+  launchArmed = aiJumpStartFlagged = gantryFadedForLap = false;
   countdownLitN = 0;
-  countdownMs = countdownTotalMs = 3950 + Math.round(Math.random() * 1450);
+  countdownMs = countdownTotalMs = aiRace.start.lightsMs;
   snapCamera = true;
   raceReport.resume(at.lap);
   engineer.goOn();
@@ -5031,7 +5032,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   launchArmed = false;
   launchReactionMs = null;
   gridTrigger = null;
-  gridHeldBrakeDuringBuild = false;
+  startView?.show(null);
   aiJumpStartFlagged = false;
   aiPitSpeedingCount = 0;
   lapTopSpeedMps = 0;
@@ -5552,6 +5553,7 @@ function putRaceBack(kept) {
   if (!wet) for (const wheel of wheelMeshes) wheel.userData.setCompound?.(page.compound === "H" ? "hard" : page.compound === "M" ? "medium" : "soft");
   pitMgr.setNextCompound(page.next);
   countdownMs = 0;
+  aiRace.start.restart("racing");
   ambience.userData.setStartLights?.(0, false);
   syncStartGantry(0, true, true);
   fadeStartGantryForLap();
@@ -5560,8 +5562,36 @@ function putRaceBack(kept) {
   showMenu("Race restored", `Lap ${aiRace.playerLap} of ${aiRace.totalLaps}. Choose Resume to drive on.`);
 }
 
+function endFormation(m, skip = false) {
+  startView.show(null);
+  if (skip) {
+    m.lights(sim, true);
+    startCarSetup();
+    prev = curr = gridState(sim);
+    snapCamera = true;
+  }
+  acc = 0;
+  lapWatch.reset();
+  lastOffTrack = lapLimits = false;
+  gantryFadedForLap = false;
+  if (m.stage === "lights") {
+    countdownMs = countdownTotalMs = m.lightsMs;
+    countdownLitN = 0;
+    aiRace.onRadio?.("Watch the lights.", "engineer");
+    return;
+  }
+  // Keep the moving car, tyres and controls. Only the race clock starts.
+  audio.playStartLight?.(5, true);
+  audio.trackside.event("start", car.position);
+  ambience.userData.setStartLights?.(0, false);
+  crowdLife?.notify?.("lights_out");
+  aiRace.onRadio?.("Green. Stay off the inside until the line.", "engineer");
+  showOverlay("Green", { color: "var(--good)", hideAfterMs: 1150 });
+  goLightUntil = performance.now() + 1150;
+}
+
 async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
-  if (graphicsLost || config.open || stagingGrid || balanceTest) return;
+  if (graphicsLost || config.open || stagingGrid || placingField || balanceTest) return;
   if (menu.open) menu.close();
   audio.start();
   setStatus("The cars are lining up…");
@@ -5601,9 +5631,16 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
       await new Promise((r) => setTimeout(r, 0));
     }
   } finally { stagingGrid = false; }
-  // Authentic 5-pod sequence (700 ms/pod = 3500 ms) + unpredictable 450–1900 ms lights-out hold!
-  const raceStartMs = kept ? 600_000 : 3500 + 450 + Math.round(Math.random() * 1450);
-  await resetRun({ countdownMs: raceStartMs, grid: false, keepAiRace: true });
+  // Wait for staging before starting either clock. A short rolling start
+  // also needs a few seconds of actual tyre, brake and drivetrain history.
+  placingField = true;
+  try {
+    await placeField(gridResp, kept, qualifyingLapMs);
+  } finally { placingField = false; }
+}
+
+async function placeField(gridResp, kept, qualifyingLapMs) {
+  await resetRun({ countdownMs: 600_000, grid: false, keepAiRace: true });
   ghost = null;
   ghostCurr = null;
   ghostPrev = null;
@@ -5631,15 +5668,30 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
     for (const wheel of wheelMeshes) wheel.userData.setCompound?.(firstSet === "H" ? "hard" : firstSet === "M" ? "medium" : "soft");
     pitMgr.setNextCompound(firstChoice(aiRace));
   }
-  sim.setWear?.(aiRace.tyreWearRate);
-  // Place player cleanly in their staggered starting grid slot (ABI 1.7!)
-  sim.setGridPose?.(setup.playerPose.pos[0], setup.playerPose.pos[1], setup.playerPose.pos[2], setup.playerPose.yaw);
+  const m = aiRace.start;
+  const place = (kept ? null : m.begin()) ?? setup.playerPose;
+  m.follow = aiRace.settings.followStart ?? input.level === "easy";
+  sim.setGridPose?.(...place.pos, place.yaw);
+  sim.setWear?.(m.moving ? .25 : aiRace.tyreWearRate);
   startCarSetup();
   prev = curr = gridState(sim);
+  if (m.moving) {
+    startView ??= new RaceStartView(scene, (start) => {
+      if (start === aiRace.start && isLiveAiRace() && running() && !placingField) endFormation(start, true);
+    });
+    $("countdown").style.display = "none";
+    syncStartGantry(0);
+    ambience.userData.setStartLights?.(0, false);
+    while (m.joining) {
+      prev = curr = m.runUp(sim, curr, 800);
+      if (m.joining) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    snapCamera = true;
+  }
   // Register AI car meshes into live PaintProbe before compile -> rich reflections & zero mid-drive WebGL hitches!
   // Compile with postFx._sceneRT + NoToneMapping (never bare ACESFilmic srgb compile which doubles shader count!)
   for (const m of aiRace._meshPool.values()) lighting.registerProbeReceivers?.(m);
-  if (aiRace.totalLaps >= SAFETY_CAR_LAPS) safetyCarView ??= new SafetyCarView(scene, { applyWorldAtmosphere });
+  if (aiRace.totalLaps >= SAFETY_CAR_LAPS || m.rolling) safetyCarView ??= new SafetyCarView(scene, { applyWorldAtmosphere });
   await buildShaders([...aiRace._meshPool.values(), ...(safetyCarView ? [safetyCarView.mesh] : [])], undefined, "rest"); // what only a parked car shows is for photo mode
   $("lapLabel").textContent = "Race";
   $("again").textContent = "Restart race";
@@ -5654,6 +5706,13 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
   syncTimingBottom?.();
   renderRaceTower(true);
   if (kept) return putRaceBack(kept);
+  countdownMs = countdownTotalMs = m.moving ? 0 : m.lightsMs;
+  if (m.moving) {
+    aiRace.onRadio?.(m.rolling ? "Follow the safety car. No passing before green." :
+      "Formation lap. Hold position and return to your box.", "engineer");
+    setStatus(goalNotice || "", goalNotice ? "bad" : "ok");
+    return;
+  }
   const briefing = gridBriefing(setup.playerGridPos);
   const gridCallout = briefing?.text || aiRace.getGridRadioCallout?.(setup.playerGridPos)
     || `Alright, starting P${setup.playerGridPos} on the grid — keep your eye on the lights and get a clean launch.`;
@@ -9740,7 +9799,7 @@ function raceFlags(flags, raw) {
 }
 /** Step physics by dtMs of wall time. Apart from the frame, so that tests can step it when frames are throttled. */
 function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
-  if (graphicsLost || viewer || raceReplayViewer || preparing || !started || !running()) return;
+  if (placingField || graphicsLost || viewer || raceReplayViewer || preparing || !started || !running()) return;
   const match = online?.race;
   if (match && match.phase !== "lights" && match.phase !== "live") return;
   if (countdownMs > 0) {
@@ -9783,10 +9842,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       const dtS = Math.min(0.05, dtMs * 0.001);
       const revTarget = Math.min(7350, 950 + raw.throttle * 6810) + (raw.throttle > 0.72 ? Math.sin(performance.now() * 0.055) * 140 : 0);
       gridLaunchRpm += (revTarget - gridLaunchRpm) * Math.min(1, dtS * (revTarget > gridLaunchRpm ? 9.5 : 5.5));
-      // The game holds the clutch on the grid, so the gas alone only raises the revs: no offence. Who holds the car on the
-      // brake himself and lets go of it on the gas while the lights are on has jumped the start.
-      if (holdingClutch) gridHeldBrakeDuringBuild = true;
-      else if (lit >= 3 && gridHeldBrakeDuringBuild && raw.throttle > 0.35) aiJumpStartFlagged = true;
+      if (aiRace.start.brakeReleased(raw, lit)) aiJumpStartFlagged = true;
       aiRace.stepPhysics(dtS, sim, curr, false, lit);
     } else if (!drill) {
       lastThrottle = raw.throttle;
@@ -10024,7 +10080,8 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
   const ticksBefore = ticks.length;
   while (acc >= DT_MS) {
     acc -= DT_MS;
-    if (!match && !drill && ticks.length === 0) {
+    const forming = !match && isLiveAiRace() && aiRace.start?.moving;
+    if (!forming && !match && !drill && ticks.length === 0) {
       const activeSession = rankThisRun && !runChanged ? sessionMgr.snapshotForLap() : null;
       if (rankThisRun && !activeSession) {
         rankThisRun = false;
@@ -10048,8 +10105,12 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       raw = input.sample(DT_MS / 1000, curr, frameEndMs - acc);
     }
     if (drill?.mark) easeSteering(drill.mark, raw, ticks.length);
+    if (forming) {
+      const m = aiRace.start, driver = m.controls(DT_MS * .001, sim, curr);
+      if (m.follow) { driver.source = raw.source; raw = driver; }
+    }
     lastPreLimThrottle = raw.throttle;
-    if (!match && !drill && pitMgr.pitLane) {
+    if (!forming && !match && !drill && pitMgr.pitLane) {
       pitMgr.setServiceEnabled(pitServiceAllowed());
       pitMgr.setLocalCarAhead(isLiveAiRace() ? aiRace.pitCarAhead() : null, sim.wet);
       pitMgr.filterInputs(raw, curr.speed);
@@ -10060,23 +10121,24 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     lastHandbrake = !!raw.handbrake;
     lastInputSource = raw.source ?? "keyboard";
     const q = match ? match.world.inputs[match.seat] : quantize(raw,command);
-    if (isLiveAiRace()) q.flags = raceFlags(q.flags, raw);
+    if (forming) q.flags = aiRace.start.follow ? raw.flags : q.flags & 7;
+    else if (isLiveAiRace()) q.flags = raceFlags(q.flags, raw);
     _boostHeld = match ? (q.flags & FLAG.BOOST) !== 0 : Boolean(raw.boost);
     lastSteer = q.steer / 32767;
     const status = match ? match.world.status[match.seat] : sim.step(q.steer, q.throttle, q.brake, q.flags);
     const wasOff = lastOffTrack;
     lastOffTrack = (status & STATUS.OFF_TRACK) !== 0;
-    if (lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
-    if (status & STATUS.LIMITS && !drill) lapLimits = true; // the kernel counts excursions, and the referee counts with the same kernel
-    ticks.push(q);
-    if (!match && !drill) behavior.recordTick(raw.source ?? "keyboard", raw.padTs ?? 0, q.steer);
+    if (!forming && lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
+    if (!forming && status & STATUS.LIMITS && !drill) lapLimits = true; // the kernel counts excursions, and the referee counts with the same kernel
+    if (!forming) ticks.push(q);
+    if (!forming && !match && !drill) behavior.recordTick(raw.source ?? "keyboard", raw.padTs ?? 0, q.steer);
     prev = curr;
     curr = match ? match.world.states[match.seat] : sim.state();
     audioRotors.observe(curr, sim, q, DT_MS * .001, (sim.wet ?? wet) ? 1 : 0, runCar?.bias ?? 0);
-    const told = match || drill ? null : lapWatch.step(sim, status, curr);
+    const told = match || drill || forming ? null : lapWatch.step(sim, status, curr);
     if (told) tellLap(told);
-    if (curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
-    if (launchArmed && !drill) {
+    if (!forming && curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
+    if (!forming && launchArmed && !drill) {
       if (isLiveAiRace() && aiRace.phase === "racing") raceReport.start.step(sim, curr, q);
       observeLaunch(raw, curr.speed);
     }
@@ -10112,11 +10174,12 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         : 0;
       _ffbHints.frontLock = frontLock;
     }
-    if (!match && !drill && pitMgr.pitLane) {
+    if (!forming && !match && !drill && pitMgr.pitLane) {
       const fastLaneBlocked = isLiveAiRace() ? aiRace.isPitFastLaneBlocked(pitMgr.along) : false;
       pitMgr.step(DT_MS / 1000, curr, sim, fastLaneBlocked, plannedPitCompound());
     }
-    if (isLiveAiRace()) {
+    if (forming) aiRace.start.step(DT_MS * .001, sim, curr);
+    else if (isLiveAiRace()) {
       raceReplayRec.stepWheels(curr);
       aiRace.setPlayerDrs(sim.drsOpen() > .5);
       aiRace.stepPhysics(DT_MS / 1000, sim, curr, lastOffTrack, 0);
@@ -10162,6 +10225,11 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       _ffbShiftDir = 0;
       ffb.livingRoad = livingRoad; ffb.ground(sim, roadSample.loads);
       ffb.sample(rackNm * fade * handover, DT_MS / 1000, _ffbHints);
+    }
+    if (forming) {
+      if (aiRace.start.moving) continue;
+      endFormation(aiRace.start);
+      break;
     }
     const isLapDone = (status & STATUS.LAP_COMPLETE) !== 0;
     const refPedal = (!drill && !isLiveAiRace() && ghost && ((ticks.length % 4 === 0) || isLapDone))
@@ -11143,7 +11211,8 @@ function renderFrame(now) {
 let justLooking = false; // a frame that only finds out what will be seen
 function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, lastSteer, lastOffTrack, started) {
   if (referenceLine) {
-    referenceLine.visible = !viewer && !_hurtShown && !carGivenUp && drivingLineEl.checked;
+    referenceLine.visible = !viewer && !_hurtShown && !carGivenUp && drivingLineEl.checked &&
+      !(isLiveAiRace() && aiRace.start?.moving);
     if (referenceLine.visible) referenceLine.userData.showAhead(curr.lapProgress);
   }
   const drivingPit = online?.race?.rollback?.world.pits?.[online.race.seat] ?? pitMgr;
@@ -12268,7 +12337,8 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       effects.emitEngineSmoke(_smokeAt.set(c.shown[0] - Math.sin(c.yaw) * 1.7, c.shown[1] + 0.6, c.shown[2] - Math.cos(c.yaw) * 1.7), c.v > 3 ? 1 : 0.25);
     }
   }
-  safetyCarView?.update(dtSec, aiFrame && !viewer ? aiRace.sc : null, aiRace.sc.on ? aiRace.safetyCarAt() : null, lighting.conditionKey === "night" ? 1 : 0);
+  startView?.show(aiFrame && !viewer && !placingField && !idle && !photo.active && running() ? aiRace.start : null);
+  safetyCarView?.update(dtSec, aiFrame && !viewer ? aiRace.sc : null, aiRace.sc.on || aiRace.sc.departing ? aiRace.safetyCarAt() : null, lighting.conditionKey === "night" ? 1 : 0);
   // Stamp exact world (x, y, z) coordinates onto AI audio snapshots for true 3D HRTF PannerNode positioning (zero GC)
   if (aiFrame?.nearestAudio?.length && aiRace.cars.length) {
     const na = aiFrame.nearestAudio;

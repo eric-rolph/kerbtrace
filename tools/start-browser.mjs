@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// Exercise the four actual menu choices and the assist buttons with
+// Chrome and the local practice server. Only local practice uses advance.
+//   node tools/start-browser.mjs <evidence folder> [mode ...]
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const out = process.argv[2];
+assert.ok(out, "Supply a fresh evidence folder");
+const modes = process.argv.length > 3 ? process.argv.slice(3) : ["short", "standing", "formation", "rolling", "skip"];
+await mkdir(out, { recursive: true });
+const road = fileURLToPath(new URL("../assets/tracks/rot-970009/track.bin", import.meta.url));
+const server = spawn(process.execPath, [fileURLToPath(new URL("practice.mjs", import.meta.url)), "--port", "0", "--track", road],
+  { stdio: ["ignore","pipe","inherit"], windowsHide: true });
+let browser;
+try {
+  const lines = createInterface({ input: server.stdout });
+  const [url] = (await lines[Symbol.asyncIterator]().next()).value?.match(/http:\/\/127\.0\.0\.1:\d+\//) ?? [];
+  assert.ok(url, "Practice server could not start");
+  const args = ["--mute-audio", "--enable-gpu", "--ignore-gpu-blocklist", "--renderer-process-limit=2"];
+  if (process.platform === "win32") args.push("--use-angle=d3d11");
+  browser = await chromium.launch({ channel:"chrome", args });
+  const results = [];
+  for (const opt of modes) {
+    const skip = opt === "skip", mode = skip ? "short" : opt;
+    const size = skip ? { width:844, height:390 } : { width:1440, height:900 };
+    const page = await browser.newPage({ viewport:size, hasTouch:skip, isMobile:skip, serviceWorkers:"block" });
+    const errors = [];
+    page.setDefaultTimeout(120000);
+    const shot = name => page.screenshot({ path:join(out, opt+"-"+name+".jpg"), quality:91 });
+    page.on("pageerror", err => { errors.push(String(err)); console.error(err.stack?.slice(0,480)); });
+    page.on("console", msg => { if (msg.type() === "error") console.error(msg.text().slice(0,178)); });
+    await page.route("**/*", route => {
+      const req = route.request();
+      if (req.method() !== "GET" || !req.url().startsWith(url)) return route.abort();
+      if (req.url().startsWith(url+"house/")) return route.fulfill({ json:null });
+      return route.continue();
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "getGamepads", { value:() => [] });
+      for (const id of ["serial","usb","hid","bluetooth"]) Object.defineProperty(navigator,id,{ value:undefined });
+      localStorage.setItem("sttr-race-settings", JSON.stringify({
+        laps:3, gridSize:8, chosenSlot:5, placementMode:"choose", skillMode:"club", stewards:"full", seed:1537,
+      }));
+    });
+    try {
+      await page.goto(url+"#review-check",{ waitUntil:"commit" });
+      await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"));
+      await page.click("#raceTab");
+      const button = page.locator('#rcStart button[data-val="'+mode+'"]');
+      await button.click();
+      assert.equal(await button.getAttribute("aria-pressed"),"true");
+      await page.evaluate(() => __sttr.input.setLevel("easy"));
+      if (mode === "short") {
+        await page.waitForTimeout(260);
+        await shot("setup");
+      }
+      await page.getByRole("button", { name:"Start race", exact:true }).click();
+      await page.waitForFunction(kind => __sttr.aiRace.start?.mode === kind &&
+        __sttr.aiRace.cars.length === 7 && __sttr.canAdvance() &&
+        (kind === "standing" ? __sttr.info().countdownMs < 6000 : !document.querySelector("#startGuide").hidden),
+        mode);
+      const read = () => page.evaluate(() => {
+        const h = __sttr, r = h.aiRace, m = r.start, i = h.info();
+        return { stage:m.stage, phase:r.phase, tick:i.ticks, speed:i.speed, rpm:i.rpm, penalty:r.stewards.list().length,
+          follow:m.follow, at:m.front, atGreen:m.greenAt, seconds:m.elapsed, session:r.raceElapsedMs,
+          actual:m.you?.d, error:m.you?.target-m.you?.d || 0, count:i.countdownMs,
+          pit:r.sc.pitAt, scene:!!h.scene.getObjectByName("Formation marks")?.visible,
+          sc:r.sc.phase, hits:r.totalContacts, rivalHits:r.rivalContacts, lap:r.playerLap,
+          slot:r.playerGridSlot + 1, fault:h.fault?.message, ranked:i.ranked,
+          guide:document.querySelector("#startGuide").innerText, level:h.input.level };
+      });
+      const first = await read();
+      console.log(opt, "first", JSON.stringify(first));
+      assert.equal(first.ranked, false);
+      assert.equal(first.tick,0);
+      assert.equal(first.slot,5);
+      if (mode !== "standing") {
+        assert.equal(first.follow,true);
+        assert.equal(first.scene,true);
+        await page.waitForTimeout(330);
+        await shot("drive");
+        assert.equal(await page.evaluate(() => {
+          const box = document.querySelector("#startGuide").getBoundingClientRect();
+          const radio = document.querySelector("#raceRadio").getBoundingClientRect();
+          return box.width < 100 || box.bottom > innerHeight || radio.bottom > box.top + 1;
+        }), false, "formation panel should clear radio and fit");
+        if (opt === "short") {
+          await page.click("#startFollow");
+          assert.equal((await read()).follow,false);
+          await page.click("#startFollow");
+          assert.equal((await read()).follow,true);
+        }
+        if (skip) await page.click("#skipStart");
+        else {
+          // Use the same 400 Hz app loop in larger wall clock slices in
+          // between the drawn sections. Leave the entire last approach live.
+          const advanceTo = at => page.evaluate(at => {
+            const h = __sttr, m = h.aiRace.start;
+            for (let k=0; k<1400 && m.moving && m.front < at; k++) {
+              if (!h.canAdvance()) throw Error("Input loop suspended");
+              h.advance(150);
+            }
+          }, at);
+          await advanceTo(-330);
+          await page.waitForTimeout(160);
+          console.log(opt, "approach",JSON.stringify(await read()));
+          await shot("approach");
+          await advanceTo(mode === "formation" ? -75 : -159);
+          await page.waitForTimeout(130);
+          await shot("line");
+        }
+      }
+      const lights = mode === "formation" || mode === "standing" || skip;
+      if (lights) {
+        await page.waitForFunction(() => __sttr.aiRace.phase === "grid_lights" && __sttr.info().countdownMs < 6000, null, { timeout:30000 });
+        const grid = await read();
+        assert.equal(grid.tick,0);
+        assert.equal(grid.scene,false);
+        await page.keyboard.down("w");
+        await page.waitForTimeout(940);
+        await shot("lights");
+      } else await page.keyboard.down("w");
+      await page.waitForFunction(() => __sttr.aiRace.phase === "racing" && __sttr.info().ticks >= 80, null, { timeout:24000 });
+      await shot("green");
+      await page.waitForFunction(() => __sttr.info().ticks > 650);
+      const finish = await read();
+      await page.keyboard.up("w");
+      console.log(opt, "finish", JSON.stringify(finish));
+      assert.equal(finish.phase, "racing");
+      assert.equal(finish.stage, "racing");
+      assert.equal(finish.lap, 1);
+      assert.equal(finish.penalty, 0);
+      assert.equal(finish.scene, false);
+      assert.ok(finish.speed > 4 && Math.abs(finish.session - 2.5*finish.tick) < 3);
+      assert.ok(!finish.fault);
+      assert.deepEqual(errors, []);
+      results.push({opt,first,finish});
+      await writeFile(join(out,"starts.json"), JSON.stringify(results,null,2)+"\n");
+    } catch (err) {
+      await shot("failed").catch(()=>{});
+      console.error(await page.evaluate(() => [window.__sttr?.info?.(),__sttr.aiRace.start?.stage,document.getElementById("startGuide")?.innerText]).catch(()=>null));
+      throw err;
+    } finally { await page.close(); }
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+}

@@ -3,6 +3,7 @@
 // Rivals plan their line and pace in rival-pace.js, then steer and brake a
 // two-axle car in rival-dynamics.js at the player's 400 Hz physics rate.
 
+import { RaceStart } from "./race-start.js";
 import * as THREE from "../vendor/three.module.js";
 import { circuitGuide, smoothedCurvature } from "./track.js";
 import { buildCar } from "./car.js";
@@ -328,6 +329,8 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   gridSize: 6,                // 4 | 6 | 8 total cars (player + 3..7 AI)
   laps: 3,                    // 3 | 5 | 10 | "sprint" | "quarter" | "half" | "full" (race-length.js)
   pitRules: null,             // "free" | "gp" | "1" | "2" | "3" stops; null: the usual one of the length (pit-rules.js)
+  start: null,                 // standing, formation, short or rolling. null follows race length
+  followStart: null,           // null follows the difficulty
   startTyre: "S",             // the player's first set in a long dry race: "S" | "M" | "H"
   skillMode: "adaptive",      // "adaptive" | "rookie" | "club" | "pro" | "alien"
   aggressionPreset: "realistic", // "realistic" | "clean" | "balanced" | "aggressive"
@@ -1469,6 +1472,7 @@ export class AIRaceManager {
     this._resetSpotter();
     this.active = true;
     this.phase = "grid_lights";
+    this.start = new RaceStart(this, seed, computeGridSlot, sampleTrackAtS, projectWorldToTrack);
 
     return {
       playerPose,
@@ -1749,6 +1753,7 @@ export class AIRaceManager {
   /** Release standing start brakes on Lights Out! */
   goGreen() {
     if (!this.active) return;
+    if (this.start) { this.start.moving = false; this.start.stage = "racing"; }
     if (this.resumed) { goAgain(this); return; }
     this.phase = "racing";
     this.raceElapsedMs = 0;
@@ -1764,7 +1769,7 @@ export class AIRaceManager {
     this.playerOutLapTimer = 0;
     this._lastPlayerPitLap = 0;
     this._lastPlayerPitMs = -Infinity;
-    this._resetVsc();
+    this._resetVsc(false, this.sc.departing);
     this.sessionSectorBestsMs.fill(Infinity);
     this.playerSectorStates.fill(0);
     for (let i = 0; i < this.cars.length; i++) {
@@ -1790,7 +1795,7 @@ export class AIRaceManager {
     this._resetSpotter();
   }
 
-  _resetVsc(keepRescue = false) {
+  _resetVsc(keepRescue = false, leaving = false) {
     this.vsc.active = false;
     this.vsc.remainingSec = 0;
     this.vsc.targetSpeedMps = 0;
@@ -1798,7 +1803,7 @@ export class AIRaceManager {
     this._vscCooldownSec = 0;
     this._vscEndingAnnounced = false;
     this._slipToldMs = this._stuckToldMs = -1e9;
-    this.sc.reset();
+    if (!leaving) this.sc.reset();
     this.story.reset();
     this._incidentTimes.fill(-999);
     this._incidentCars.fill(-99);
@@ -2163,6 +2168,27 @@ export class AIRaceManager {
     at.tx = sm.tx; at.ty = sm.ty; at.tz = sm.tz; at.sx = sm.sx; at.sy = sm.sy; at.sz = sm.sz;
     at.lean = -sm.kappa * this.sc.v * this.sc.v;
     at.steer = -sm.kappa * 2.85;
+    const P = this._pitPath;
+    if (P && this.sc.inLane) {
+      // Continue down the measured entry, blending across the join instead
+      // of tracing the circuit through the dividing wall.
+      const wps = this.pitLane.waypoints, d = Math.min(P.len, Math.max(0, this.sc.pitAt - this.sc.v*(this._backSec ?? 0)));
+      let i = 0;
+      while (i + 2 < wps.length && P.cum[i+1] < d) ++i;
+      const t = (d - P.cum[i]) / Math.max(.001, P.cum[i+1] - P.cum[i]);
+      const a = wps[i], b = wps[i+1], weight = Math.min(1, d/12);
+      at.x += (a[0] + (b[0]-a[0])*t - at.x)*weight;
+      at.y += (a[1] + (b[1]-a[1])*t - at.y)*weight;
+      at.z += (a[2] + (b[2]-a[2])*t - at.z)*weight;
+      at.tx += (P.tx[i] + (P.tx[i+1]-P.tx[i])*t - at.tx)*weight;
+      at.tz += (P.tz[i] + (P.tz[i+1]-P.tz[i])*t - at.tz)*weight;
+      at.ty += ((b[1]-a[1])/Math.max(.001, P.cum[i+1]-P.cum[i]) - at.ty)*weight;
+      const norm = Math.hypot(at.tx, at.ty, at.tz) || 1;
+      at.tx /= norm; at.ty /= norm; at.tz /= norm;
+      at.sx = at.tz; at.sy = 0; at.sz = -at.tx;
+      at.lean *= 1-weight;
+      at.steer *= 1-weight;
+    }
     return at;
   }
 
@@ -3197,6 +3223,7 @@ export class AIRaceManager {
 
       // Advance Virtual Safety Car (VSC) countdown & ending warnings
       if (this._vscCooldownSec > 0) this._vscCooldownSec = Math.max(0, this._vscCooldownSec - dt);
+      if (this.sc.departing) this.sc.enterPits(dt);
       if (this.sc.on) {
         this.sc.step(dt);
         if (this.sc.on) this.vsc.targetSpeedMps = Math.min(this.sc.limitAt(pProj.idx), this.sc.paceFor(null, pProj.s, pVLon, pProj.idx) + 1.5);
@@ -4146,6 +4173,7 @@ export class AIRaceManager {
       ctx.off = isOffTrack && !this._ghostPlayer;
       ctx.gone = this.playerCarLeft; // nobody sits in the player's car any more
       ctx.limits = playerSim?.limits?.(this._limits) ?? null;
+      if (this.start?.checkInside) this.start.beforeLine(pProj.lat);
       this.stewards.step(ctx);
     }
   }
@@ -4597,6 +4625,24 @@ export class AIRaceManager {
       c.spinVelYaw = c.yawRate;
       c.yawRate = 0;
     }
+  }
+
+  // A formation lap is outside the timing loop. Still turn all four wheels,
+  // run contacts, and spend rubber at the same reduced rate as the player.
+  _formationStep(dt, sim, state) {
+    for (const c of this.cars) {
+      rollWheels(c, dt);
+      const k = Math.abs(this.geom.kappa[this.idxAt(c.s)]);
+      const tyre = this.tyres[c.compound] ?? this.tyres.M;
+      c.tireWear = Math.min(1, c.tireWear + .25 * tyre.wear * tyreLoad(c.v * dt, k));
+      const target = (this.wet ? 54 : 62) + Math.min(18, Math.abs(c.ay) + 24*c.brake);
+      c.tireTempC += (target - c.tireTempC) * .05 * dt;
+    }
+    for (let i = 0; i < this.contactCooldowns.length; i++)
+      this.contactCooldowns[i] = Math.max(0, this.contactCooldowns[i] - dt);
+    if (this._scHitSec > 0) this._scHitSec -= dt;
+    else if (this.sc.on && this.sc.touch(sim, state, this.safetyCarAt())) this._scHitSec = .14;
+    this._resolveCarCollisions(sim, state);
   }
 
   _resolveCarCollisions(playerSim, playerState) {

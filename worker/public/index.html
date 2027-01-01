@@ -231,6 +231,16 @@
         </div>
       </div>
       <p id="rcLapsNote" class="rcNote" role="status" hidden></p>
+      <div class="rcRow">
+        <span class="rcLbl">Start</span>
+        <div class="rcPills" id="rcStart" role="group" aria-label="Race start" aria-describedby="rcStartNote">
+          <button type="button" data-val="standing" aria-pressed="true">Standing</button>
+          <button type="button" data-val="formation" aria-label="Formation lap then standing start">Formation lap</button>
+          <button type="button" data-val="short" aria-label="Rolling start, short">Rolling · short</button>
+          <button type="button" data-val="rolling" aria-label="Rolling start, full lap">Rolling · full</button>
+        </div>
+      </div>
+      <p id="rcStartNote" class="rcNote" role="status" hidden></p>
       <div class="rcRow" id="rcPitRow" hidden>
         <span class="rcLbl">Pits</span>
         <div class="rcPills" id="rcPitRules" role="group" aria-label="Pit rules" aria-describedby="rcPitNote">
@@ -470,6 +480,14 @@
     <div id="launchPill" class="hud" hidden aria-live="polite">
       <span id="lpRt"></span><span id="lpSplit"></span>
     </div>
+    <section id="startGuide" class="hud" aria-label="Formation" hidden>
+      <div class="formationOrder"><b id="startPlace"></b><strong id="startCall" role="status"></strong></div>
+      <div class="formationStats"><span id="startGap"></span><i aria-hidden="true"><i id="startNeedle"></i></i><span id="startSpeed"></span></div>
+      <div class="formationButtons">
+        <button type="button" id="startFollow" aria-pressed="false">Follow for me</button>
+        <button type="button" id="skipStart">Skip to lights</button>
+      </div>
+    </section>
     <div id="raceRadio" class="hud" hidden aria-live="polite">
       <span class="rrTag">Engineer</span>
       <span class="rrWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
