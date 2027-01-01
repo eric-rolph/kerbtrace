@@ -6,10 +6,12 @@ const SOUND_MPS = 343;
 /**
  * light: the lighting (wetness, rain, wind over the ground, storm: the last bolt, stormTime: the second of the weather).
  * right: the listener's right as { x, z }. out is filled again on every picture.
+ * water: in a session whose weather changes, how wet the road is under the car (0..1), from the kernel; rain is then
+ * heard from its first drops, before the road is wet.
  */
-export function weatherSound(light, right, out) {
-  out.waterDepth = light.wetness;
-  out.rain = light.wetness > 0 ? light.rain : 0;
+export function weatherSound(light, right, out, water = null) {
+  out.waterDepth = water ?? light.wetness;
+  out.rain = light.wetness > 0 || water !== null ? light.rain : 0;
   const length = Math.hypot(right.x, right.z), x = length > 1e-6 ? right.x / length : 1, z = length > 1e-6 ? right.z / length : 0;
   // The lighting says where the wind blows to, the ear hears where it comes from. Ahead is (z, -x) seen from the right
   const wind = out.wind ??= { right: 0, forward: 0 };

@@ -392,6 +392,18 @@ void surface_pit( float speed, float wetness, SurfaceContact* out )
 	}
 }
 
+void surface_pit_water( const Road* r, int wheel, float speed, SurfaceContact* out )
+{
+	surface_plain( out );
+	GripTerms g = grip_terms_none();
+	g.material = out->grip;
+	g.wet_factor = out->wet_factor;
+	g.water = water_open( r, wheel, speed, &g.wetness );
+	out->water = g.water;
+	out->wet = g.wetness;
+	out->mu = grip_combine( &g );
+}
+
 // The outer ground under a point: four cells, weighted by distance.
 static void sOuter( const SurfaceMap* m, float x, float z, SurfaceContact* out )
 {
@@ -435,6 +447,11 @@ void surface_contact( const Road* r, const RoadQuery* q, int wheel, float speed,
 	if ( r->state != NULL && q->kind == ROAD_KIND_ASPHALT )
 	{
 		roadstate_under( r, q, i, next, whole > 0.0f ? along / whole : 0.0f, &out->cell );
+	}
+	float film = 0.0f, wet = 0.0f;
+	if ( water_on( r ) )
+	{
+		film = water_contact( r, q, wheel, i, next, whole > 0.0f ? along / whole : 0.0f, speed, &wet );
 	}
 	if ( along + along > whole )
 	{
@@ -520,6 +537,14 @@ void surface_contact( const Road* r, const RoadQuery* q, int wheel, float speed,
 	}
 	g.wetness = wetness;
 	g.water = out->hard > 0.0f && q->kind == ROAD_KIND_ASPHALT ? out->hard * road_wet_film( q, speed, wetness ) : 0.0f;
+	if ( water_on( r ) )
+	{
+		// The water of this place instead of the session's film (water.c).
+		// Soft ground has its wet factor alone.
+		g.wetness = wet;
+		g.water = out->hard * film;
+		out->wet = wet;
+	}
 	out->rubber = g.rubber;
 	out->loose = g.loose_road;
 	out->water = g.water;

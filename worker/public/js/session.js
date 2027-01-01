@@ -993,8 +993,12 @@ export const screens = {
       $("rollBars").focus({ preventScroll: true });
       $("rollBars").scrollIntoView({ block: "center" });
     };
-    $("pcDry").setAttribute("aria-pressed", String(!app.wet)); $("pcWet").setAttribute("aria-pressed", String(Boolean(app.wet)));
-    $("pcDry").onclick = () => app.wet && app.surface?.(false);
+    $("pcDry").setAttribute("aria-pressed", String(!app.wet && !app.turning)); $("pcWet").setAttribute("aria-pressed", String(Boolean(app.wet)));
+    $("pcDry").onclick = () => (app.wet || app.turning) && app.surface?.(false);
+    const turns = $("pcChanging"); // weather that changes, on circuits that can have it
+    turns.hidden = !app.changeable;
+    turns.setAttribute("aria-pressed", String(Boolean(app.turning)));
+    turns.onclick = () => !app.turning && app.surface?.("changing");
     $("pcWet").onclick = () => !app.wet && app.surface?.(true);
     $("pcPast").disabled = !app.circuits;
     $("pcPast").onclick = () => app.circuits();

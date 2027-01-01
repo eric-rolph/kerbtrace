@@ -9,7 +9,10 @@ export const STATUS = { RUNNING: 0x1, LAP_COMPLETE: 0x2, OFF_TRACK: 0x4, LAP_INV
 // Bits of the flags word of step(). DRS and BOOST are requests: the kernel
 // decides whether the wing opens and whether there is energy left.
 export const FLAG = { HANDBRAKE: 0x1, SHIFT_UP: 0x2, SHIFT_DOWN: 0x4, DRS: 0x8, BOOST: 0x10 };
-export const COMPOUND = { SOFT: 0, MEDIUM: 1, HARD: 2 };
+export const COMPOUND = { SOFT: 0, MEDIUM: 1, HARD: 2, INTERMEDIATE: 3, RAIN: 4 }; // the last two on a circuit with water only
+/** What setCompound() takes for the letter of a tyre (S, M, H, I, W). Older circuits know no rain tyres: there a wet
+ *  tyre is the medium, whose grip in the wet was made for it. */
+export const compoundOf = (letter, sim) => ({ S: 0, M: 1, H: 2, ...(sim?.features?.() & 128 ? { I: 3, W: 4 } : {}) })[letter] ?? 1;
 export const TICK_RATE = 400;
 export const DT_MS = 2.5; // dyadic (2^1 + 2^-1) — accumulator subtraction is exact
 
@@ -183,6 +186,7 @@ export class Sim {
     this.wet = wet;
     this.wetness = Math.max(0, Math.min(1, Number(wet) || 0)); // the share the kernel was told
     this.e.sim_set_wetness?.(Number(wet));
+    if (wet && this.features() & 128) this.setCompound(1);
     this.e.sim_reset();
   }
 
@@ -321,6 +325,35 @@ export class Sim {
   }
   /** A rival of a local race drove over `rows` rows from `row` on, its middle from `from` to `to` cm across the road. */
   roadPass(row, rows, from, to, work) { return this.e.sim_road_pass?.(row, rows, from, to, work) === 1; }
+  // On a circuit with water (feature bit 7, docs/DRIVING-NEXT.md §9 and §10), all 0 or null without a weather:
+  /** The weather of a local session, before the first tick: points of weather-timeline.js (kernelPoints). Kept by a
+   *  reset, which lays the road again. An empty list takes it away. */
+  setWeather(points) {
+    if (!this.e.sim_set_weather) return false;
+    this._weatherPtr ||= this.e.sim_alloc(12 * 16);
+    const to = new DataView(this.e.memory.buffer, this._weatherPtr, 192);
+    points.slice(0, 16).forEach((p, i) => [p.second, p.rain, p.cloud, p.wind, p.from].forEach((v, k) => to.setUint16(12 * i + 2 * k, v, true)) ?? to.setInt16(12 * i + 10, p.air, true));
+    return this.e.sim_set_weather(this._weatherPtr, points.length) === 1;
+  }
+  /** Now: 0 rain (mm/h), 1 cloud (0..1), 2 wind (m/s), 3 where it comes from (degrees), 4 air and 5 road (deg C),
+   *  water in mm on 6 open ground, 7 the driest pair of wheel tracks (mean of the lap), 8 the road beside the line. */
+  weather(which) { return this.e.sim_weather?.(which) ?? 0; }
+  /** Water under a tyre, mm. */
+  tireWater(i) { return this.e.sim_tire_water?.(i) ?? 0; }
+  /** Water on the road: a row per centreline sample, 40 cells from right to left as in roadState(), mm as f32. */
+  water() {
+    const rows = this.e.sim_water_rows?.() ?? 0;
+    return rows ? new Float32Array(this.e.memory.buffer, this.e.sim_water_ptr(), rows * 40) : null;
+  }
+  /** mm of water at centreline station `s` (samples), `lateral` m left of the centreline of a road `half` m wide to
+   *  each side: what rivals, spray and sound ask. */
+  waterAt(s, lateral, half) {
+    const rows = this.e.sim_water_rows?.() ?? 0;
+    if (!rows) return 0;
+    const row = ((Math.floor(s) % rows) + rows) % rows, c = Math.max(0, Math.min(38.999, (lateral + half + 3) * 20 / (half + 3) - 0.5)), k = Math.floor(c);
+    const at = new Float32Array(this.e.memory.buffer, this.e.sim_water_ptr() + 4 * (40 * row + k), 2);
+    return at[0] + (c - k) * (at[1] - at[0]);
+  }
   tireCore(i) { return this.e.sim_tire_core?.(i) ?? null; }
   tireUtilization(i) { return this.e.sim_tire_utilization?.(i) ?? null; }
   tireGrip(i) { return this.e.sim_tire_grip?.(i) ?? null; }
@@ -371,7 +404,11 @@ export class Sim {
 
   /** Tyre compound for the session: 0 soft, 1 medium, 2 hard. Ranked laps are
    *  replayed on medium; pitRepair() fits a new set of the chosen one. */
-  setCompound(c) { this.e.sim_set_compound?.(c >>> 0); }
+  setCompound(c) {
+    // A session that is wet from start to end, on a circuit with water, has rain tyres only: the one for its road.
+    if (this.wet && this.features?.() & 128) c = this.weather(7) > 1.25 ? COMPOUND.RAIN : COMPOUND.INTERMEDIATE;
+    this.e.sim_set_compound?.(c >>> 0);
+  }
 
   /** Tyre wear for the session: false or 0 = none (ranked laps), true or 1 =
    *  real, above 1 = faster. On a circuit with the tyre-life bit (64) this is the one factor of tyre life:

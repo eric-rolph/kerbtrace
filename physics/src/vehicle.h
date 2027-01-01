@@ -69,6 +69,7 @@ typedef struct WheelRuntime
 	// tyre (sim_tire_material). Output only, 0 elsewhere.
 	uint32_t material;
 	float loose; // marbles and stones under the tyre, 0..1 (roadstate.c). Output only
+	float wet;	 // how much of the contact is wet, 0..1, on a track with SIM_FEATURE_WATER (water.c)
 	float road_lateral; // metres left of the centreline at the last road query, for sim_tire_texture
 	// Tread wear 0..1 and flat spot 0..1. Both stay 0 unless wear is switched on.
 	float wear;

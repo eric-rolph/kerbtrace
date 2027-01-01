@@ -14,6 +14,7 @@
 //   goAgain(race)       lights out
 import { computeGridSlot } from "./ai-race.js";
 import { isLong } from "./race-length.js";
+import { compoundOf } from "./sim.js";
 import { newSets, readSet, writeSet } from "./tyre-sets.js";
 
 export const HOLD_SEC = 12;   // the cars are seen slowing down for so long
@@ -126,7 +127,7 @@ export function lineUp(race) {
  */
 export function placeCar(race, sim, { pose }, kind = "") {
   const old = readSet(sim, race.playerCompound), set = kind ? race.takePlayerSet(kind, old) ?? { kind, wear: 0 } : old;
-  sim.setCompound?.({ S: 0, H: 2 }[set.kind] ?? 1);
+  sim.setCompound?.(compoundOf(set.kind, sim));
   sim.setWear?.(race.tyreWearRate);
   sim.setGridPose(pose.pos[0], pose.pos[1], pose.pos[2], pose.yaw);
   writeSet(sim, set);

@@ -387,8 +387,8 @@ After the lab every dry effect of lower pressure but the heat is small and in th
 | C3 | 1.000 | 82 to 100 [C: the medium's of package 3] | 1.00 | 1.0 | 127 | 1.00 | 1.00 |
 | C4 | 1.008 [S, second hand] | 79 to 97 [E] | 0.80 [M] | 1.2 | 123 | 1.05 | 0.98 |
 | C5 | 1.026 [S, second hand] | 74 to 93 [E] | 0.64 [M] | 1.4 | 119 | 1.10 | 0.96 |
-| Intermediate (package 8) | 0.80 dry | 45 to 75 | 0.5 dry | 1.0 | 95 | 1.4 | 0.85 |
-| Rain (package 8) | 0.72 dry | 35 to 65 | 0.35 dry | 1.0 | 85 | 1.7 | 0.75 |
+| Intermediate (built, package 8) | 0.90 dry, before its heat (was 0.80) [C] | 45 to 75 | 0.5 dry | 0.5 | 95 | 1.4 | 0.85 |
+| Rain (built, package 8) | 0.86 dry, before its heat (was 0.72) [C] | 35 to 65 | 0.35 dry | 0.5 | 85 | 1.7 | 0.75 |
 
 - **Grip.** For one quick lap at Monza 2026 (87 s) C4 was 0.2 to 0.3 s quicker than C3 and C5 0.5 to 0.6 s quicker than C4 [S, second hand: Pirelli as quoted in a search summary, the page itself refused to open]; 1 % of grip is worth about 0.3 s a lap [S: Pat Symonds, Autosport, 8 December 2024]. That is +0.8 % and +1.8 %. C1 to C2 and C2 to C3 are taken as 0.8 % each [E]. The soft and the hard of package 3 were 1.4 and 1.6 % from the medium: right in size.
 - **Windows** [E]: no figure for 2026 was found. C1 runs hottest and C5 coolest; each is 18 to 20 °C wide.
@@ -586,6 +586,20 @@ Four fields on the state grid. They change through tyres passing and through a s
 | Debris | Every hit above 6 m/s leaves marbles in 4 m around its point |
 | Reset, pit stop | A reset lays the road again. A pit stop cleans the tyres |
 
+**Water as built (packages 8 and 9, 1 January 2027; `physics/src/water.c`, feature bit 7).** One f32 per cell, the mean depth in mm from the bottom of the texture, beside the grid above. Off until a session gives a weather: a circuit with the bit then drives and hashes like one without it, which is how ranked laps stay dry (`tools/water-check.mjs dry`).
+
+| | As built |
+|---|---|
+| How deep | A film that runs off as fast as it rains: `0.0143 path^(7/16) (mm/h)^(19/32) / slope^(7/16)` mm, path and slope from the bank, the grade and the crown of each row [S: Gallaway and others 1979; the exponents rounded; slope at least 1.2 % E]. Hollows of the living road, 1.5 mm and more below the mean of 15 by 3 m, hold up to 5 mm more [E] |
+| Filling, draining | By the rain itself, hollows up to 16 times as fast; down to the 0.25 mm the texture holds with an e-length of 45 s [E] |
+| Drying | 0.9 mm/h at 3 m/s of wind and 30 °C of road [E]; each tyre throws 5 to 12 % of the water under it away, three tenths of that into the next column [C]. Nine cars dry their line from 1 mm to 0.1 mm in about five laps; 0.37 mm still lies beside it |
+| Grip | Share of the tyre's own dry grip by depth, a table per tyre in `water.c`, at 120 km/h. Water 0 to 1 of the lab is 0 to 2.5 mm [C]. Slick 0.79, 0.70, 0.52 at 0.5, 1 and 2.5 mm [lab]; rain tyre 0.73 at 2.5 mm [lab]. Slick and rain tyre cross at 0.50 mm [lab], slick and intermediate at 0.23, intermediate and rain tyre at 1.28 [C] |
+| Floating | Beyond 2.5, 4 and 6 mm (slick, intermediate, rain tyre [E]), over 3 mm more and from 0.5 to 1.3 of `6.35 sqrt(p)` km/h; 0.18 of the grip is left [C] |
+| Never in one step | The depth under a tyre follows its cell within 30 ms, cells fill over minutes |
+| What the car makes of it | Engine map and brake balance read the mean under the four tyres, soaked at 1.2 mm [C] |
+| The guide's best laps | `rot-970009`, medium, intermediate, rain tyre: dry 78.2, 81.7, 83.1 s; 0.3 mm 90.2, 88.6, 90.4; 1 mm 96.3, 91.6, 94.0; 2.9 mm 149.0, 116.5, 102.4 |
+| Cost | Dry within 1.3 % of the kernel before; in the rain 4 % less than that kernel's wet session |
+
 ## 10. Weather
 
 Today one fixed wetness per session, set after loading, practice only.
@@ -603,6 +617,21 @@ Today one fixed wetness per session, set after loading, practice only.
 | Cloud | only through road temperature |
 
 **Ranked laps: dry, no wind, fixed temperatures from the track file** [C, the user may overrule: open question 2]. A run of three minutes cannot show a changeover, and a board is only fair if everybody had the same road. The water and weather code still ships in the kernel release, and the track file has the weather field. So a fixed wet board can be opened later by a track file alone, as its own circuit with its own standings, without a second reset.
+
+**As built (1 January 2027).** `sim_set_weather` takes 1 to 16 points of six 16-bit integers before the first tick: second, rain in 0.1 mm/h, cloud in per cent, wind in 0.1 m/s and where from, air in 0.1 °C. `weather-timeline.js` makes the plan (`changingPlan`: a dry race with a shower two times in three, else a wet one that dries; the seed of the race decides and is kept with a saved race) and turns the same plan into points and sky. Road temperature follows as above; the sun's share is the file's road less its air. Not built: wind in the aero, wind or temperature in a ranked lap, umbrellas, a declared wet track and weather for online races. Painted lines and kerbs still draw the old pattern of puddles. A replay shows the road as it was: the water is part of the recorded picture (`road-tape.js`).
+
+On the page it is a third weather beside Dry and Wet (`?surface=changing`): an AI race or free practice, unranked. New circuits carry bit 7 (`surface_map.py`, "water"); a version 3 circuit from before it gets the bit in a copy of its file inside the browser (`withWater`), older ones do not offer it. The strategy page has I and W; without a choice of his own the crew fits what the road asks for. The engineer says rain or its end up to three and a half minutes ahead, when it starts and stops, and when another kind of tyre is the faster one, as text.
+
+**For the rivals (Codex).** Today a changing race calls `aiRace.setWet(true)` when the line has more than 0.34 mm and `setWet(false)` below 0.17, so they stop for "W" and back as they always could. To do better, read:
+
+1. `sim.waterAt(s, lateral, half)`: mm at station `s` (samples), `lateral` m left of the centre of a road `half` m wide to each side.
+2. `sim.water()`: the whole grid, rows × 40 f32, right to left from 3 m beyond the edge, or null. Good until the next call of the kernel.
+3. `sim.weather(k)`: 0 rain mm/h, 1 cloud, 2 wind, 3 from, 4 air, 5 road °C, 6 mm on open ground, 7 in the driest pair of wheel tracks (mean of the lap), 8 beside the line.
+4. `tyreFor(mm, fitted)` in `weather-timeline.js`: "dry", "inter" or "rain", with a margin around what is fitted; `CROSSOVER` has the depths.
+5. `nextChange(plan, second, ahead)`: the next begin or end of rain; `__sttr.changing.plan` is the plan, race second + `changing.shift` its clock.
+6. Grip by depth: the table `kKeeps` in `water.c`, times 0.90 and 0.86 for intermediate and rain tyre.
+7. `sim.roadPass(...)` of a rival already dries his track; nothing to add.
+8. All of it answers 0 or null without a weather, so old races need no switch.
 
 **Tyres.** Intermediate and rain rows in §8. On a drying road they run above their window within two laps and lose grip through the thermal term.
 

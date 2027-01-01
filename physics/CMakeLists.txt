@@ -34,6 +34,7 @@ add_library(sim STATIC
     src/tyre2.c
     src/tyre2_life.c
     src/roadstate.c
+    src/water.c
     src/grip_combine.c
 )
 target_include_directories(sim PUBLIC include)
@@ -214,6 +215,13 @@ target_link_libraries(test_roadstate PRIVATE sim)
 target_include_directories(test_roadstate PRIVATE src)
 set_target_properties(test_roadstate PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES)
 add_test(NAME roadstate COMMAND test_roadstate)
+
+# Water on the road, the weather and the rain tyres (docs/DRIVING-NEXT.md, packages 8 and 9).
+add_executable(test_water tests/test_water.c tests/make_test_track.c)
+target_link_libraries(test_water PRIVATE sim)
+target_include_directories(test_water PRIVATE src)
+set_target_properties(test_water PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES)
+add_test(NAME water COMMAND test_water)
 
 # Feature bit 9: the revs of the grid, the clutch, upshifts of 30 ms.
 add_executable(test_driveline tests/test_driveline.c tests/make_test_track.c)
