@@ -373,3 +373,51 @@ describe("Race control", () => {
     }
   });
 });
+
+// P22 coasts straight while Follow is switched off on the way into a
+// bend. Re-engaging used to apply the steering and throttle that had
+// accumulated while the driver had the controls. Keep the original car,
+// tyre model, gear ratios and barriers of the archived circuit.
+it("takes back the car from a coasting driver in a bend and rejoins the last row", async () => {
+  const bytes = new Uint8Array(readFileSync(new URL("../../assets/tracks/rot-916938/track.bin", import.meta.url)));
+  const road = { ...parseTrack(bytes.buffer), bytes };
+  const { pitLane, worldColliders } = buildWorldLayout(road);
+  const sim = await Sim.instantiate(wasm);
+  sim.loadTrack(bytes, false);
+  expect(worldColliders.length).toBeGreaterThan(0);
+  expect(sim.registerColliders(worldColliders)).toBe(worldColliders.length);
+  const settings = { laps: 5, gridSize: 22, placementMode: "choose", chosenSlot: 22, start: "short",
+    level: 45, skillMode: "club", seed: 1537, followStart: true, failures: false, stewards: "full" };
+  const r = new AIRaceManager(road, { pitLane });
+  r.setWorldColliders(worldColliders);
+  r.setupRace(buildLocalFallbackGrid(settings), settings, { wet: false, tyreLife: true });
+  const m = r.start, pose = m.begin();
+  sim.setGridPose(...pose.pos, pose.yaw);
+  sim.setWear(.25);
+  let state = sim.state(), impacts = 0, high = 0, drift = 0, handover;
+  const dt = 1 / 400, coast = { steer: 0, throttle: 0, brake: 0 };
+  for (let tick = 0; m.moving && tick < 400 * 70; tick++) {
+    const manual = tick >= 8600 && tick < 9100;
+    m.follow = !manual;
+    const input = m.controls(dt, sim, state, manual ? coast : null);
+    if (tick === 9100) handover = { ...input };
+    const u = manual ? coast : input;
+    high = Math.max(high, Math.abs(u.steer), Math.abs(u.throttle), Math.abs(u.brake));
+    sim.step(Math.round(32767*u.steer), Math.round(65535*u.throttle), Math.round(65535*u.brake), u.flags ?? 0);
+    impacts += sim.impacts().length;
+    state = sim.state();
+    m.step(dt, sim, state);
+    drift = Math.max(drift, Math.abs(m.you.actual - m.you.lat));
+  }
+  expect(Math.abs(handover.steer)).toBeLessThan(.01);
+  expect(handover.throttle).toBeLessThan(.07);
+  expect(high).toBeLessThanOrEqual(1);
+  expect(impacts + r.totalContacts + r.rivalBarrierHits).toBe(0);
+  expect(drift).toBeLessThan(6);
+  expect(Math.abs(m.you.d - m.you.target)).toBeLessThan(2);
+  expect(Math.abs(m.you.actual - m.you.lat)).toBeLessThan(.8);
+  expect(r.phase).toBe("racing");
+  expect(r.playerGridSlot).toBe(21);
+  expect(state.speed).toBeGreaterThan(5);
+  expect(r.stewards.list()).toHaveLength(0);
+}, 30000);

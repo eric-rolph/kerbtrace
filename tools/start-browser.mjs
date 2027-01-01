@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Exercise the four actual menu choices and the assist buttons with
 // Chrome and the local practice server. Only local practice uses advance.
-//   node tools/start-browser.mjs <evidence folder> [--grid=22] [mode ...]
+//   node tools/start-browser.mjs <evidence folder> [--grid=22] [--slot=22] [--circuit=rot-916938] [mode ...]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -10,14 +10,53 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
+function inspectWheels() {
+  // Match actual submitted, visible tyre instances back to all four
+  // corners on each car. A count alone misses duplicates and stale poses.
+  const r = __sttr.aiRace, fleet = r._fleetWheels;
+  if (!fleet?.sets[0]) throw Error("Missing fleet on grid");
+  const batches = fleet.sets.map(s => {
+    const tyre = s.meshes[0];
+    return { count:tyre.count, drawn:!!(tyre.visible && fleet.group.visible && tyre.material.every(m => m.visible)), seen: new Set() };
+  });
+  const field = r.cars.filter(c => !c.retired).map(c => {
+    const item = fleet.cars.find(x => x.car === c.mesh);
+    let drawn = 0, expected = 0;
+    if (item && item.car.visible && item.car.parent) for (const w of item.wheels) {
+      if (!w.holder.visible || !w.holder.parent.visible) continue;
+      expected++;
+      const k = (w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0);
+      const batch = batches[k], mesh = fleet.sets[k].meshes[0];
+      const data = mesh.instanceMatrix.array, pose = w.tire.matrixWorld.elements;
+      if (!batch.drawn || !pose.every(Number.isFinite)) continue;
+      for (let j = 0; j < batch.count; j++) {
+        if (batch.seen.has(j)) continue;
+        if (pose.every((v, d) => Math.abs(v - data[16*j+d]) < .001)) {
+          batch.seen.add(j); drawn++; break;
+        }
+      }
+    }
+    return { slot:c.gridSlot + 1, driver:c.code, expected, drawn };
+  });
+  return { total: field.reduce((count, car) => count + car.drawn, 0),
+    field: field.length, missing: field.filter(c => c.drawn !== 4 || c.expected !== 4) };
+}
+
 const out = process.argv[2];
 assert.ok(out, "Supply a fresh evidence folder");
 const choices = process.argv.slice(3);
-const gridSize = choices[0]?.startsWith("--grid=") ? Number(choices.shift().slice(7)) : 8;
-assert.ok([6, 8, 12, 16, 22].includes(gridSize), "Pick a grid which includes P5");
+function option(key, fallback) {
+  const i = choices.findIndex(s => s.startsWith("--" + key + "="));
+  return i < 0 ? fallback : choices.splice(i, 1)[0].slice(key.length + 3);
+}
+const gridSize = Number(option("grid", 8)), chosenSlot = Number(option("slot", 5));
+const circuit = option("circuit", "rot-970009");
+assert.ok([6, 8, 12, 16, 22].includes(gridSize), "Unsupported grid size");
+assert.ok(Number.isInteger(chosenSlot) && chosenSlot >= 1 && chosenSlot <= gridSize, "Starting box outside grid");
+assert.match(circuit, /^[a-zA-Z0-9_-]+$/);
 const modes = choices.length ? choices : ["short", "standing", "formation", "rolling", "skip"];
 await mkdir(out, { recursive: true });
-const road = fileURLToPath(new URL("../assets/tracks/rot-970009/track.bin", import.meta.url));
+const road = fileURLToPath(new URL("../assets/tracks/" + circuit + "/track.bin", import.meta.url));
 const server = spawn(process.execPath, [fileURLToPath(new URL("practice.mjs", import.meta.url)), "--port", "0", "--track", road],
   { stdio: ["ignore","pipe","inherit"], windowsHide: true });
 let browser;
@@ -59,13 +98,13 @@ try {
       if (req.url().startsWith(url+"house/")) return route.fulfill({ json:null });
       return route.continue();
     });
-    await page.addInitScript(gridSize => {
+    await page.addInitScript(({ gridSize, chosenSlot }) => {
       Object.defineProperty(navigator, "getGamepads", { value:() => [] });
       for (const id of ["serial","usb","hid","bluetooth"]) Object.defineProperty(navigator,id,{ value:undefined });
       localStorage.setItem("sttr-race-settings", JSON.stringify({
-        laps:3, gridSize, chosenSlot:5, placementMode:"choose", skillMode:"club", stewards:"full", seed:1537,
+        laps:3, gridSize, chosenSlot, placementMode:"choose", skillMode:"club", stewards:"full", seed:1537,
       }));
-    }, gridSize);
+    }, {gridSize, chosenSlot});
     try {
       await page.goto(url+"#review-check",{ waitUntil:"commit" });
       await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"));
@@ -109,13 +148,21 @@ try {
       console.log(opt, "first", JSON.stringify(first));
       assert.equal(first.ranked, false);
       assert.equal(first.tick,0);
-      assert.equal(first.slot,5);
+      assert.equal(first.slot,chosenSlot);
       assert.equal(first.size + first.absent,gridSize,"grid changed on the way to the start");
+      const wheels = async () => {
+        const result = await page.evaluate(inspectWheels);
+        assert.deepEqual(result.missing, [], "incomplete wheels in the field");
+        assert.equal(result.field, first.size - 1, "missing cars");
+        assert.equal(result.total, 4 * result.field);
+        return result.total;
+      };
       if (mode !== "standing") {
         assert.equal(first.follow,true);
         assert.equal(first.scene,true);
         await page.waitForTimeout(330);
         await shot("drive");
+        first.tyres = await wheels();
         assert.equal(await page.evaluate(() => {
           const box = document.querySelector("#startGuide").getBoundingClientRect();
           const radio = document.querySelector("#raceRadio").getBoundingClientRect();
@@ -173,6 +220,7 @@ try {
           assert.equal(await page.evaluate(() => __sttr.input.touch.steerId != null), true);
         }
         await shot("lights");
+        first.atLights = await wheels();
         assert.match(await page.locator("#countdown").textContent(),
           mode === "standing" ? /at lights out/i : skip ? /hold gas .*auto clutch/i : /hold .*auto clutch/i);
         assert.equal(await page.locator("#countdown").isVisible(), true, "missing start instruction");
@@ -207,6 +255,7 @@ try {
       await page.waitForFunction(() => __sttr.info().ticks > 650);
       const finish = await read();
       await pressGas(false);
+      finish.tyres = await wheels();
       console.log(opt, "finish", JSON.stringify(finish));
       assert.equal(finish.phase, "racing");
       assert.equal(finish.stage, "racing");
@@ -217,7 +266,7 @@ try {
       assert.ok(finish.speed > 4 && Math.abs(finish.session - 2.5*finish.tick) < 3);
       assert.ok(!finish.fault);
       assert.deepEqual(errors, []);
-      results.push({opt,first,finish});
+      results.push({circuit,opt,first,finish});
       await writeFile(join(out,"starts.json"), JSON.stringify(results,null,2)+"\n");
     } catch (err) {
       await shot("failed").catch(()=>{});

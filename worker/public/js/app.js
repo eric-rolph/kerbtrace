@@ -10281,7 +10281,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     }
     if (drill?.mark) easeSteering(drill.mark, raw, ticks.length);
     if (forming) {
-      const m = aiRace.start, driver = m.controls(DT_MS * .001, sim, curr);
+      const m = aiRace.start, driver = m.controls(DT_MS * .001, sim, curr, m.follow ? null : raw);
       if (m.follow) { driver.source = raw.source; raw = driver; }
     }
     lastPreLimThrottle = raw.throttle;

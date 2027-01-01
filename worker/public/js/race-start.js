@@ -451,7 +451,7 @@ export class RaceStart {
   }
   // Follow uses the same three controls as the driver, never a velocity
   // write. The contact patches, clutch, brakes and tyres stay live.
-  controls(dt, sim, state) {
+  controls(dt, sim, state, manual = null) {
     const c = this.driver, p = this.you, v = state.speed;
     const dxGoal = p.target - p.d;
     const stop = !this.rolling && this.stage === "forming";
@@ -467,6 +467,28 @@ export class RaceStart {
     }
     const by = this.debt || this.yieldTo;
     if (by) want = Math.min(want, Math.max(0, by.v-6));
+    // Follow must pick up the actual controls. Building up steering
+    // and throttle in the background can give a returning driver a
+    // full pedal and almost full lock in the middle of a corner.
+    if (manual) {
+      c.steer = manual.steer;
+      c.throttle = manual.throttle;
+      c.brake = manual.brake;
+      c.wait = c.flags = 0;
+      this.recovering = true;
+      this.want = want;
+      return c;
+    }
+    const miss = Math.abs(p.actual - p.lat);
+    if (this.recovering && miss < .65 && Math.abs(dxGoal) < .8 && Math.abs(state.angVel[1]) < .16) this.recovering = false;
+    if (this.recovering) {
+      // Correct the heading before trying to close a longitudinal gap.
+      const axis = this.at(p.d, 0);
+      const across = axis.sx*state.linVel[0] + axis.sz*state.linVel[2];
+      const predicted = Math.abs(p.actual - p.lat + .68*across);
+      const drift = Math.max(miss, predicted);
+      if (drift > .48) want = Math.min(want, Math.max(7, p.speed - Math.min(12, (drift - .48) * 2.6)));
+    }
     this.want = want;
     const lead = Math.max(6, 4.5 + .37*v);
     const at = this.at(p.d+lead, p.lat + (p.slide || 0)*.30);
@@ -474,14 +496,29 @@ export class RaceStart {
     const x = q[0], y = q[1], z = q[2], w = q[3];
     const side = dx*(1-2*(y*y+z*z)) + dz*2*(x*z-y*w);
     const fwd = dx*2*(x*z+y*w) + dz*(1-2*(x*x+y*y));
-    const steer = clamp(Math.atan2(side, Math.max(1,fwd))/(Math.PI/6), -1, 1);
+    let steer = clamp(Math.atan2(side, Math.max(1,fwd))/(Math.PI/6), -1, 1);
+    if (this.recovering && v > 6) {
+      // Front slip gives the angle where the tyre would roll freely.
+      // Beyond the peak, more lock only makes the turn wider.
+      const [a, b] = state.wheels;
+      const rolling = .5 * (a.steer + b.steer - a.slipAngle - b.slipAngle);
+      const rear = (state.wheels[2].slipAngle + state.wheels[3].slipAngle) * .5;
+      const room = this.race.wet ? .069 : .08;
+      const target = steer - 1.8 * Math.sign(rear) * Math.max(0, Math.abs(rear) - .045);
+      steer = clamp(clamp(target, (rolling-room)/(Math.PI/6), (rolling+room)/(Math.PI/6)), -1, 1);
+    }
     c.steer += clamp(steer-c.steer, -3.6*dt, 3.6*dt);
     const error = want-v, stopNow = stop && left < .25;
     const feed = .024 + .00007*v*v + .68*at.ty + .097*p.drive;
     const throttle = stopNow ? 0 : clamp(feed+.27*error, 0, .81);
-    const brake = stopNow ? .8 : clamp(-.17*error-.026*p.drive, 0, .42);
+    const brake = stopNow ? .8 : clamp(-.17*error-.026*p.drive, 0, this.recovering ? .17 : .42);
     c.throttle += (throttle-c.throttle)*Math.min(1, 24*dt);
     c.brake += (brake-c.brake)*Math.min(1, 26*dt);
+    if (this.recovering) {
+      const [rf, lf, rr, lr] = state.wheels;
+      if (Math.min(rf.slipRatio, lf.slipRatio, rr.slipRatio, lr.slipRatio) < -.059) c.brake *= .42;
+      if (Math.max(rr.slipRatio, lr.slipRatio) > .075) c.throttle *= .72;
+    }
     c.wait -= dt;
     const up = sim.rpm() > CAR.shiftUpRpm && sim.gear() < CAR.gears.length;
     const down = sim.rpm() < CAR.shiftDownRpm && sim.gear() > 1;
