@@ -7,3 +7,11 @@ Model: `worker/public/js/weekend.js` (who is out, the grid, penalties, sessions 
 - **Trap:** a comparison with a missing time. `null <= x` is true in JavaScript, which once qualified a driver without a lap.
 - **Trap:** the result page is filled by `debrief()`, which empties it first. Add your own part afterwards.
 - **Open:** practice as a session of its own, several tries in one round, traffic on the road in qualifying, the championship that goes on at the next circuit.
+
+## Does a saved weekend keep the right grid?
+
+Open a local 22-car weekend on rot-970009, select a short rolling start and finish a qualifying lap. Save the resulting order from `__sttr.weekend.now.grid` and reload. Check every `car.gridSlot` against its driver's index and the player's station against the index of `player`. An absent driver leaves a vacant box. A car retired before green must still be recoverable. Its result is “Did not start”. A car lost on a restart has already started.
+
+On 1 January 2027 UTC, in Chrome on `37471e5`, the pilot from `tools/live_check.mjs` drove a counted lap in local practice, went out in the first round in P22 and reloaded. All 21 rivals kept the right slots. The player kept the last box and reached lap one with no penalty. This one drive covers elimination and reload. Use the weekend tests for advancing to the next rounds.
+
+Pass both the weekend settings and its grid into the function that places the cars. That function runs after loading the field. A variable called `event` from the calling function is out of scope there, and the browser can supply a different value.
