@@ -128,7 +128,7 @@ Online rooms use a second Cloudflare SQLite Durable Object (`RaceRoom`, alongsid
 
 Every three days at 00:00 UTC, a GitHub Actions workflow designs a new circuit from the date, checks its terrain, drives a full lap on it and redeploys the Worker. If no design passes, the old circuit stays.
 
-Read the [architecture](docs/ARCHITECTURE.md) for the details and the [development guide](docs/DEVELOPMENT.md#what-is-in-it) for a tour of each part.
+Coding agents and people start with [AGENTS.md](AGENTS.md); [recipes](docs/recipes/README.md) show how everything is measured. Read the [architecture](docs/ARCHITECTURE.md) for the details and the [development guide](docs/DEVELOPMENT.md#what-is-in-it) for a tour of each part.
 
 ## Honest threat model
 
