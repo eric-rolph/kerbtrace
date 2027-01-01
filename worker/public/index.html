@@ -314,7 +314,7 @@
       <button type="button" id="pcGuide"><svg class="icon"><use href="#eye-open"/></svg><b>Watch the guide</b><small>See the line and the braking points</small></button>
       <button type="button" id="pcTurn"><svg class="icon"><use href="#again-icon"/></svg><b>Practise a turn</b><small id="pcTurnNote">One turn, again and again</small></button>
       <button type="button" id="pcFree"><svg class="icon"><use href="#flag"/></svg><b>Free running</b><small>Save a point and retry your approach</small></button>
-      <div id="pcSurface" role="group" aria-label="Weather"><span><b>Weather</b><small>Rain has less grip</small></span><button type="button" id="pcDry" aria-pressed="true">Dry</button><button type="button" id="pcWet" aria-pressed="false">Wet</button></div>
+      <div id="pcSurface" role="group" aria-label="Weather"><span><b>Weather</b><small>Rain has less grip</small></span><button type="button" id="pcDry" aria-pressed="true">Dry</button><button type="button" id="pcChanging" aria-pressed="false" hidden>Changing</button><button type="button" id="pcWet" aria-pressed="false">Wet</button></div>
       <button type="button" id="pcPast"><svg class="icon"><use href="#clock"/></svg><b>More circuits</b><small id="pcPastNote">Past circuits and your own</small></button>
       <button type="button" id="pcSetup" aria-haspopup="dialog" aria-controls="config"><svg class="icon"><use href="#tune"/></svg><b>Setup test</b><small>Try roll bars and differential</small></button>
     </div>
@@ -493,8 +493,11 @@
           <button type="button" data-comp="S" aria-pressed="false">S</button>
           <button type="button" data-comp="M" aria-pressed="true">M</button>
           <button type="button" data-comp="H" aria-pressed="false">H</button>
+          <button type="button" data-comp="I" aria-pressed="false" title="Intermediate" hidden>I</button>
+          <button type="button" data-comp="W" aria-pressed="false" title="Full wet" hidden>W</button>
         </div>
       </div>
+      <p id="pmRoad" class="pmDuty" role="status" hidden></p>
       <div class="pmRow">
         <label class="pmLbl" for="pmRepair">Repairs</label>
         <output id="pmRepair">No extra time</output>

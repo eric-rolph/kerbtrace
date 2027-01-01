@@ -161,6 +161,7 @@ typedef struct SurfaceContact
 	float heat;		   // times the sliding power that heats the tread
 	float abrasion;	   // times the rubber the same sliding wears off: the texture of the surface
 	float hard;		   // share of the tread on ground that carries a water film
+	float wet;		   // how much of the contact is wet, 0..1, on a track with SIM_FEATURE_WATER
 	float firm;		   // share on ground that holds together: the rubber's friction sets the grip there
 	float line;		   // share on ground where rubber and marbles count
 	float paint;	   // share on paint: wet, it loses a little more with speed
@@ -225,6 +226,8 @@ void surface_contact( const Road* r, const RoadQuery* q, int wheel, float speed,
 void surface_plain( SurfaceContact* out );
 // The same under the session's water film: the pit lane.
 void surface_pit( float speed, float wetness, SurfaceContact* out );
+// The pit lane on a track whose weather the kernel makes (water.c).
+void surface_pit_water( const Road* r, int wheel, float speed, SurfaceContact* out );
 // Drag of the material against the patch's motion (N): rolling by load,
 // digging by the car's weight and wheel slip, and the floor in the rut.
 // `lowered`: how far the body stands below its standing height at this wheel (m).
@@ -324,8 +327,42 @@ void tyre2_life_carcass( const Vehicle* v, int wheel, float* grip, float* rollin
 float tyre2_life_out( const Vehicle* v, int wheel, uint32_t which );
 
 // ---------------------------------------------------------------------------
-// roadstate.c — rubber, loose, fine (package 6), behind SIM_FEATURE_ROADSTATE;
-// water (package 8)
+// water.c — water on the road and the weather (packages 8 and 9), behind
+// SIM_FEATURE_WATER and off until the host gives a weather
+// ---------------------------------------------------------------------------
+
+// After the surface map and the relief.
+int32_t water_load( Road* r );
+void water_free( Road* r );
+void water_reset( Road* r );
+// The points of the session's weather; the road follows at the next reset or
+// water_reset. 1 = taken, 0 = refused with nothing changed.
+int32_t water_weather( Road* r, const SimWeatherPoint* points, uint32_t count );
+int water_on( const Road* r ); // there is a weather
+void water_step( Road* r, uint32_t tick );
+// What rolls: SIM_COMPOUND_*, its pressure (bar, gauge) and the share of its
+// tread that is left. Before water_contact.
+void water_fit( const Road* r, int wheel, uint32_t compound, float pressure_bar, float tread );
+// Once per tick and wheel: the depth under the tyre follows the cell's. Gives
+// the share of its grip the water takes, and how much of the contact is wet.
+float water_contact( const Road* r, const RoadQuery* q, int wheel, uint32_t i, uint32_t next, float u, float speed,
+					 float* wet );
+float water_open( const Road* r, int wheel, float speed, float* wet ); // the same in the pit lane
+// The law alone: share of its dry grip a tyre keeps on `mm` of water. `kind`
+// 0 slick, 1 intermediate, 2 rain; speeds in m/s.
+float water_keeps( uint32_t kind, float mm, float speed, float float_speed, float tread );
+float water_wet( float mm );
+float water_under( const Road* r, int wheel ); // mm under a tyre
+float water_air( const Road* r );			   // deg C
+float water_road( const Road* r );
+// `passes` tyres at `lateral` m through a row.
+void water_pass( const Road* r, uint32_t row, float half, float lateral, float passes );
+const float* water_cells( const Road* r, uint32_t* rows ); // mm
+float water_now( const Road* r, uint32_t which );		   // SIM_WEATHER_*
+uint64_t water_hash( uint64_t h, const Road* r );
+
+// ---------------------------------------------------------------------------
+// roadstate.c — rubber, loose, fine (package 6), behind SIM_FEATURE_ROADSTATE
 // ---------------------------------------------------------------------------
 
 int32_t roadstate_load( Road* r );

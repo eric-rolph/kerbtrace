@@ -21,7 +21,7 @@ import { nameTurns } from "./corner-names.js";
 import { onlineGridSlot } from "./online-grid-layout.js";
 import { KERB_KAPPA, kerbShare, makeKerbSampler, RIB_PERIOD, roadH } from "./kerb-profile.js";
 import { FEATURE, kerbKinds, parseSurfaceMap } from "./surface-map.js";
-import { paintRoad } from "./road-state.js";
+import { paintRoad, paintWater } from "./road-state.js";
 import { roadThingsMesh } from "./road-things.js";
 import { inferCircuitBiome, parseTrackExt, terrainVertexCount, trackChunk } from "./world-colliders.js";
 
@@ -1310,6 +1310,8 @@ vRoadPhys = aRoadPhys;
 const ASPHALT_FRAG_PARS = /* glsl */ `
 ${ROAD_WATER}
 uniform float uWetness;
+uniform float uRoadMm;
+uniform float uRoadDrops;
 uniform float uTime;
 uniform float uMoabDesert;
 uniform float uTrackLength;
@@ -1592,14 +1594,18 @@ if ( uMoabDesert > 0.01 ) {
 
 // Traffic can streak the surface film. It cannot drain a basin or restore
 // grip to the polished groove (road_wet_grip subtracts 0.10 * wet * groove).
+// A session with weather: the kernel's own depth, in mm (road-state.js, paintWater). Everything below follows it.
+float apexMm = 4.0 * apexEvoDry * apexEvoDry * uRoadMm;
+if ( uRoadMm > 0.5 ) apexEffWet = smoothstep( 0.07, 0.34, apexMm * ( 0.75 + 0.5 * apexMed.a ) ); // a line that dries turns grey well before its last water is gone
 float apexPuddle = roadWaterDepth( apexWp, apexLatEdge );
+if ( uRoadMm > 0.5 ) apexPuddle = smoothstep( 0.9, 2.4, apexMm );
 // Its shore follows the hollows of the stone: ragged, with a damp rim, never one smooth line
 if ( apexPuddle > 0.0 ) apexPuddle = clamp( apexPuddle + ( apexMed.a * 0.5 + apexFine.g * 0.35 + apexMacro.b * 0.35 - 0.60 ) * 2.6 * apexPuddle * ( 1.15 - apexPuddle ), 0.0, 1.0 );
 float apexWetRim = smoothstep( 0.0, 0.22, apexPuddle ) * ( 1.0 - apexPuddle );
 float apexCapillaryRim = apexWetRim * apexWetRim;
-float apexSpatialDry = apexEvoDry * smoothstep( 0.18, 0.34, uRoadRain )
+float apexSpatialDry = ( 1.0 - uRoadMm ) * apexEvoDry * smoothstep( 0.18, 0.34, uRoadRain )
   * ( 1.0 - max( apexGroove, smoothstep( 0.0, 0.08, apexPuddle ) ) );
-float apexLineDry = uRoadRain > 0.0 ? apexSpatialDry : polish;
+float apexLineDry = uRoadRain > 0.0 && uRoadMm < 0.5 ? apexSpatialDry : polish * ( 1.0 - apexEffWet * uRoadMm );
 float apexDamp = apexEffWet * ( 0.82 + 0.18 * apexMed.a ) * ( 1.0 - apexLineDry * 0.48 );
 
 // Dynamic rear-diffuser V-wake & crisp twin tire water-clearing grooves behind the moving car
@@ -1743,7 +1749,7 @@ vec3 apexMesoViewTilt = vec3( 0.0 );
 
   if ( apexPuddle > 0.01 || apexWakeTurb > 0.01 || ( apexEffWet * uRoadRain > 0.05 && apexViewDist < 58.0 ) ) {
     float apexRipFade = 1.0 - smoothstep( 7.0, 58.0, apexViewDist );
-    apexRippleSlope = apexRainRipples( vWorldPos.xz, uTime, apexWorldPx ) * max( apexPuddle, 0.30 * apexEffWet * uRoadRain ) * apexRipFade;
+    apexRippleSlope = apexRainRipples( vWorldPos.xz, uTime, apexWorldPx ) * max( apexPuddle, 0.30 * apexEffWet * uRoadRain ) * apexRipFade * uRoadDrops;
     if ( apexWakeTurb > 0.01 ) {
       // Turbulent chevron V-wake water-displacement ripples trailing the car
       float wakeWave = sin( dot( apexWp, uCarWakeFwd.xz ) * 9.5 + uTime * 22.0 + apexFine.b * 4.0 );
@@ -2748,7 +2754,7 @@ export function* buildTrackSections(track) {
             const nxt = cur + dG * w * (1.0 - cur * (1 / 255));
             const clamped = nxt > 255 ? 255 : nxt;
             trackEvoAccum[o + 1] = clamped;
-            trackEvoData[o + 1] = (clamped + 0.5) | 0;
+            if (asphaltUniforms.uRoadMm.value === 0) trackEvoData[o + 1] = (clamped + 0.5) | 0;
             evoHasWetOrMarble = true;
           }
           if (dBDirect > 0) {
@@ -2828,7 +2834,7 @@ export function* buildTrackSections(track) {
         if (gVal > 0.05) {
           const ng = gVal * gDecay;
           trackEvoAccum[o + 1] = ng < 0.05 ? 0 : ng;
-          trackEvoData[o + 1] = (trackEvoAccum[o + 1] + 0.5) | 0;
+          if (asphaltUniforms.uRoadMm.value === 0) trackEvoData[o + 1] = (trackEvoAccum[o + 1] + 0.5) | 0;
           if (ng >= 0.05) anyLeft = true;
           evoDirty = true;
         }
@@ -2881,12 +2887,17 @@ export function* buildTrackSections(track) {
   // behind. `anew`: the road has been laid again.
   let roadFresh = null, roadPart = 0;
   const ROAD_PARTS = 8;
-  const readRoadState = !changingRoad ? null : (grid, anew = false) => {
+  const readRoadState = !changingRoad ? null : (grid, anew = false, water = null) => {
     if (!grid || grid.length !== n * 120) return;
     const first = anew || !roadFresh, from = first ? 0 : roadPart, step = first ? 1 : ROAD_PARTS;
     if (first) roadFresh = new Float32Array(EVO_W * EVO_H).fill(-1);
     roadPart = (roadPart + 1) % ROAD_PARTS;
     paintRoad(grid, n, evoHalfW, roadFresh, trackEvoData, EVO_W, EVO_H, from, step, roadFine);
+    // In a session with weather G is the depth of the water, and the shader reads every place from it
+    const wasWater = asphaltUniforms.uRoadMm.value > 0;
+    asphaltUniforms.uRoadMm.value = water?.length === n * 40 ? 1 : 0;
+    if (asphaltUniforms.uRoadMm.value) paintWater(water, n, evoHalfW, trackEvoData, EVO_W, EVO_H, wasWater ? from : 0, wasWater ? step : 1);
+    else if (wasWater) for (let o = 1; o < EVO_SIZE; o += 4) trackEvoData[o] = trackEvoAccum[o] = 0;
     if (anew) flushTrackEvolution(); else evoDirty = true;
   };
 
@@ -2912,6 +2923,8 @@ export function* buildTrackSections(track) {
 
   const asphaltUniforms = {
     uWetness: { value: 0.0 },
+    uRoadMm: { value: 0.0 },    // 1: the green of the evolution map is the kernel's water
+    uRoadDrops: { value: 1.0 }, // 0 once the rain has stopped: no more rings on the water
     uRoadRain: { value: 0.0 },
     uTime: { value: 0.0 },
     uMoabDesert: { value: biome === "moab" ? 1.0 : 0.0 },
@@ -3867,7 +3880,8 @@ float matSpots(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * 
 
   // ---- Dynamic Surface Wetness & Ripple Hook (zero per-frame allocations)
   // A dry post-shower lighting preset can darken stone without adding water.
-  group.userData.updateSurface = (wetness, timeSec = 0, damp = 0) => {
+  group.userData.updateSurface = (wetness, timeSec = 0, damp = 0, drops = 1) => {
+    asphaltUniforms.uRoadDrops.value = drops;
     const rain = Math.min(1, Math.max(0, wetness || 0));
     const w = Math.min(1, Math.max(rain, damp || 0));
     asphaltUniforms.uRoadRain.value = rain;

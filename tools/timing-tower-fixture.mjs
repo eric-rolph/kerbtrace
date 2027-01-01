@@ -20,7 +20,7 @@ export function towerScript(app = readFileSync(new URL("../worker/public/js/app.
     rtLapEl = $("rtLap"), rtAiTagEl = $("rtAiTag"), towerRowsByKey = new Map();
   const isLiveAiRace = () => true, isQualifyingTower = () => false;
   const sanitizeClientDriverName = String, sanitizeName = String;
-  const sim = { wet: false }, lighting = { wetness: 0 }, pitMgr = {}, hud = { scale: 1 };
+  const sim = { wet: false }, lighting = { wetness: 0 }, changing = { active: false }, pitMgr = {}, hud = { scale: 1 };
   const carGivenUp = false, cameraMode = document.body.dataset.cam, tvFocusIdx = 0;
   const grid = "BRE YOU SAT FRA MOR BEL".split(" ");
   const aiRace = { playerGridSlot: 1, playerLap: 1, totalLaps: 3, cars: [{ profile: { id: "MOR" } }] };

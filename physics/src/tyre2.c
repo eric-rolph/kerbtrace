@@ -150,8 +150,28 @@ static float sClamp( float x, float lo, float hi )
 	return x < lo ? lo : ( x > hi ? hi : x );
 }
 
+// The two rain tyres of a track with SIM_FEATURE_WATER. Grip on a dry road,
+// window, life, heat and stiffness [E, docs/DRIVING-NEXT.md §8]; the grip is
+// set so that the slick and the rain tyre cross at 0.5 mm of water, the lab's
+// 0.2, once water.c has taken its share (the plan's 0.80 and 0.72 are what is
+// left after the heat of a dry road).
+static const Compound kWetTyre[2] = {
+	{ 0.900f, 45.0f, 75.0f, 0.50f, 0.5f, 95.0f, 1.4f, 0.85f },	// intermediate
+	{ 0.860f, 35.0f, 65.0f, 0.35f, 0.5f, 85.0f, 1.7f, 0.75f }, // rain
+};
+
+static int sWetTyre( const Vehicle* v )
+{
+	return ( v->features & SIM_FEATURE_WATER ) != 0u && v->compound >= SIM_COMPOUND_INTERMEDIATE &&
+		   v->compound <= SIM_COMPOUND_RAIN;
+}
+
 static const Compound* sCompound( const Vehicle* v )
 {
+	if ( sWetTyre( v ) )
+	{
+		return &kWetTyre[v->compound - SIM_COMPOUND_INTERMEDIATE];
+	}
 	uint32_t which = v->t2_trio[v->compound < SIM_COMPOUND_COUNT ? v->compound : SIM_COMPOUND_MEDIUM];
 	return &kCompound[which < TYRE2_COMPOUNDS ? which : 2u];
 }
@@ -224,7 +244,8 @@ void tyre2_compound_life( const Vehicle* v, float* life, float* graining, float*
 	// of the reference compound's window: how much longer a harder compound
 	// lasts is its life column, which is the measured figure, and a second
 	// step from its estimated window would count the same thing twice.
-	*hot_turn = 0.5f * ( kCompound[2].lo + kCompound[2].hi );
+	// A rain tyre is soft rubber in blocks: it goes by its own window.
+	*hot_turn = sWetTyre( v ) ? *turn : 0.5f * ( kCompound[2].lo + kCompound[2].hi );
 	*blister_from = c->blister;
 }
 
@@ -287,8 +308,14 @@ void tyre2_new_set( Vehicle* v )
 	for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
 	{
 		Tyre2State* s = &v->t2[i];
-		s->zone[0] = s->zone[1] = s->zone[2] = T2_T_SET;
-		s->bulk = s->carcass = s->gas = T2_T_SET;
+		// Rain tyres come warmed to the middle of their window.
+		float blanket = T2_T_SET;
+		if ( sWetTyre( v ) )
+		{
+			blanket = 0.5f * ( sCompound( v )->lo + sCompound( v )->hi );
+		}
+		s->zone[0] = s->zone[1] = s->zone[2] = blanket;
+		s->bulk = s->carcass = s->gas = blanket;
 		s->share[0] = s->share[1] = s->share[2] = 1.0f / 3.0f;
 		s->air = 1.0f;
 		s->leak = 0.0f;
@@ -364,7 +391,9 @@ void tyre2_patch( Vehicle* v, int wheel, float speed, float load )
 	p->cp1 = c->stiff * ( 1.0f - 0.80f * d + 0.72f * d * d ) * ( 1.0f - T2_FLAT_STIFF * flat );
 	// Plain asphalt until the surface map says what lies under the tread
 	// (tyre2_ground); the wetness is the session's.
-	p->dry = 1.0f - sClamp( v->wetness, 0.0f, 1.0f );
+	// Where the kernel knows the water of each place, the level stays and the
+	// loss is water.c's.
+	p->dry = ( v->features & SIM_FEATURE_WATER ) != 0u ? 1.0f : 1.0f - sClamp( v->wetness, 0.0f, 1.0f );
 	sLevel( p, p->dry );
 	p->patch = 1.0f / sqrtf( xp );
 	// Each zone on its own place in the window, weighed by the load it carries.
@@ -460,8 +489,9 @@ void tyre2_tick( Vehicle* v, int wheel, int in_contact, float load, float slide_
 	float sp_c = sp < 55.0f ? sp : 55.0f;
 	// Water on the road cools the tread as on version 2 (1/s there, times a
 	// third of that tread's heat capacity here).
-	float g_wet = in_contact && ( v->wetness > 0.0f || water > 0.0f )
-					  ? 800.0f * ( v->wetness * ( 0.025f + 0.002f * sp_c ) + 0.045f * water * ( 0.5f + 0.03f * sp_c ) )
+	float wet = ( v->features & SIM_FEATURE_WATER ) != 0u ? w->wet : v->wetness;
+	float g_wet = in_contact && ( wet > 0.0f || water > 0.0f )
+					  ? 800.0f * ( wet * ( 0.025f + 0.002f * sp_c ) + 0.045f * water * ( 0.5f + 0.03f * sp_c ) )
 					  : 0.0f;
 	float q_bulk = T2_FLEX_BULK * flex;
 	float d_zone[3];

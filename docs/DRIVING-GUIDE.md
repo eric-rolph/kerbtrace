@@ -260,6 +260,8 @@ In **Race** or **Time trial**, choose **Weather** at the bottom of the grid to s
 
 Changing weather reloads the circuit and disarms force feedback. Restarting or refreshing keeps your weather. A fresh visit to the home page starts dry. **Light** changes the time of day on a dry track.
 
+**Changing** lies between the two on circuits from January 2027. The race starts dry and a shower comes, or it starts in the rain and dries. Watch the line: where cars pass it dries first, beside it the water stays. The engineer says when rain is coming and when another kind of tyre is faster. Under **Pit strategy** you find **I**, the intermediate for a damp road, and **W**, the full wet for standing water. If you choose nothing, the crew fits what the road asks for. On a dry road both overheat within two laps. Free practice has the same weather, and no lap of it is kept.
+
 Wet laps have separate records, sectors and ghosts. Wet races earn no season points. For season points, **Online** or **Ranked**, choose **Dry**. Turn **Ranked** off before choosing rain in Time trial.
 
 Brake earlier in rain. The polished line, white edge paint, kerbs and standing water reduce grip by different amounts at each contact patch. The rain guide uses an earlier braking point. The water pattern is fixed during a session. See [surface equations and limits](ROAD-SURFACE.md#7-wet-practice) and [tire dynamics](TIRE-MODEL.md).

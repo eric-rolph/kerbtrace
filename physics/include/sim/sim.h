@@ -450,7 +450,9 @@ float sim_boost( void ); // 0..1, how hard the motor pushes right now
 #define SIM_COMPOUND_SOFT 0u
 #define SIM_COMPOUND_MEDIUM 1u
 #define SIM_COMPOUND_HARD 2u
-#define SIM_COMPOUND_COUNT 3u
+#define SIM_COMPOUND_COUNT 3u // the dry ones
+#define SIM_COMPOUND_INTERMEDIATE 3u // on a track with SIM_FEATURE_WATER only
+#define SIM_COMPOUND_RAIN 4u
 
 // Session conditions like the wetness: set after loading a track, kept by reset.
 // A new track is on medium tyres that never wear, which is what ranked laps use.
@@ -504,7 +506,7 @@ uint32_t sim_limits( uint32_t which );
 // with SIM_ERR_BAD_FEATURES, so a bit can never mean two things.
 #define SIM_FEATURE_READY                                                                                              \
 	( SIM_FEATURE_CONTROLS | SIM_FEATURE_SURFACE | SIM_FEATURE_CAR2 | SIM_FEATURE_TYRE2 | SIM_FEATURE_RELIEF |            \
-	  SIM_FEATURE_ROADSTATE | SIM_FEATURE_TYRELIFE | SIM_FEATURE_DRIVELINE )
+	  SIM_FEATURE_ROADSTATE | SIM_FEATURE_TYRELIFE | SIM_FEATURE_WATER | SIM_FEATURE_DRIVELINE )
 
 uint32_t sim_features( void ); // of the loaded track, 0 without one
 
@@ -610,6 +612,47 @@ uint32_t sim_road_hash_hi( void );
 #define SIM_DIRT_FINE 1u	 // dust and mud on the tyre, 0..1 (1 costs 10 % of the grip)
 #define SIM_DIRT_ON_LOOSE 2u // marbles and stones on the tyre, 0..1 (1 costs 3.5 %)
 float sim_tire_dirt( uint32_t wheel, uint32_t which );
+
+// ABI 1.18 (additive): water and weather (SIM_FEATURE_WATER, which needs
+// SURFACE, TYRE2 and ROADSTATE; docs/DRIVING-NEXT.md §9 and §10). Without the
+// bit the calls answer 0, and without a weather such a track drives like one
+// without the bit: ranked laps are dry.
+//
+// The weather of a local session as 1..16 points, the first at second 0, each
+// later than the one before. Between two points everything goes in a straight
+// line, after the last one it stays. Before the first tick; kept by a reset,
+// which lays the road again: wet where it rains at second 0, else dry. The
+// same points and inputs give the same road again. 0 points = no weather.
+// 1 = taken, 0 = refused with nothing changed.
+#define SIM_MAX_WEATHER 16u
+typedef struct SimWeatherPoint
+{
+	uint16_t second;	// of the session
+	uint16_t rain;		// 0.1 mm/h, at most 100 mm/h
+	uint16_t cloud;		// percent
+	uint16_t wind;		// 0.1 m/s, at most 30 m/s: it dries the road (the aero does not read it yet)
+	uint16_t wind_from; // degrees, 0..359
+	int16_t air;		// 0.1 deg C
+} SimWeatherPoint;
+_Static_assert( sizeof( SimWeatherPoint ) == 12, "SimWeatherPoint must be 12 bytes" );
+int32_t sim_set_weather( sim_ptr_t points, uint32_t count );
+// Now, in the units of everyday use.
+#define SIM_WEATHER_RAIN 0u		 // mm/h
+#define SIM_WEATHER_CLOUD 1u	 // 0..1
+#define SIM_WEATHER_WIND 2u		 // m/s
+#define SIM_WEATHER_WIND_FROM 3u // degrees
+#define SIM_WEATHER_AIR 4u		 // deg C
+#define SIM_WEATHER_ROAD 5u		 // deg C
+#define SIM_WEATHER_OPEN 6u		 // mm of water on open ground (grass, pit lane)
+#define SIM_WEATHER_LINE 7u		 // mm in the driest pair of wheel tracks, mean of the lap
+#define SIM_WEATHER_BESIDE 8u	 // mm on the road 3 m and more beside the driven line
+float sim_weather( uint32_t which );
+// Water under a tyre (mm), from the bottom of the texture.
+float sim_tire_water( uint32_t wheel );
+// The grid for the picture and for rivals: rows x 40 cells of one f32, mm of
+// water, placed as in sim_road_state_ptr. 0 rows without a weather. Read only.
+sim_ptr_t sim_water_ptr( void );
+uint32_t sim_water_rows( void );
 
 // Where a control stands now (SIM_CTL_*). Output only.
 int32_t sim_control( uint32_t which );

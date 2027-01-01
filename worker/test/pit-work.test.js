@@ -193,6 +193,15 @@ describe("One plan across the driver, radio, tyre fitters and pit forecast", () 
     expect(pit.step(5, car, sim, false, "S").nextCompound).toBe("H");
     expect(sim.setCompound).toHaveBeenCalledExactlyOnceWith(2);
   });
+  it.each([["I", 128, 3], ["W", 128, 4], ["W", 0, 1]])("fits %s on a circuit with features %i as compound %i", (kind, bits, code) => {
+    const { pit, sim } = stop({ zones: [0, .20] });
+    sim.features = () => bits;
+    sim.setCompound = vi.fn();
+    const car = { pos: [0, 0, -4], speed: 0 };
+    pit.step(0, car, sim, false, kind);
+    expect(pit.step(5, car, sim, false, kind).nextCompound).toBe(kind);
+    expect(sim.setCompound).toHaveBeenCalledExactlyOnceWith(code);
+  });
   it.each([{ canRepair: false }, { inPit: true }])("does not book an unavailable stop %j", ctx => {
     const toggle = vi.fn();
     const radio = new RaceEngineerDirector({ enabled: true, onBoxToggle: toggle });
