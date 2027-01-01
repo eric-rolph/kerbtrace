@@ -4659,7 +4659,7 @@ export class AIRaceManager {
         if (b.wreck === WRECK_REMOVED || b.wreckPosed || !carContact(a, b, h)) continue;
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
         strikeRival(b, sampleTrackAtS(this.track, this.geom, b.s, this._sampleBuf), -h.jx, -h.jz, h.dwB);
-        const pair = 8 * i + j;
+        const pair = GRID_MAX * i + j;
         if (this._pairReadyMs[pair] > this.raceElapsedMs || h.approach < 0.35) continue;
         this._pairReadyMs[pair] = this.raceElapsedMs + 140;
         this.rivalContacts++;
