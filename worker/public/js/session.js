@@ -792,7 +792,7 @@ export function debrief(lapMs, record, sectors, prior, rivalSectorTicks = null, 
   $("result").replaceChildren();
   resultView.ghostName = m.rivalLabel || null;
   resultView.open({ lapMs, isPB: record, vsPbMs: m.vsPbMs, news: news.slice(0, 3), medal,
-    title: /^Qualifying/.test($("verdict").textContent) ? "Qualifying complete" : undefined });
+    title: /^(Qualifying|You start)/.test($("verdict").textContent) ? $("verdict").textContent : undefined });
 
   const facts = document.createElement("div");
   facts.className = "lapFacts";

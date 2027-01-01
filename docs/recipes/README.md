@@ -9,6 +9,7 @@ How we find things out, so that nobody has to invent it twice. One page per subj
 | Circuits: are they good, and do they hold? | [circuits.md](circuits.md) |
 | Picture and speed: what does a change cost? | [picture.md](picture.md) |
 | Sound: does it fit what happens? | [sound.md](sound.md) |
+| Race weekend: qualifying in rounds | [weekend.md](weekend.md) |
 | Weekends, seasons, career: the plan | [../CAMPAIGN.md](../CAMPAIGN.md) |
 | Merging, releasing, changing the circuit | [release.md](release.md) |
 

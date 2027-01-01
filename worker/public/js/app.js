@@ -84,7 +84,8 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { outText } from "./entries.js";
+import { entryState, outText } from "./entries.js";
+import { roundTable, WeekendPage } from "./weekend-page.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
@@ -2488,6 +2489,8 @@ const _tvOnboardOpts = { cornerTag: "", didCut: false, reverse: false };
 const _tvInsertOpts = { allowOnboard: true, dynamicBrakingInsert: true };
 let qualifyingForRace = false;
 let lastQualifyingLapMs = null;
+const weekend = new WeekendPage({ storage: (() => { try { return localStorage; } catch { return null; } })(), circuit: trackHashHex });
+const isWeekend = () => raceSettings.raceFormat === "weekend";
 let raceSettings = (() => {
   try {
     const saved = JSON.parse(storageGet("sttr-race-settings") || "null");
@@ -3301,6 +3304,7 @@ function renderRaceTower(force = false) {
   if (!force && now - lastTowerUpdateMs < 140) return;
   lastTowerUpdateMs = now;
   raceTowerEl.hidden = false;
+  raceTowerEl.classList.toggle("many", aiRace.cars.length > 13);
   const pName = sanitizeClientDriverName($("name").value) || "YOU";
   const rows = aiRace.getStandings(pName);
   let myRow = rows[0];
@@ -4541,6 +4545,7 @@ function onAIRaceFinished(standings, red = false) {
     : season.record({ playerTeamId: aiRace.playerTeam?.id, rows, contacts: aiRace.totalContacts,
       fights: aiRace.story.playerFights(), livePeriod: liveSeasonPeriod() });
 
+  weekend.end(rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, rows[0]?.lapsDone ?? 0) })));
   const fastest = fastestFinisher(rows);
 
   const thrownOut = Boolean(myRow?.disqualified);
@@ -5168,6 +5173,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   _lastTireComp = "";
   if (deltaPredEl) deltaPredEl.textContent = "";
   if (launchRaceBtnEl) launchRaceBtnEl.hidden = true;
+  $("again").hidden = false;
   ffb?.release();
   if (!grid) {
     ffb?.resetStats();
@@ -5486,7 +5492,7 @@ function syncOptions() {
     $("btnRanked").hidden = !ranked || rotation.changed || isAiTab;
     $("drive").childNodes[0].nodeValue = !isAiTab
       ? rankSelected ? "Drive ranked" : $("board").hidden ? "Drive" : "Drive this circuit"
-      : (raceSettings.raceFormat === "qualify_race" ? "Start qualifying" : "Start race");
+      : isWeekend() ? weekend.label : (raceSettings.raceFormat === "qualify_race" ? "Start qualifying" : "Start race");
   }
   $("gridBest").textContent = bestMs == null ? "—" : fmtMs(bestMs);
   $("pbLine").classList.toggle("none", bestMs == null);
@@ -5536,7 +5542,13 @@ function syncRaceConfigUI() {
   setPills("rcOrder", raceSettings.gridOrder);
   setPills("rcStewards", raceSettings.stewards ?? "auto");
   const slotRow = $("rcPlacementRow");
-  const isStraight = raceSettings.raceFormat !== "qualify_race";
+  const isStraight = raceSettings.raceFormat === "straight";
+  const weekendLine = $("rcWeekend");
+  if (weekendLine) {
+    weekendLine.hidden = !isWeekend();
+    $("rcWeekendNote").textContent = !weekend.now ? "Knock-out qualifying, then the race. You can stop after every session." : weekend.ready ? "Qualifying is over. The race is next." : `${weekend.label} is next.`;
+    $("rcWeekendNew").hidden = !weekend.now;
+  }
   if (slotRow) slotRow.hidden = !isStraight;
   const slotPickRow = $("rcSlotRow");
   const slotPills = $("rcSlotPills");
@@ -5567,7 +5579,13 @@ function syncRaceConfigUI() {
 const raceSetup = () => ({ ...raceSettings, out: season.absent() });
 function startAIQualifying() {
   if (!qualifyingForRace) return;
-  aiRace.startQualifying?.(null, raceSetup(), { wet, playerTeamId: activeTeamLivery.id });
+  if (isWeekend() && weekend.ready) { qualifyingForRace = false; return; } // nothing left to qualify for
+  if (isWeekend() && !weekend.now) { // a new one: these people, this weekend
+    const settings = { ...raceSetup(), seed: Math.floor(Math.random() * 2 ** 32), qualiFormat: "one" };
+    aiRace.startQualifying(null, settings, { wet, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs });
+    weekend.begin({ field: aiRace._qualiField.rivals, basePace: aiRace._qualiField.basePace, settings, seed: settings.seed, bestMs: wet ? null : bestMs });
+  }
+  aiRace.startQualifying?.(null, isWeekend() ? weekend.now.settings : raceSetup(), { wet, playerTeamId: activeTeamLivery.id, round: isWeekend() ? weekend.round : null });
   const notice = syncGoals(aiRace.cars);
   if (notice) setStatus(notice, "bad");
   towerRowsByKey.clear();
@@ -5654,7 +5672,9 @@ function putRaceBack(kept) {
   showMenu("Race restored", `Lap ${aiRace.playerLap} of ${aiRace.totalLaps}. Choose Resume to drive on.`);
 }
 
-async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
+async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = false } = {}) {
+  const event = weekendRace || (weekend.racing && !kept) ? weekend.start() : null; // the grid of a weekend, also when it is started again
+  if (!event) weekend.racing = null;
   if (graphicsLost || config.open || stagingGrid || balanceTest) return;
   if (menu.open) menu.close();
   audio.start();
@@ -5677,7 +5697,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
     },
   };
   // Opponents are always available, even if the referee is at its daily limit.
-  const gridResp = kept ? { rivals: kept.grid.rivals } : buildLocalFallbackGrid(aiGridReq);
+  const gridResp = event ? { rivals: event.rivals } : kept ? { rivals: kept.grid.rivals } : buildLocalFallbackGrid(aiGridReq);
   // Whoever is faster than the start screen waits for the cars that are still missing
   stagingGrid = true;
   try {
@@ -5716,7 +5736,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
   aiRace.setWet?.(wet || changing.startsWet);
   _touchedAt.fill(-1e9);
   _touchedBy = -1;
-  const setup = aiRace.setupRace(gridResp, kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: kept && gridOf(kept), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
+  const setup = aiRace.setupRace(gridResp, event?.settings ?? kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: event?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
   const firstSet = changing.startsWet ? "W" : aiRace.playerCompound;
@@ -6002,11 +6022,13 @@ function startFirstRun() {
   audio.start(); // at once: browsers allow sound only from the click itself
   if (!warmed) return void readyToStart().then((go) => { if (go) startFirstRun(); });
   if (raceSettings.sessionMode === "ai_race" && $("board").hidden) {
-    if (raceSettings.raceFormat === "qualify_race") {
+    if (isWeekend() && weekend.ready) { startAIRace({ weekendRace: true }).catch((e) => setStatus(`The race could not start. ${e.message}`, "bad")); return; }
+    weekend.racing = null;
+    if (raceSettings.raceFormat !== "straight") {
       qualifyingForRace = true;
       lastQualifyingLapMs = null;
       safeReset({ countdownMs: 3000 }).then(startAIQualifying);
-      setStatus("Qualifying: this lap decides your place on the grid.", "ok");
+      setStatus(isWeekend() ? `${weekend.now ? weekend.label : "Qualifying"}: one lap, and the slowest are out.` : "Qualifying: this lap decides your place on the grid.", "ok");
       return;
     }
     qualifyingForRace = false;
@@ -6019,6 +6041,7 @@ function startFirstRun() {
 $("boardTab").onclick = () => { boardView(true); void refreshBoard(); };
 $("trialTab").onclick = () => selectSessionMode("trial");
 $("raceTab")?.addEventListener("click", () => selectSessionMode("ai_race"));
+$("rcWeekendNew")?.addEventListener("click", () => { weekend.drop(); syncRaceConfigUI(); syncOptions(); });
 if ($("rcFormat")) {
   $("rcFormat").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");
@@ -6093,8 +6116,15 @@ if ($("rcGearQuick")) {
 }
 if (launchRaceBtnEl) {
   launchRaceBtnEl.addEventListener("click", () => {
+    if (isWeekend() && weekend.qualifying) { // the next round
+      if (menu.open) menu.close();
+      qualifyingForRace = true;
+      lastQualifyingLapMs = null;
+      safeReset({ countdownMs: 3000 }).then(startAIQualifying);
+      return;
+    }
     qualifyingForRace = false;
-    startAIRace({ qualifyingLapMs: lastQualifyingLapMs }).catch((e) => setStatus(`The race could not start. ${e.message}`, "bad"));
+    startAIRace({ qualifyingLapMs: lastQualifyingLapMs, weekendRace: isWeekend() && weekend.ready }).catch((e) => setStatus(`The race could not start. ${e.message}`, "bad"));
   });
 }
 syncRaceConfigUI();
@@ -6113,7 +6143,7 @@ function syncGoals(cars = null, gridPlace = null) {
   const notice = season.checkGoal(rivals);
   rcGoalNotice.hidden = !notice;
   rcGoalNotice.textContent = notice;
-  const place = gridPlace ?? (raceSettings.raceFormat !== "qualify_race" && raceSettings.placementMode === "choose" ? Number(raceSettings.chosenSlot) : null);
+  const place = gridPlace ?? (raceSettings.raceFormat === "straight" && raceSettings.placementMode === "choose" ? Number(raceSettings.chosenSlot) : null);
   const goals = season.goals(place, rivals);
   if (season.goal?.type === "gain") season.setGoal(goals.find(g => g.type === "gain"));
   $("rcGoalRow").hidden = false;
@@ -8782,7 +8812,8 @@ async function onLapComplete() {
       cdEl.style.display = "none";
       cdEl.dataset.head = "";
     }
-    showMenu(qualifyingForRace ? "Qualifying complete" : "Lap complete", pendingReport.message);
+    const round = qualifyingForRace && isWeekend() && weekend.qualifying ? weekend.finish(lastMs) : null; // one round of the knock-out
+    showMenu(round?.head ?? (qualifyingForRace ? "Qualifying complete" : "Lap complete"), pendingReport.message);
     if (pendingReport.cls || pendingReport.title) {
       const el = $("response");
       el.className = pendingReport.cls;
@@ -8792,6 +8823,11 @@ async function onLapComplete() {
       lastQualifyingLapMs = lastMs;
       launchRaceBtnEl.textContent = "Start the race";
       launchRaceBtnEl.hidden = false;
+      if (round) {
+        launchRaceBtnEl.textContent = round.next;
+        $("again").hidden = true; // the lap counts
+        syncRaceConfigUI();
+      }
     }
     const against = sessionGhostName || (ghost && ghost === houseGhost ? houseGhost.driver : null); // whose lap this one is compared with, null: the player's own
     debrief(lastMs, isPB, sectors, prior, rivalSectorTicks, {
@@ -8807,6 +8843,7 @@ async function onLapComplete() {
       wet,
     });
     $("watchLast").hidden = $("exportMotec").hidden = false;
+    if (round) $("result").prepend(roundTable(round, fmtMs));
     $("result").append(lapGraph(lapTrace, ghost?.graph, against ?? "Previous best",
       guide, track.checkpoints, speedUnit.textContent));
     if (guide?.turns?.length) {
@@ -11423,7 +11460,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   }
   // Live Qualifying Tower simulation tick during qualify_race
   if (isQualifyingTower() && !viewer && started) {
-    aiRace.stepQualifyingTower?.(idle ? 0 : dtSec, curr.lapProgress, bestMs);
+    aiRace.stepQualifyingTower?.(idle ? 0 : dtSec, curr.lapProgress, isWeekend() ? null : bestMs); // in a weekend every round begins without a time
   }
   if (goLightUntil && now > goLightUntil && countdownMs <= 0) {
     goLightUntil = 0;
@@ -14967,6 +15004,7 @@ const sttrHandle = {
   setLivery: (teamId) => selectTeamLivery(teamId),
   setPaint: (paint) => choosePaint(paint),
   teamLiveries: FIELD_TEAMS,
+  weekend,
   setPostFx: (v) => { postFxEnabled = !!v; },
   setTelemetryVisible: (v) => {
     const want = Boolean(v);
