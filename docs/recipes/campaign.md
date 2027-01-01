@@ -30,7 +30,7 @@ Careers of ten seasons from the weakest team, 20 each, the car of the team count
 **Traps**
 
 - Unanswered messages get the answer `d` before the race counts. It must never withdraw a player who has just driven.
-- Without a brake on success one team in a hundred careers won eight or nine titles of ten. `HANDICAP` and the winter's `keep` decide that.
+- Without a brake on success a team won eight or nine titles of ten in one to three careers of a hundred. `HANDICAP` and the winter's `keep` decide that.
 - Juniors have to be as good as those who leave (`MID`), or the field gets quicker every year and an average player sinks.
 
 **Open:** odds of a driven race against one left out (only the shared draws are the same by construction); whether the texts are fun; what the strengths of a team do to the player's car (`event().car` is handed out, not applied).
