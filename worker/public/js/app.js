@@ -105,7 +105,7 @@ import { DutyRadio, firstChoice, fromShelf, laneWords, showDuty, showOwed, showS
 import { endHere, lineUp, placeCar } from "./race-restart.js";
 import { RestartPage, restartTyres } from "./race-restart-view.js";
 import { readSet, writeSet } from "./tyre-sets.js";
-import { RaceStartView } from "./race-start-view.js";
+import { launchCue, RaceStartView } from "./race-start-view.js";
 import { syncRaceSetup, wireRaceSetup } from "./race-setup-page.js";
 import { Lighting, WORLD_ATMO, applyWorldAtmosphere, askForSkyMap } from "./lighting.js";
 import { SEASON_ROUNDS, SEASON_TRIES, Season, fastestFinisher, periodOf } from "./season.js";
@@ -3432,7 +3432,11 @@ function renderRaceTower(force = false) {
     } else {
       const prevGap = i > 0 ? rows[i - 1].gapSec : 0;
       const valSec = rtGapMode === "int" ? Math.max(0, r.gapSec - prevGap) : r.gapSec;
-      setText(entry.gapEl, isOut ? "\u2014" : i === 0 ? "LEAD" : `+${valSec.toFixed(1)}s`);
+      // A flying-lap estimate is meaningless while still on the grid.
+      // Wait for this car to cross the line. Mark estimates on the run
+      // to the first corner, when everyone is still accelerating.
+      const interval = r.totalDist < 0 ? "" : (r.lapsDone === 0 && !r.sectorStates[0] ? "≈" : "+") + valSec.toFixed(1) + "s";
+      setText(entry.gapEl, isOut ? "\u2014" : i === 0 ? "LEAD" : interval);
 
       const gridPos = r.isPlayer ? startGridSlot : (r.gridSlot != null ? r.gridSlot + 1 : null);
       const gain = gridPos != null && !r.retired ? gridPos - r.pos : 0;
@@ -9992,9 +9996,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (countdownMs > 0) {
       currentCountdownLit = lit;
       cdEl.classList.remove("go");
-      const stage = lit < 5 ? "Wait" : "Ready";
-      cdEl.textContent = !isLiveAiRace() ? "Get ready" : holdingClutch ? stage + " · keep holding"
-        : raw.throttle > .1 ? stage + " · clutch held" : stage;
+      setText(cdEl, isLiveAiRace() ? launchCue(input, raw, false) : "Get ready");
       ambience.userData.setStartLights?.(lit, false);
       syncStartGantry(lit, false, true);
       if (lit !== countdownLitN) {
@@ -10006,7 +10008,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     } else {
       currentCountdownLit = 0;
       cdEl.classList.add("go");
-      cdEl.textContent = isLiveAiRace() ? "Lights out" : "Go";
+      cdEl.textContent = isLiveAiRace() ? launchCue(input, raw, true) : "Go";
       const launchInWindow = gridLaunchRpm >= 4200 && gridLaunchRpm <= 5600;
       const launchQuality = !isLiveAiRace() && !holdingClutch ? 1.0
         : launchInWindow ? 1.25
@@ -10271,7 +10273,12 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (told) tellLap(told);
     if (!forming && curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
     if (!forming && launchArmed && !drill) {
-      if (isLiveAiRace() && aiRace.phase === "racing") raceReport.start.step(sim, curr, q);
+      if (isLiveAiRace() && aiRace.phase === "racing") {
+        raceReport.start.step(sim, curr, q);
+        if (!gantryFadedForLap && launchReactionMs == null && reacted(gridTrigger, raw)) {
+          setText($("countdown"), launchCue(input, raw, true));
+        }
+      }
       observeLaunch(raw, curr.speed);
     }
     // 400 Hz peak-captured kerb/slip/bumpstop subtick accumulation (kernel wheel order: 0=FR, 1=FL, 2=RR, 3=RL)

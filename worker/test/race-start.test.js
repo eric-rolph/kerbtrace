@@ -7,6 +7,7 @@ import { AIRaceManager, buildLocalFallbackGrid } from "../public/js/ai-race.js";
 import { RaceReport } from "../public/js/race-report.js";
 import { gridOf, keepRace, resumeRace } from "../public/js/race-save.js";
 import { startKind } from "../public/js/race-start.js";
+import { launchCue } from "../public/js/race-start-view.js";
 import { Sim } from "../public/js/sim.js";
 import { parseTrack } from "../public/js/track.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
@@ -38,6 +39,20 @@ describe("Race control", () => {
     for (const laps of ["quarter", "half", "sprint", "full"]) expect(startKind({ laps })).toBe("formation");
     expect(startKind({ laps: "half", start: "short" })).toBe("short");
     expect(startKind({ laps: 3, start: "rolling" })).toBe("rolling");
+  });
+
+  it("uses the actual binding and explains which pedal to hold or release", () => {
+    const device = (kind) => ({ device: kind, bindings: { label: (key, { device }) =>
+      key === "gas" ? device === "pad" ? "RT" : "I" : "" } });
+    const down = { throttle: .8, brake: 0, handbrake: false };
+    expect(launchCue(device("keyboard"), {}, false)).toBe("I at lights out");
+    expect(launchCue(device("pad"), {}, true)).toBe("Go · hold RT");
+    expect(launchCue(device("wheel"), down, false)).toBe("Hold Throttle · auto clutch");
+    expect(launchCue(device("touch"), down, false)).toBe("Hold Gas · auto clutch");
+    expect(launchCue(device("touch"), down, true)).toBe("Lights out");
+    expect(launchCue(device("touch"), { ...down, brake:.5 }, false)).toBe("Hold brake until GO");
+    expect(launchCue(device("wheel"), { ...down, brake:.5 }, true)).toBe("Go · release brake");
+    expect(launchCue(device("pad"), { ...down, handbrake:true }, true)).toBe("Go · release handbrake");
   });
 
   it("holds a revving car, detects one early release of the last brake and forgets it at a restart", () => {

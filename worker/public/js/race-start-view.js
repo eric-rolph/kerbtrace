@@ -25,6 +25,22 @@ function marks() {
   return mesh;
 }
 
+function accelerator(input) {
+  const { device, bindings } = input;
+  return device === "wheel" ? "Throttle" : device === "touch" ? "Gas" :
+    bindings.label("gas", { device }) || "Gas";
+}
+
+// The clutch holds a stationary car automatically. A driver who is
+// holding the brake must still know when to lift that foot.
+export function launchCue(input, raw, green) {
+  const brake = raw.handbrake ? "handbrake" : raw.brake > .15 ? "brake" : "";
+  if (brake) return green ? "Go · release " + brake : "Hold " + brake + " until GO";
+  const action = accelerator(input);
+  if (green) return raw.throttle > .1 ? "Lights out" : "Go · hold " + action;
+  return raw.throttle > .1 ? "Hold " + action + " · auto clutch" : action + " at lights out";
+}
+
 export class RaceStartView {
   constructor(scene, input, skip) {
     this.input = input;
@@ -79,8 +95,7 @@ export class RaceStartView {
       this.auto = m.follow;
       this.mode = m.rolling;
       this.device = device;
-      const action = device === "wheel" ? "Throttle" : device === "touch" ? "Gas" :
-        this.input.bindings.label("gas", { device }) || "Gas";
+      const action = accelerator(this.input);
       const release = m.rolling ? " at green" : " at lights out";
       say(this.control, m.follow ? "Auto-follow · " + action + release : "Manual · You steer and set the pace");
       this.guide.classList.toggle("following", m.follow);

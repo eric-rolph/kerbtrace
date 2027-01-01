@@ -521,6 +521,7 @@ export class RaceStart {
     else if (close || (!front && this.rolling && !this.race.sc.inLane && gap < 9)) order = "Too close · ease off";
     else if (this.warningSec > .2 && !this.runUpFined) order = "Ease off · no run-up";
     else if (this.atBack && error > 10) order = "Join at the back";
+    else if (this.follow && stop && left < 36) order = "Parking in your box";
     else if (stop && left < 36) {
       if (left < -1.25) order = "Past your box · skip to lights";
       else if (Math.abs(p.actual - grid.lat) > .85) order = "Line up on the " + side;
@@ -529,8 +530,8 @@ export class RaceStart {
     }
     else if (error > 8) order = "Catch up · " + Math.round(error) + " m";
     else if (error < -3 || p.v > this.want + 3) order = "Ease off · hold " + speed + " km/h";
-    else if (this.stage === "green_zone") order = "Hold " + side + " · wait for green";
-    else if (this.stage === "forming" && this.rolling) order = front ? "Follow " + code + " · " + side + " row" : "Hold " + side + " until green";
+    else if (this.stage === "green_zone") order = (side === "left" ? "Left" : "Right") + " row · wait for green";
+    else if (this.stage === "forming" && this.rolling) order = front ? "Follow " + code + " · " + side + " row" : "Lead the " + side + " row";
     else if (this.v > 8 && Math.abs(error) < 2 && p.v < this.want - 2.5) order = "Hold " + speed + " km/h";
     this.gap = front || this.rolling && !this.race.sc.inLane ? Math.max(0, gap) : null;
     this.caution = !!this.debt || this.warningSec > .2 || close || p.v > this.want + 3 || error < -3;

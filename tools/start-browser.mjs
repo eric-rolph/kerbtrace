@@ -80,6 +80,7 @@ try {
         if (skip) assert.ok(await page.evaluate(() => {
           const rect = id => document.getElementById(id).getBoundingClientRect();
           return rect("trackName").top >= rect("raceTab").bottom &&
+            rect("rcSkill").top >= rect("raceConfig").top &&
             rect("rcStartNote").bottom <= rect("drive").top &&
             rect("rcStartNote").bottom <= rect("raceConfig").bottom;
         }), "selecting a start hid the circuit or a control");
@@ -157,7 +158,8 @@ try {
         const grid = await read();
         assert.equal(grid.tick,0);
         assert.equal(grid.scene,false);
-        await pressGas(true);
+        await page.waitForFunction(() => /at lights out/i.test(document.querySelector("#countdown").textContent));
+        if (mode !== "standing") await pressGas(true);
         await page.waitForTimeout(940);
         if (skip) {
           // A nearby action key used to steal the top of the pressure pad.
@@ -167,6 +169,8 @@ try {
           assert.equal(await page.evaluate(() => __sttr.input.touch.steerId != null), true);
         }
         await shot("lights");
+        assert.match(await page.locator("#countdown").textContent(),
+          mode === "standing" ? /at lights out/i : skip ? /hold gas .*auto clutch/i : /hold .*auto clutch/i);
         assert.equal(await page.locator("#countdown").isVisible(), true, "missing start instruction");
         assert.doesNotMatch(await page.locator("#rtList").innerText(), /[+]\d+\.\d/);
         const radio = await page.locator("#raceRadio").innerText();
@@ -182,6 +186,17 @@ try {
       } else await pressGas(true);
       await page.waitForFunction(() => __sttr.aiRace.phase === "racing" && __sttr.info().ticks >= 80, null, { timeout:24000 });
       await shot("green");
+      if (mode === "standing") {
+        assert.match(await page.locator("#countdown").textContent(), /go .*hold/i);
+        await pressGas(true);
+        await page.waitForFunction(() => /lights out/i.test(document.querySelector("#countdown").textContent), null, { timeout:2500 });
+      }
+      if (skip) assert.ok(await page.evaluate(() => {
+        const gear = document.querySelector("#gear"), speed = document.querySelector("#speed");
+        const a = gear.getBoundingClientRect(), b = speed.getBoundingClientRect();
+        return parseFloat(getComputedStyle(gear).borderRightWidth) > 0 && b.x > a.right + 2 && b.width > a.width;
+      }), "ambiguous gear or speed");
+      assert.doesNotMatch(await page.locator("#rtList").innerText(), /[+≈]\d+\.\d/, "gap before the line");
       assert.equal(await page.locator("#sectorId").textContent(), "S1", "premature split");
       assert.equal(await page.locator("#sectorBanner").isVisible(), false, "stale sector");
       assert.equal(await page.locator("#comparison.battle-pill").isVisible(), false, "gap covers release");

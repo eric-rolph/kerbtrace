@@ -3252,7 +3252,8 @@ body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-
   #dockTC:has(#startGuide:not([hidden])) #raceRadio:not(.urgent) { display:none!important }
   body.ai-race-active #map { background:#07111baf; border-radius:8px }
   body.ai-race-mode #liverySwatches { scrollbar-width:thin; scrollbar-color:#9cb3cb #142033; scroll-snap-type:x proximity }
-  body.ai-race-mode #liverySwatches > button { scroll-snap-align:start }
+  body.ai-race-mode #liverySwatches { gap:6px }
+  body.ai-race-mode #liverySwatches > button { flex:0 0 calc(25% - 4.5px); scroll-snap-align:start }
   body.ai-race-mode #rcStartNote { margin-top:0; font-size:13px; line-height:1.18 }
   #startGuide { display:grid; grid-template-columns:minmax(0,1fr) 108px; column-gap:10px; width:min(394px,55cqw) }
   #startGuide .formationOrder { grid-column:1; align-self:center }
@@ -3277,9 +3278,20 @@ body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-
   }
   body.ai-race-mode #event #raceConfig {
     grid-row:1; max-height:100%; min-height:0;
-    overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:10px;
-    scrollbar-width:thin; padding:8px 10px;
+    overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:4px;
+    scrollbar-width:thin; padding:5px 10px; gap:3px;
   }
   body.ai-race-mode #raceConfig > * { flex-shrink:0 }
+  body.ai-race-mode #raceConfig .rcPills button { min-height:36px }
+  body.ai-race-active #countdown.launch { font-size:19px; letter-spacing:.055em; padding:5px 13px }
+  /* When this is a single horizontal strip, a speed of 13 in first
+     otherwise reads as 113. Keep a fixed place for each digit. */
+  body:not(.reviewing) #hud #gear {
+    text-align:center; flex:none; width:1.12em; border:1px solid currentColor;
+    font-size:24px; line-height:1.06; border-radius:4px; padding-right:2px;
+  }
+  body:not(.reviewing) #hud #speed {
+    width:3ch; text-align:right; font-variant-numeric:tabular-nums;
+  }
   body.ai-race-mode #trackName { font-size:clamp(22px,4.1vw,33px) }
 }
