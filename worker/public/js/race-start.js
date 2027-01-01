@@ -485,8 +485,8 @@ export class RaceStart {
     }
     else if (error > 8) order = "Catch up · " + Math.round(error) + " m";
     else if (error < -3 || p.v > this.want + 3) order = "Ease off · hold " + speed + " km/h";
-    else if (this.stage === "green_zone") order = "Get ready · hold your row";
-    else if (this.stage === "forming" && this.rolling) order = "Hold " + side + " row until green";
+    else if (this.stage === "green_zone") order = "Hold " + side + " · wait for green";
+    else if (this.stage === "forming" && this.rolling) order = front ? "Follow " + code + " · " + side + " row" : "Hold " + side + " until green";
     else if (this.v > 8 && Math.abs(error) < 2 && p.v < this.want - 2.5) order = "Hold " + speed + " km/h";
     this.gap = front || this.rolling && !this.race.sc.inLane ? Math.max(0, gap) : null;
     this.caution = !!this.debt || this.warningSec > .2 || close || p.v > this.want + 3 || error < -3;

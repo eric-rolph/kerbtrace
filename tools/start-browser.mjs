@@ -31,6 +31,16 @@ try {
     const size = skip ? { width:844, height:390 } : { width:1440, height:900 };
     const page = await browser.newPage({ viewport:size, hasTouch:skip, isMobile:skip, serviceWorkers:"block" });
     const errors = [];
+    const touch = skip ? await page.context().newCDPSession(page) : null;
+    async function pressGas(down) {
+      if (!touch) return down ? page.keyboard.down("w") : page.keyboard.up("w");
+      const gas = await page.locator("#touchPad .tcPedal.gas").boundingBox();
+      assert.ok(gas?.width && gas?.height, "touch pedal not visible");
+      await touch.send("Input.dispatchTouchEvent", {
+        type: down ? "touchStart" : "touchEnd",
+        touchPoints: down ? [{ x: gas.x + gas.width*.5, y: gas.y + 6, id: 1 }] : [],
+      });
+    }
     page.setDefaultTimeout(120000);
     const shot = name => page.screenshot({ path:join(out, opt+"-"+name+".jpg"), quality:91 });
     page.on("pageerror", err => { errors.push(String(err)); console.error(err.stack?.slice(0,480)); });
@@ -57,7 +67,15 @@ try {
       assert.equal(await button.getAttribute("aria-pressed"),"true");
       await page.evaluate(() => __sttr.input.setLevel("easy"));
       if (mode === "short") {
-        await page.waitForTimeout(260);
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+        await page.waitForTimeout(280);
+        assert.equal(await button.getAttribute("aria-pressed"),"true");
+        if (skip) assert.ok(await page.evaluate(() => {
+          const rect = id => document.getElementById(id).getBoundingClientRect();
+          return rect("trackName").top >= rect("raceTab").bottom &&
+            rect("rcStart").bottom <= rect("drive").top;
+        }), "selecting a start hid the circuit or a control");
         await shot("setup");
       }
       await page.getByRole("button", { name:"Start race", exact:true }).click();
@@ -114,6 +132,13 @@ try {
           await advanceTo(mode === "formation" ? -75 : -159);
           await page.waitForTimeout(130);
           await shot("line");
+          const row = await page.evaluate(() => {
+            const r = __sttr.aiRace;
+            return { place: r.getStandings("YOU").find(c => c.isPlayer).pos,
+              assigned: r.playerGridSlot + 1, color: __sttr.scene.getObjectByName("Formation marks").material.color.getHex() };
+          });
+          assert.equal(row.place, row.assigned);
+          assert.ok([0x7fe4ff,0xffb542].includes(row.color), "no early green");
         }
       }
       const lights = mode === "formation" || mode === "standing" || skip;
@@ -122,15 +147,27 @@ try {
         const grid = await read();
         assert.equal(grid.tick,0);
         assert.equal(grid.scene,false);
-        await page.keyboard.down("w");
+        await pressGas(true);
         await page.waitForTimeout(940);
+        if (skip) {
+          // A nearby action key used to steal the top of the pressure pad.
+          const held = await page.evaluate(() => __sttr.input._touch);
+          assert.equal(held.throttle, 1);
+          assert.equal(held.boost, false);
+        }
         await shot("lights");
-      } else await page.keyboard.down("w");
+        const radio = await page.locator("#raceRadio").innerText();
+        if (await page.locator("#raceRadio").isVisible()) assert.doesNotMatch(radio, /follow the safety car/i);
+        if (skip) {
+          const hints = page.locator("#howDrive");
+          if (await hints.isVisible()) assert.doesNotMatch(await hints.innerText(), /Accelerate|Restart/);
+        }
+      } else await pressGas(true);
       await page.waitForFunction(() => __sttr.aiRace.phase === "racing" && __sttr.info().ticks >= 80, null, { timeout:24000 });
       await shot("green");
       await page.waitForFunction(() => __sttr.info().ticks > 650);
       const finish = await read();
-      await page.keyboard.up("w");
+      await pressGas(false);
       console.log(opt, "finish", JSON.stringify(finish));
       assert.equal(finish.phase, "racing");
       assert.equal(finish.stage, "racing");

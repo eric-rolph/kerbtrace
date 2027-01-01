@@ -26,7 +26,10 @@ function marks() {
 }
 
 export class RaceStartView {
-  constructor(scene, skip) {
+  constructor(scene, input, skip) {
+    this.input = input;
+    this.control = node("startControl");
+    this.skip = node("skipStart");
     this.guide = node("startGuide");
     this.place = node("startPlace");
     this.gap = node("startGap");
@@ -39,7 +42,7 @@ export class RaceStartView {
       this.current.follow = !this.current.follow;
       this.show(this.current);
     });
-    node("skipStart").addEventListener("click", () => {
+    this.skip.addEventListener("click", () => {
       if (this.current?.moving) skip(this.current);
     });
     this.mesh = marks();
@@ -69,7 +72,18 @@ export class RaceStartView {
     if (this.guide.hidden === active) this.guide.hidden = !active;
     if (!active) return;
     const p = m.you;
-    say(this.place, "P" + (p.slot + 1));
+    say(this.place, "Grid P" + (p.slot + 1));
+    say(this.skip, m.rolling ? "Skip to standing start" : "Skip to lights");
+    const device = this.input.device;
+    if (this.auto !== m.follow || this.mode !== m.rolling || this.device !== device) {
+      this.auto = m.follow;
+      this.mode = m.rolling;
+      this.device = device;
+      const action = device === "wheel" ? "Throttle" : device === "touch" ? "Gas" :
+        this.input.bindings.label("gas", { device }) || "Gas";
+      const take = m.rolling ? "Take over at green" : "Take over at lights out";
+      say(this.control, m.follow ? "Auto steering and pace · " + take + " (" + action + ")" : "You steer and control speed");
+    }
     say(this.order, m.instruction());
     say(this.gap, m.gap == null ? "Pole" : Math.round(m.gap) + " m ahead");
     say(this.speed, Math.round(p.v * 3.6) + " / " + Math.round(m.want * 3.6) + " km/h");
@@ -98,6 +112,6 @@ export class RaceStartView {
     const g = this.mesh.geometry;
     g.setDrawRange(0, this.slot);
     g.attributes.position.needsUpdate = true;
-    this.mesh.material.color.setHex(m.caution ? 0xffb542 : m.stage === "green_zone" ? 0x42ff91 : 0x7fe4ff);
+    this.mesh.material.color.setHex(m.caution ? 0xffb542 : 0x7fe4ff);
   }
 }

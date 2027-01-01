@@ -5367,6 +5367,10 @@ export class AIRaceManager {
         if (aSec !== bSec) return bSec - aSec;
         return a.gridSlot - b.gridSlot;
       });
+    } else if (this.phase === "formation") {
+      // A car drawing level during the procession has not won a place.
+      // Keep the tower and the order on the road on the same grid.
+      rows.sort((a, b) => a.gridSlot - b.gridSlot);
     } else {
       const L = this.geom.totalLen;
       rows.sort((a, b) => {
@@ -5383,7 +5387,7 @@ export class AIRaceManager {
       r.pos = i + 1;
       r.lapsDown = r.finished && leader.finished && !r.retired ? Math.max(0, leader.lapsDone - r.lapsDone) : 0;
       r.gapLabel = lapsDownLabel(r.lapsDown);
-      if (i === 0 || r.retired || r.disqualified) {
+      if (i === 0 || this.phase === "formation" || r.retired || r.disqualified) {
         r.gapSec = 0;
       } else if (this.phase === "qualifying") {
         const lMs = leader.bestLapMs;

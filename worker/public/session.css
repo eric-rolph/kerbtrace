@@ -3201,3 +3201,49 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 @container race (max-width:540px) {
   #startGuide { width:min(310px,92cqw); margin-top:3px }
 }
+#circuitChoices { display:contents }
+#startPlace { white-space:nowrap }
+#startControl { margin-top:5px; color:#c5deeb; text-align:center; font-size:12px; line-height:1.22 }
+#startGuide button { white-space:nowrap }
+#skipStart { flex:1.25 }
+/* Keep the lights above the bridge and independent of the input tutorial. */
+@media (orientation:landscape) {
+  body.ai-race-active #startGantryWrap { top:max(12px,env(safe-area-inset-top)) }
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) .battle-pill {
+    display:none!important;
+  }
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) #raceRadio {
+    top:100px;
+  }
+}
+@media (pointer:coarse), (max-height:580px) {
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) #howDrive:not(.big) {
+    display:none!important;
+  }
+  #startGuide { width:min(342px,53cqw); margin-top:3px; padding:6px 8px }
+  .formationOrder { font-size:14px }
+  #startPlace { font-size:14px }
+  #startControl { margin-top:4px; font-size:11px }
+  #startGuide button { min-height:36px; padding:4px; font-size:12px }
+  #startGuide #skipStart { flex:1.25 }
+  #startGuide .formationButtons { gap:6px }
+  #startGuide .formationStats { margin:5px 0 }
+}
+@media (max-height:480px) and (orientation:landscape) {
+  /* Each half scrolls independently. Selecting the start must not scroll
+     the track title out of the frame behind the tab strip. */
+  body.ai-race-mode #event {
+    grid-template-rows:minmax(0,1fr); overflow:clip; padding-block:8px;
+  }
+  body.ai-race-mode #event #circuitChoices {
+    display:block; overflow-y:auto; min-height:0; overscroll-behavior:contain;
+    scrollbar-width:thin;
+  }
+  body.ai-race-mode #event #raceConfig {
+    grid-row:1; max-height:100%; min-height:0;
+    overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:10px;
+    scrollbar-width:thin; padding:8px 10px;
+  }
+  body.ai-race-mode #raceConfig > * { flex-shrink:0 }
+  body.ai-race-mode #trackName { font-size:clamp(22px,4.1vw,33px) }
+}

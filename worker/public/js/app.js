@@ -3303,6 +3303,7 @@ function renderRaceTower(force = false) {
   raceTowerEl.hidden = false;
   const pName = sanitizeClientDriverName($("name").value) || "YOU";
   const rows = aiRace.getStandings(pName);
+  const forming = aiRace.phase === "formation";
   let myRow = rows[0];
   for (let i = 0; i < rows.length; i++) {
     if (rows[i].isPlayer) { myRow = rows[i]; break; }
@@ -3310,7 +3311,7 @@ function renderRaceTower(force = false) {
   if (rtPosBigEl && myRow) setText(rtPosBigEl, `P${myRow.pos}`);
   if (rtLapEl) {
     setText(rtLapEl, showQuali
-      ? "Qualifying"
+      ? "Qualifying" : forming ? "Formation"
       : `Lap ${Math.min(aiRace.playerLap, aiRace.totalLaps)} / ${aiRace.totalLaps}`);
   }
   if (rtAiTagEl && !rtAiTagEl.hidden) rtAiTagEl.hidden = true;
@@ -3368,7 +3369,7 @@ function renderRaceTower(force = false) {
       orderChanged = true;
     }
     // A restart can draw the new grid while the previous race's rows still exist.
-    if (aiRace.phase === "grid_lights") entry.flashUntil = 0;
+    if (forming || aiRace.phase === "grid_lights") entry.flashUntil = 0;
     else if (r.pos !== entry.prevPos) entry.flashUntil = !force && r.pos < entry.prevPos ? now + 350 : 0;
     entry.prevPos = r.pos;
     entry.li.classList.toggle("you", !!r.isPlayer);
@@ -3415,7 +3416,11 @@ function renderRaceTower(force = false) {
       entry.badgeEl.hidden = true;
     }
 
-    if (showQuali) {
+    if (forming) {
+      setText(entry.gapEl, i === 0 ? "POLE" : "");
+      setText(entry.deltaSpan, "");
+      entry.deltaSpan.className = "rtDelta";
+    } else if (showQuali) {
       if (r.bestLapMs > 0) {
         setText(entry.gapEl, i === 0 ? fmtMs(r.bestLapMs) : `+${r.gapSec.toFixed(3)}`);
       } else {
@@ -5474,6 +5479,14 @@ function syncOptions() {
   const isAiTab = raceSettings.sessionMode === "ai_race" && $("board").hidden;
   document.body.classList.toggle("ai-race-mode", isAiTab && $("board").hidden);
   if ($("raceConfig")) $("raceConfig").hidden = !isAiTab;
+  const series = $("series");
+  if (isAiTab && series.textContent === "Practice") {
+    series.textContent = "Race";
+    series.dataset.localRace = "";
+  } else if (!isAiTab && series.dataset.localRace != null) {
+    if (series.textContent === "Race") series.textContent = "Practice";
+    delete series.dataset.localRace;
+  }
   const choice = weatherChoice({ wet, changing: changing.on, canChange: changeable, race: isAiTab, rankSelected, board: !$("board").hidden });
   $("surfaceTag").textContent = choice.label;
   $("btnSurface").title = choice.title;
@@ -5653,6 +5666,10 @@ function putRaceBack(kept) {
 }
 
 function endFormation(m, skip = false) {
+  // A quick skip can interrupt the call to follow the safety car.
+  // Stop that instruction before the grid lights or green take over.
+  engineer.cancelSpeech();
+  hideRaceRadio();
   startView.show(null);
   if (skip) {
     m.lights(sim, true);
@@ -5676,7 +5693,7 @@ function endFormation(m, skip = false) {
   ambience.userData.setStartLights?.(0, false);
   crowdLife?.notify?.("lights_out");
   aiRace.onRadio?.("Green. Stay off the inside until the line.", "engineer");
-  showOverlay("Green", { color: "var(--good)", hideAfterMs: 1150 });
+  showOverlay("Go", { color: "var(--good)", hideAfterMs: 1150 });
   goLightUntil = performance.now() + 1150;
 }
 
@@ -5768,7 +5785,7 @@ async function placeField(gridResp, kept, qualifyingLapMs) {
   startCarSetup();
   prev = curr = gridState(sim);
   if (m.moving) {
-    startView ??= new RaceStartView(scene, (start) => {
+    startView ??= new RaceStartView(scene, input, (start) => {
       if (start === aiRace.start && isLiveAiRace() && running() && !placingField) endFormation(start, true);
     });
     $("countdown").style.display = "none";
@@ -9993,6 +10010,10 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         gridTrigger = launchTrigger(lastThrottle, lastBrake, lastHandbrake);
       }
       if (isLiveAiRace()) {
+        if (aiRace.start?.you) {
+          engineer.cancelSpeech();
+          hideRaceRadio();
+        }
         aiRace.goGreen();
         if (aiJumpStartFlagged) {
           aiRace.stewards.add(aiRace, { reason: "jump_start", what: "Jump start", seconds: 5 });

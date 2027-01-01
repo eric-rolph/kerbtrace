@@ -75,6 +75,19 @@ describe("Race control", () => {
     expect(a.r.sc.lights).toBe(true);
   });
 
+  it("keeps the assigned row on the tower while the stewards see the actual pass", () => {
+    const { m, r } = prepare("short", 5);
+    const front = m.rows[3];
+    front.v = 28;
+    position(m, 5, front.d + 4);
+    m._order(.1);
+    expect(m.debt).toBe(front);
+    const rows = r.getStandings("YOU");
+    expect(rows.find(b => b.isPlayer).pos).toBe(5);
+    expect(rows.map(b => b.gridSlot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(m.instruction()).toContain("Give the place back");
+  });
+
   it("offers a return before a penalty and permits recovery of one's own row", () => {
     const { m, r } = prepare("short");
     const line = m.front, other = m.rows[1];
