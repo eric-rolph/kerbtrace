@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Exercise the four actual menu choices and the assist buttons with
 // Chrome and the local practice server. Only local practice uses advance.
-//   node tools/start-browser.mjs <evidence folder> [mode ...]
+//   node tools/start-browser.mjs <evidence folder> [--grid=22] [mode ...]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -12,7 +12,10 @@ import { chromium } from "playwright";
 
 const out = process.argv[2];
 assert.ok(out, "Supply a fresh evidence folder");
-const modes = process.argv.length > 3 ? process.argv.slice(3) : ["short", "standing", "formation", "rolling", "skip"];
+const choices = process.argv.slice(3);
+const gridSize = choices[0]?.startsWith("--grid=") ? Number(choices.shift().slice(7)) : 8;
+assert.ok([6, 8, 12, 16, 22].includes(gridSize), "Pick a grid which includes P5");
+const modes = choices.length ? choices : ["short", "standing", "formation", "rolling", "skip"];
 await mkdir(out, { recursive: true });
 const road = fileURLToPath(new URL("../assets/tracks/rot-970009/track.bin", import.meta.url));
 const server = spawn(process.execPath, [fileURLToPath(new URL("practice.mjs", import.meta.url)), "--port", "0", "--track", road],
@@ -56,13 +59,13 @@ try {
       if (req.url().startsWith(url+"house/")) return route.fulfill({ json:null });
       return route.continue();
     });
-    await page.addInitScript(() => {
+    await page.addInitScript(gridSize => {
       Object.defineProperty(navigator, "getGamepads", { value:() => [] });
       for (const id of ["serial","usb","hid","bluetooth"]) Object.defineProperty(navigator,id,{ value:undefined });
       localStorage.setItem("sttr-race-settings", JSON.stringify({
-        laps:3, gridSize:8, chosenSlot:5, placementMode:"choose", skillMode:"club", stewards:"full", seed:1537,
+        laps:3, gridSize, chosenSlot:5, placementMode:"choose", skillMode:"club", stewards:"full", seed:1537,
       }));
-    });
+    }, gridSize);
     try {
       await page.goto(url+"#review-check",{ waitUntil:"commit" });
       await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"));
@@ -88,7 +91,7 @@ try {
       }
       await press(page.getByRole("button", { name:"Start race", exact:true }));
       await page.waitForFunction(kind => __sttr.aiRace.start?.mode === kind &&
-        __sttr.aiRace.cars.length === 7 && __sttr.canAdvance() &&
+        __sttr.aiRace.cars.length > 0 && __sttr.canAdvance() &&
         (kind === "standing" ? __sttr.info().countdownMs < 6000 : !document.querySelector("#startGuide").hidden),
         mode);
       const read = () => page.evaluate(() => {
@@ -99,7 +102,7 @@ try {
           actual:m.you?.d, error:m.you?.target-m.you?.d || 0, count:i.countdownMs,
           pit:r.sc.pitAt, scene:!!h.scene.getObjectByName("Formation marks")?.visible,
           sc:r.sc.phase, hits:r.totalContacts, rivalHits:r.rivalContacts, lap:r.playerLap,
-          slot:r.playerGridSlot + 1, fault:h.fault?.message, ranked:i.ranked,
+          slot:r.playerGridSlot + 1, size:r.cars.length + 1, absent:r.absent?.length ?? 0, fault:h.fault?.message, ranked:i.ranked,
           guide:document.querySelector("#startGuide").innerText, level:h.input.level };
       });
       const first = await read();
@@ -107,6 +110,7 @@ try {
       assert.equal(first.ranked, false);
       assert.equal(first.tick,0);
       assert.equal(first.slot,5);
+      assert.equal(first.size + first.absent,gridSize,"grid changed on the way to the start");
       if (mode !== "standing") {
         assert.equal(first.follow,true);
         assert.equal(first.scene,true);

@@ -1498,7 +1498,7 @@ export class AIRaceManager {
 
     return {
       playerPose,
-      playerGridPos: this.playerGridSlot + 1,
+      playerGridPos: (this.start.gridRanks[this.playerGridSlot] ?? this.playerGridSlot) + 1,
       totalCars,
       rivals: sortedRivals,
     };
@@ -1699,7 +1699,7 @@ export class AIRaceManager {
   }
 
   /** The grid message of the engineer. */
-  getGridRadioCallout(gridPos = this.playerGridSlot + 1) {
+  getGridRadioCallout(gridPos = (this.start?.gridRanks[this.playerGridSlot] ?? this.playerGridSlot) + 1) {
     const p = Math.max(1, Math.round(gridPos || 1));
     if (p === 1) return this._line(LINE_GRID_POLE, GRID_POLE_LINES);
     const v = this._line(LINE_GRID, FOUR) & 1;
@@ -5352,7 +5352,7 @@ export class AIRaceManager {
     pRow.damage = 0;
     pRow.pos = 1;
     pRow.gapSec = 0;
-    pRow.gridSlot = this.playerGridSlot;
+    pRow.gridSlot = this.start?.gridRanks[this.playerGridSlot] ?? this.playerGridSlot;
     pRow.inPit = false;
     pRow.outLap = this.playerOutLapTimer > 0 && this.playerPitStops > 0;
     pRow.pitStops = this.playerPitStops;
@@ -5387,7 +5387,7 @@ export class AIRaceManager {
       row.damage = c.damage;
       row.pos = 1;
       row.gapSec = 0;
-      row.gridSlot = c.gridSlot;
+      row.gridSlot = this.start?.gridRanks[c.gridSlot] ?? c.gridSlot;
       row.inPit = c.pitPhase !== "track";
       row.outLap = c.tireTempC < (this.wet ? 70 : 78) && c.pitStops > 0;
       row.pitStops = c.finishService?.pitStops ?? c.pitStops;

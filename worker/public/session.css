@@ -3168,6 +3168,11 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 /* Race start. The target sits in the centre of the speed band. */
 #rcStart { flex-wrap:wrap }
 #rcStart button { padding-inline:5px }
+@media (max-width:740px) {
+  /* Keep the full labels visible on a narrow phone and leave each
+     choice wide enough to hit with a thumb. */
+  #rcStart button { flex:1 0 44%; padding-inline:3px }
+}
 #startGuide[hidden] { display:none!important }
 #startGuide {
   position:relative; grid-area:4/1; margin-top:7px; z-index:9;

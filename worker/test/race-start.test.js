@@ -6,7 +6,7 @@ import { storedTwin } from "../../tools/v3-twin.mjs";
 import { AIRaceManager, buildLocalFallbackGrid } from "../public/js/ai-race.js";
 import { RaceReport } from "../public/js/race-report.js";
 import { gridOf, keepRace, resumeRace } from "../public/js/race-save.js";
-import { startKind } from "../public/js/race-start.js";
+import { RaceStart, startKind } from "../public/js/race-start.js";
 import { launchCue } from "../public/js/race-start-view.js";
 import { Sim } from "../public/js/sim.js";
 import { parseTrack } from "../public/js/track.js";
@@ -127,7 +127,7 @@ describe("Race control", () => {
   });
 
   it("does not ask for a place back from a car lost before green", () => {
-    for (const state of ["withdrawn", "did not qualify", "did not start", "retired", "disqualified"]) {
+    for (const state of ["withdrawn", "did not qualify", "did not start", "not qualified", "not started", "retired", "disqualified"]) {
       const { r, m } = prepare("short", 3);
       const first = m.rows[0], other = m.rows[1];
       first.car.retired = true;
@@ -146,6 +146,33 @@ describe("Race control", () => {
       expect(m.marker).toBeUndefined();
       expect(other.car.totalDist).toBe(last);
     }
+  });
+
+  it("never creates a second player in missing boxes, even when the last starter is the player", () => {
+    for (const mode of ["short", "rolling", "formation"]) {
+      const { r, m } = prepare(mode, 8);
+      r.cars = r.cars.filter(c => ![0, 3, 4].includes(c.gridSlot));
+      const draft = new RaceStart(r, 12, m.gridPose, m.sample, m.project);
+      r.start = draft;
+      draft.begin();
+      expect(draft.rows.filter(b => !b.car)).toEqual([draft.you]);
+      expect(draft.rows.map(b => b.station)).toEqual([1, 2, 5, 6, 7]);
+      expect(draft.you.slot).toBe(4);
+      expect(draft.gridRanks[7]).toBe(4);
+      expect(r.getStandings().find(row => row.isPlayer)).toMatchObject({ pos:5, gridSlot:4 });
+      expect(draft.you.target).toBeLessThan(draft.rows[3].target);
+    }
+  });
+
+  it("reassigns only occupied starting places after a delayed start", () => {
+    const { r, m } = prepare("short", 3);
+    r.cars = r.cars.filter(c => ![1, 4].includes(c.gridSlot));
+    const draft = new RaceStart(r, 12, m.gridPose, m.sample, m.project);
+    draft.begin();
+    draft._fallBack();
+    expect(draft.rows.map(b => b.car?.gridSlot ?? r.playerGridSlot)).toEqual([0, 2, 3, 5, 6, 7]);
+    expect(draft.rows.map(b => b.slot)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(draft.gridRanks[r.playerGridSlot]).toBe(5);
   });
 
   it("keeps a vacant grid box without changing the driver's rank or row", () => {
@@ -197,6 +224,33 @@ describe("Race control", () => {
     inside.dodge = 0;
     for (let i = 0; i < 40; i++) outside.lat = m._protect(outside, m.you.d + 12, -2.35, .01, 5.2);
     expect(outside.lat).toBeCloseTo(-2.35, 4);
+  });
+
+  it("allows the last car through at the cutoff, but judges a subsequent pass or a refusal to yield", () => {
+    for (const yieldFirst of [true, false]) {
+      const { m, r } = prepare("short", 4);
+      const last = m.rows.at(-1);
+      m.front = m.cutoff;
+      m._line(0);
+      last.v = 18;
+      position(m, 4, last.d + 2.6);
+      m._order(.01);
+      expect(m.atBack).toBe(true);
+      expect(m.instruction()).toContain("through");
+      position(m, 8, last.d + 4);
+      m.elapsed += .1;
+      m._order(.1);
+      expect(r.stewards.list()).toHaveLength(0);
+      if (yieldFirst) {
+        position(m, 8, last.d - 1);
+        m._order(.1);
+        expect(m.yieldTo).toBeNull();
+        expect(r.stewards.list()).toHaveLength(0);
+      } else m.elapsed += 3;
+      position(m, 8, last.d + 4);
+      m._order(.1);
+      expect(m.debt).toBe(last);
+    }
   });
 
   it("does not relocate the others when a delayed driver misses the cut, even after saving and resuming", async () => {

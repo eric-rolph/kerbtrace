@@ -3343,7 +3343,7 @@ function renderRaceTower(force = false) {
   const activeFocusId = (followsField(cameraMode) && showRace && tvFocusIdx >= 0 && aiRace.cars[tvFocusIdx])
     ? aiRace.cars[tvFocusIdx].profile?.id
     : (followsField(cameraMode) && showRace && tvFocusIdx === -1 && tvManualFocusIdx === -1 ? "__player__" : null);
-  const startGridSlot = (aiRace.playerGridSlot ?? 0) + 1;
+  const startGridSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
   let orderChanged = rtListEl.children.length !== rows.length;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -4580,7 +4580,7 @@ function onAIRaceFinished(standings, red = false) {
     }
     $("again").textContent = "Race again";
 
-    const startSlot = (aiRace.playerGridSlot ?? 0) + 1;
+    const startSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
     screens.race(careerRaceResult(myRow, startSlot), { quiet: solemn });
     // Top-3 Broadcast Podium Cards (team stripe + grid delta + FL pip)
     const podiumWrap = document.createElement("div");

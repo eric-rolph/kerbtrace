@@ -19,7 +19,8 @@ export function outOfStart(c) {
   if (!c) return false;
   const s = c.entry?.state;
   return !!(c.retired || c.disqualified || s === "withdrawn" || s === "did not qualify" ||
-    s === "did not start" || s === "retired" || s === "disqualified");
+    s === "did not start" || s === "not qualified" || s === "not started" ||
+    s === "retired" || s === "disqualified");
 }
 
 // Do not draw from the stream used for the race, weather or drivers.
@@ -71,6 +72,11 @@ export class RaceStart {
     this.moving = false;
     this.follow = race.settings.followStart ?? false;
     this.rows = [];
+    // A missing entry leaves a hole in the physical grid. Keep the box
+    // for the save and the row, count only actual starters for gains.
+    this.gridRanks = [];
+    const slots = [race.playerGridSlot, ...race.cars.map(c => c.gridSlot)].sort((a, b) => a-b);
+    slots.forEach((box, i) => { this.gridRanks[box] = i; });
     this.driver = { steer: 0, brake: 0, throttle: 0, wait: 0, flags: 0 };
     this.here = {};
     this.road = {};
@@ -111,13 +117,19 @@ export class RaceStart {
     this.atBack = true;
     // Starting rank is saved with the race. Only the physical marks
     // keep the vacant station. Never save a ninth rank for eight cars.
+    let next = r.playerGridSlot;
     this.rows.splice(p.slot, 1);
     for (let i = p.slot; i < this.rows.length; ++i) {
       const b = this.rows[i];
-      // A reassignment is not a pass. Only a fresh overtake after this
-      // car has gone by should open a give-back case.
-      b.over = p.d > b.d + 3;
-      b.car.gridSlot = b.slot = i;
+      // A reassignment is not a pass. Give a driver who has just been
+      // sent to the back time to slow and let the remaining cars through.
+      // Account for any ground the other car still has to cover.
+      b.over = false;
+      if (p.d + .5 >= b.d) b.yieldUntil = this.elapsed + 2 + Math.max(0, p.d - b.d) / 6;
+      const original = b.car.gridSlot;
+      b.car.gridSlot = next;
+      next = original;
+      b.slot = i;
     }
     p.slot = this.rows.length;
     // A delayed driver can still have a pair alongside. Stay on the
@@ -131,7 +143,7 @@ export class RaceStart {
     const sm = this.at(p.box, lat);
     p.grid = { slot: p.slot, pos: [sm.x, sm.y + .9, sm.z], yaw: Math.atan2(sm.tx, sm.tz),
       lat, sampleIdx: sm.idx, s: p.box+this.length };
-    r.playerGridSlot = p.slot;
+    r.playerGridSlot = next;
     r.onRadio?.("We missed the formation. Stay at the back.", "engineer");
   }
 
@@ -141,9 +153,16 @@ export class RaceStart {
       this.cut = true;
       if (this.rows.some(b => b.car && !outOfStart(b.car) && b.slot > p.slot && b.d > p.d + 3)) this._fallBack();
     }
-    this.debt = null;
+    this.debt = this.yieldTo = null;
     for (const b of this.rows) {
       if (!b.car || b.slot >= p.slot || outOfStart(b.car)) continue;
+      if (b.yieldUntil) {
+        if (p.d + .5 >= b.d && this.elapsed < b.yieldUntil) {
+          this.yieldTo ??= b;
+          continue;
+        }
+        b.yieldUntil = 0;
+      }
       const passed = p.d > b.d + 3;
       if (!b.over && passed && b.v > 4) {
         r.stewards.startPass(r, b.car.idx);
@@ -257,15 +276,18 @@ export class RaceStart {
     this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
     this.stage = short ? "forming" : "formation";
     this.moving = true;
-    const atRank = new Array(r.cars.length + 1);
-    for (const c of r.cars) atRank[c.gridSlot] = c;
-    this.rows = Array.from({ length: atRank.length }, (_, i) => {
-      // Race ranks remain contiguous even if a physical box is vacant.
-      const car = atRank[i], station = (car ? car.gridStation : r.playerGridStation) ?? i;
+    const atBox = [];
+    atBox[r.playerGridSlot] = null; // only the player's box has a null driver
+    for (const c of r.cars) atBox[c.gridSlot] = c;
+    this.rows = [];
+    // forEach skips unoccupied boxes, including pole and whole rows.
+    atBox.forEach((car, box) => {
+      const station = (car ? car.gridStation : r.playerGridStation) ?? box;
       const grid = this.gridPose(r.track, station, r.geom);
-      return { grid, box: grid.s - L, car, slot: i, station, d: 0, lat: grid.lat, v: 0, target: 0 };
+      const slot = this.rows.length;
+      this.rows.push({ grid, box: grid.s - L, car, slot, station, d: 0, lat: grid.lat, v: 0, target: 0 });
     });
-    this.you = this.rows[r.playerGridSlot];
+    this.you = this.rows[this.gridRanks[r.playerGridSlot]];
     this.pole = this.gridPose(r.track, 0, r.geom).s - L;
     this.pace = paceMap(r.geom, r.wet, this.rows.at(-1).station + 1, short);
     // Stretch the train over enough road that the back row always moves
@@ -434,7 +456,8 @@ export class RaceStart {
     if (this.rolling && this.front > -440 && dxGoal > 3) {
       want = Math.min(want, p.speed + 2.55 + .32*(dxGoal - 3));
     }
-    if (this.debt) want = Math.min(want, Math.max(0, this.debt.v-6));
+    const by = this.debt || this.yieldTo;
+    if (by) want = Math.min(want, Math.max(0, by.v-6));
     this.want = want;
     const lead = Math.max(6, 4.5 + .37*v);
     const at = this.at(p.d+lead, p.lat + (p.slide || 0)*.30);
@@ -509,7 +532,7 @@ export class RaceStart {
     const gap = front ? front.d - p.d : this.front + 18 - p.d;
     const inLane = front && Math.abs(front.lat - p.actual) < 2.35;
     const close = inLane && gap < 6.5 && gap > -2;
-    const who = this.debt || front;
+    const who = this.debt || this.yieldTo || front;
     this.marker = who?.car;
     const code = who ? [who.car.profile?.number, who.car.code].filter(Boolean).join(" ") : "";
     const stop = !this.rolling && this.stage === "forming";
@@ -518,6 +541,7 @@ export class RaceStart {
     let order = front ? "Follow " + code + (file ? "" : " · " + side + " row")
       : this.rolling && !this.race.sc.inLane ? "Follow the safety car" : "Lead the field";
     if (this.debt) order = "Give the place back to " + code;
+    else if (this.yieldTo) order = "Let " + code + " through";
     else if (close || (!front && this.rolling && !this.race.sc.inLane && gap < 9)) order = "Too close · ease off";
     else if (this.warningSec > .2 && !this.runUpFined) order = "Ease off · no run-up";
     else if (this.atBack && error > 10) order = "Join at the back";

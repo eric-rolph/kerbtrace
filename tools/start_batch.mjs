@@ -3,6 +3,7 @@
 // inputs, contact solver and race officials. No browser or velocity writes.
 //   node tools/start_batch.mjs --seeds 50 --json /path/to/report.json
 //   node tools/start_batch.mjs --delayed --json /path/to/rejoins.json
+//   node tools/start_batch.mjs --size 22 --vacancies --json /path/to/absent.json
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,9 +50,13 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   const r = new AIRaceManager(track, { pitLane });
   r.setWorldColliders(walls);
   const cfg = { laps: 5, gridSize: size, placementMode: "choose", chosenSlot: slot, level, seed,
-    start, followStart: true, stewards: "full", skillMode: "club", failures: false };
+    start, followStart: true, stewards: "full", skillMode: "club", failures: values.vacancies };
   const setup = r.setupRace(buildLocalFallbackGrid({ ...cfg, wet }), cfg, { wet, tyreLife: true });
-  if (r.cars.length !== size-1 || r.playerGridSlot !== slot-1) throw new Error("Unsupported grid or slot");
+  const absent = r.absent?.length ?? 0;
+  if (r.cars.length + absent !== size-1 || r.playerGridSlot !== slot-1) throw new Error("Unsupported grid or slot");
+  if (values.vacancies && !absent) throw new Error("This fixture must leave at least one box empty");
+  const occupied = [slot, ...r.cars.map(c => c.gridSlot + 1)].sort((a,b) => a-b);
+  if (new Set(occupied).size !== occupied.length) throw new Error("Two drivers assigned to a box");
   const m = r.start, pose = m.begin() ?? setup.playerPose;
   sim.setGridPose(...pose.pos, pose.yaw);
   sim.setWear(m.moving ? .25 : r.tyreWearRate);
@@ -108,8 +113,10 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   const rows = r.cars.map(c => [c.gridSlot + 1, c.totalDist]);
   rows.push([r.playerGridSlot + 1, r.playerTotalDist]);
   rows.sort((a,b) => b[1] - a[1]);
-  const expected = (hold || slow) && m.atBack ? rows.length : slot;
-  if (!rows.every(([n,d],i) => n === i+1 && Number.isFinite(d)) || expected !== r.playerGridSlot+1) errors.push("grid order");
+  const expected = (hold || slow) && m.atBack ? occupied.at(-1) : slot;
+  if (!rows.every(([n,d],i) => n === occupied[i] && Number.isFinite(d)) || expected !== r.playerGridSlot+1) errors.push("grid order");
+  if (absent && m.you && (m.you.slot !== occupied.indexOf(expected) ||
+      m.rows.length !== occupied.length || m.rows.filter(b => !b.car).length !== 1)) errors.push("missing entry");
   if (m.cut && Boolean(m.atBack) !== (passedBy > 0)) errors.push("cut decision");
   if (falseStart || r.stewards.list().length) errors.push("decision against a compliant driver");
   if (impulses || r.rivalContacts || r.rivalBarrierHits || r.totalContacts) errors.push("contact");
@@ -123,12 +130,13 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");
   const heat = [sim.brakeTemp(0), sim.tireTemp(1)];
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
-  return { id, size, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  return { id, size, absent, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
 
 const { values } = parseArgs({ options: {
+  vacancies: { type: "boolean", default: false },
   tracks: { type: "string", default: "rot-970009,rot-916936,rot-916937,rot-916938,rot-916939,gp,club" },
   offset: { type: "string", default: "0" }, size: { type: "string", default: "8" }, seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
 } });
@@ -138,7 +146,27 @@ if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Expected a sta
 if (!Number.isSafeInteger(size) || size < 2 || size > 22) throw new Error("Expected a field of 2 to 22.");
 if (!Number.isSafeInteger(seeds) || seeds < 1) throw new Error("Expected at least one seed.");
 const report = [];
-if (values.delayed) {
+if (values.vacancies) {
+  if (size !== 22 || values.delayed) throw new Error("Use --vacancies with --size 22 on its own");
+  // One, two and three missing entries. Include pole, the tail, a
+  // straggler who misses the cutoff and both lanes of the final pair.
+  const gaps = [[10,14,15,18,19,20,23], [196,216,220,280,284,324,392],
+    [1148,1539,1862,3332,3464,5696,6814]];
+  for (const [i, seed] of gaps.flat().entries()) {
+    for (const start of modes) {
+      const slot = [22, 1, 4, 11, 21, 18, 2][i % 7];
+      const hold = slot === 4 && start === "rolling" ? 45 : 0;
+      const row = await drive(tracks[i % tracks.length], start, seed, slot, !!(i%2), 45, hold);
+      if (row.absent !== 1 + Math.floor(i/7)) row.errors.push("unexpected entry count");
+      if (row.errors.length) {
+        console.error(JSON.stringify(row));
+        process.exitCode = 1;
+      }
+      report.push(row);
+    }
+    console.log("Seed", seed, "slot", report.at(-1).slot, "absent", report.at(-1).absent);
+  }
+} else if (values.delayed) {
   // The 916939 pit approach compresses the rows at a bend. The long
   // wait on 970009 misses the cut and must keep all ranks, even on
   // a standing start where the former grid box stays vacant.
