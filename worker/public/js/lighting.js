@@ -3420,7 +3420,7 @@ export class Lighting {
     this._u = u;
 
     this.conditionKey = domKey;
-    this.wetness = this._f("wetness");
+    this.wetness = this.roadWater ?? this._f("wetness"); // roadWater: what the kernel says, in a session whose weather changes
     this.rain = this._some("rain");
     this.rainSun = this._some("rainSun");
     this.wind.x = this._some("windX");
@@ -3728,7 +3728,8 @@ export class Lighting {
 
     // ---- Track surface dynamic wetness (prefer track.js custom updateSurface hook)
     if (typeof this.trackMats?.updateSurface === "function") {
-      if (this.damp) this.trackMats.updateSurface(this.wetness, t, this.damp);
+      if (this.roadWater != null) this.trackMats.updateSurface(this.wetness, t, 0, Math.min(1, this.rain * 8));
+      else if (this.damp) this.trackMats.updateSurface(this.wetness, t, this.damp);
       else this.trackMats.updateSurface(this.wetness, t);
     } else if (this.trackMats?.asphaltMat) {
       const am = this.trackMats.asphaltMat;

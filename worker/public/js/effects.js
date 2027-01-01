@@ -5270,7 +5270,9 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
    * as large as the next one. The rivals are found by their models, so that races, replays and online cars all have it.
    */
   _layWakes(dt, poolDt, wetness, carGroup, onRoad, roadY, camera) {
-    const wet = Math.min(1, Math.max(0, (wetness - 0.25) / 0.55));
+    // In a session with weather `roadWater(car)` says how much lies under each car (0..1), from the kernel: no spray
+    // from a dry line, whatever the rain does
+    const water = this.roadWater ?? null, wet = water ? 1 : Math.min(1, Math.max(0, (wetness - 0.25) / 0.55));
     if (wet > 0 && dt > 0) {
       const list = this.scene.children;
       if (list.length !== this._listed) {
@@ -5280,9 +5282,9 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
       }
       for (const car of this._rivalCars) {
         const at = car.position;
-        if (car.visible && !this._isSoft(at.x, at.z)) this.spray.trail(car, at, car.quaternion, at.y - 0.30, wet * this._waterAt(at), dt);
+        if (car.visible && !this._isSoft(at.x, at.z)) this.spray.trail(car, at, car.quaternion, at.y - 0.30, wet * (water ? water(car) : this._waterAt(at)), dt);
       }
-      if (onRoad) this.spray.trail(carGroup, carGroup.position, carGroup.quaternion, roadY, wet * this._waterAt(carGroup.position) * onRoad / 4, dt, true);
+      if (onRoad) this.spray.trail(carGroup, carGroup.position, carGroup.quaternion, roadY, wet * (water ? water(carGroup) : this._waterAt(carGroup.position)) * onRoad / 4, dt, true);
     }
     // A camera that rides behind the car would only see white. One beside the road looks across it, or towards it.
     let rides = false;
@@ -6647,10 +6649,11 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
     }
 
     // ---- 3D Atmospheric Rain Streaks (GPU camera-relative wrap: zero CPU loop, zero 40 KB/frame upload!)
-    const rainActive = wetness > 0.45 && rain > 0.01 && Boolean(camera);
+    const falls = this.roadWater ? Math.min(1, 0.45 + rain * 4) : wetness; // with weather it rains on a dry road too
+    const rainActive = falls > 0.45 && rain > 0.01 && Boolean(camera);
     this._rainMesh.visible = rainActive;
     if (rainActive) {
-      const rainVis = Math.min(1, Math.max(0, (wetness - 0.45) / 0.50));
+      const rainVis = Math.min(1, Math.max(0, (falls - 0.45) / 0.50));
       const fell = frozen && !state.tick && sim?.playing == null ? frame : dt;
       this._rainTime += fell;
       // Drizzle is few fine drops that sink, a cloudburst many heavy ones that the wind drives flat

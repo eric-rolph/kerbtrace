@@ -1,3 +1,4 @@
+import { isWetTyre } from "../public/js/changing-weather.js";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { Bindings } from "../public/js/bindings.js";
@@ -25,7 +26,7 @@ function controls(options = {}) {
     addEventListener: (_, listener) => { keyboard = listener; }, performance: { now: () => now },
     document: { body: { classList: { contains: () => false } } }, $: () => ({}),
     viewer: false, raceReplayViewer: false, started: true, drill: false, online: null,
-    aiRace: { totalLaps: 5 }, isLiveAiRace: () => true, wet: false, lighting: { wetness: 0 }, balanceTest: false, practice: false,
+    aiRace: { totalLaps: 5 }, isLiveAiRace: () => true, wet: false, lighting: { wetness: 0 }, changing: { active: false }, isWetTyre, balanceTest: false, practice: false,
     menu: {}, config: {}, turnsDialog: {}, gridPause: {}, restartPage: {}, fromShelf: (_race, kind) => kind, finishFilm: false, checkeredPendingOpen: false,
     graphicsLost: false, preparing: false, padPages: [], isOpen: () => false, syncPadLegend() {},
     queryEngineer: () => null, engineer: {}, syncPitMfdUI() {}, plannedWork: {}, ...options,

@@ -40,6 +40,8 @@ Kernel `4976e4f3` at `c882e756` (31 December 2026) adds the road that changes: r
 
 Kernel `6f3e7bf3` (1 January 2027) adds the launch revs, the slipping clutch and the shorter upshift of feature bit 9 ([DRIVETRAIN](DRIVETRAIN.md) §6.10). On a track without the bit the car drives bit for bit as before; the stock corpus is unchanged.
 
+Kernel `fe94905a` (1 January 2027) adds water on the road, the weather of a local session and the intermediate and rain tyre ([DRIVING-NEXT](DRIVING-NEXT.md) §9 and §10, packages 8 and 9). All of it lies behind feature bit 7 and sleeps there until a session gives a weather. On a track without the bit, and on one with it and no weather, the car drives bit for bit as before: the stored runs of `tools/golden-laps.mjs` and `tools/water-check.mjs dry`.
+
 ## Containment and scoring in v4
 
 [World version 6](CONTRACTS.md) includes the wire above the steel fence. Kernel `d26622ba` at `e7e04ac` limits closing speed as a rail folds and preserves the contact side as a wreck slides across a joint. The change starts a fresh leaderboard event.

@@ -8,6 +8,7 @@
 
 import { TEAM_LIVERIES, DEFAULT_TEAM_ID } from "./liveries.js";
 import { onPitApproach } from "./pit-route.js";
+import { compoundOf } from "./sim.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -80,7 +81,7 @@ function measurePitLaneLength(pitLane) {
 
 function normalizeCompound(c) {
   const s = typeof c === "string" ? c.toUpperCase() : "";
-  return (s === "S" || s === "M" || s === "H") ? s : "M";
+  return (s === "S" || s === "M" || s === "H" || s === "I" || s === "W") ? s : "M";
 }
 
 // Integrate the unregulated approach to a speed line. A short approach
@@ -648,8 +649,7 @@ export class PitLaneManager {
           // A fresh rear tyre may still read zero wear. Use the order taken
           // at entry, even if the driver presses the shortcut during service.
           if (this.serviceCompound) {
-            const c = this.serviceCompound;
-            sim.setCompound?.(c === "S" ? 0 : c === "H" ? 2 : 1);
+            sim.setCompound?.(compoundOf(this.serviceCompound, sim));
           }
           sim.pitRepair();
         }
