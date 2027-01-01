@@ -84,7 +84,7 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, resolveTeamLivery, TEAM_LIVERIES } from "./liveries.js";
+import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
 import { cleanPaint, paintTeam, randomPaint, PAINT_COLOURS, PAINT_DESIGNS, PAINT_FINISHES } from "./paint-designs.js";
@@ -6187,7 +6187,7 @@ function selectTeamLivery(teamId) {
 if ($("liverySwatches")) {
   const wrap = $("liverySwatches");
   wrap.innerHTML = "";
-  for (const t of TEAM_LIVERIES) {
+  for (const t of FIELD_TEAMS) {
     const btn = document.createElement("button");
     btn.type = "button";
     const r = ((t.primaryHex >> 16) & 255) / 255;
@@ -9401,9 +9401,9 @@ function pollGamepadUI(dtMs = 16.67) {
       if (southEdge || menuEdge) {
         startFirstRun();
       } else if (leftEdge || rightEdge) {
-        const idx = TEAM_LIVERIES.findIndex((t) => t.id === activeTeamLivery.id);
+        const idx = FIELD_TEAMS.findIndex((t) => t.id === activeTeamLivery.id);
         const dir = rightEdge ? 1 : -1;
-        const next = TEAM_LIVERIES[(Math.max(0, idx) + dir + TEAM_LIVERIES.length) % TEAM_LIVERIES.length];
+        const next = FIELD_TEAMS[(Math.max(0, idx) + dir + FIELD_TEAMS.length) % FIELD_TEAMS.length];
         if (next) selectTeamLivery(next.id);
       } else if (upEdge || downEdge) {
         cycleLight();
@@ -14962,7 +14962,7 @@ const sttrHandle = {
   },
   setLivery: (teamId) => selectTeamLivery(teamId),
   setPaint: (paint) => choosePaint(paint),
-  teamLiveries: TEAM_LIVERIES,
+  teamLiveries: FIELD_TEAMS,
   setPostFx: (v) => { postFxEnabled = !!v; },
   setTelemetryVisible: (v) => {
     const want = Boolean(v);

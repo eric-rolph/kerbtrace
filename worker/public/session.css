@@ -2542,8 +2542,8 @@ h1 { font-size:min(5.7vw,11vh) }
 #event, #board, #practicePage { position:absolute; left:var(--edge); top:calc((100% + var(--head) - var(--dock))/2); transform:translateY(-50%); max-height:calc(100% - var(--head) - var(--dock) - 20px) }
 #stats { flex-wrap:wrap; gap:6px 0 }
 #layout { margin:2.4vh 0; max-height:19vh }
-.lvSwatches { gap:8px }
-.lvSwatch { width:64px; height:36px; border:1px solid #ffffff59; border-radius:4px; opacity:1 }
+.lvSwatches { gap:6px; flex-wrap:nowrap }
+.lvSwatch { flex:0 1 64px; width:64px; min-width:0; height:36px; border:1px solid #ffffff59; border-radius:4px; opacity:1 }
 .lvSwatch span, .lvSwatch.light span { font:800 14px/1 "Titillium Web",sans-serif; color:#fff; text-shadow:none; paint-order:stroke; -webkit-text-stroke:3px #0b1019 }
 .lvSwatch[aria-pressed="true"] { border-color:transparent; box-shadow:0 0 0 3px #fff }
 #liveryPicker { width:auto; max-width:min(620px,48vw) }
