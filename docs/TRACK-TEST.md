@@ -17,11 +17,11 @@ The comparison baseline is `bda8ecf`. Use the physics binary with SHA-256 `f18c1
 
 The shortest sampled stops were at 90% dry and 80% wet. Those inputs are specific to this maneuver. A separate, level [lock-release test](TIRE-MODEL.md) at 10 m/s measured right-front speed overshoot of 140.59% before the change and 3.14% after it. Recovery to within 4% slip fell from 382.5 ms to 20 ms.
 
-## Reference standard
+## Scope and limits
 
-The sim discussion of tire testing identifies load, slip and thermal state as coupled variables. Native tests exercise 5,400 combined braking and turning vectors and 45 free-wheel stability cases. The AR-01 uses a 16-element brush model and two thermal nodes. There is no inflation pressure, tire wear or resolved carcass geometry.
+Load, slip and thermal state are coupled variables. Native tests exercise 5,400 combined braking and turning vectors and 45 free-wheel stability cases. The AR-01 uses a 16-element brush model and two thermal nodes. There is no inflation pressure, tire wear or resolved carcass geometry.
 
-The sim rain guide describes why a polished line loses grip. The [APEX surface model](ROAD-SURFACE.md#7-wet-practice) estimates this effect from track geometry. It uses fixed water locations. The sim weather system also accounts for moving water and drying. APEX has neither process. No matched car, track, tire or physical steering torque data were available to establish agreement with another simulator.
+The [surface model](ROAD-SURFACE.md#7-wet-practice) estimates why a polished line loses wet grip from track geometry. It uses fixed water locations and does not simulate moving water or dynamic drying. No matched external car, track, tire or physical steering torque data were available to establish external agreement.
 
 ## Visual and replay checks
 

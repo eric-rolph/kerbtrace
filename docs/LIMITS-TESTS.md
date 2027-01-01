@@ -1,6 +1,6 @@
 # AR-01 driving limits
 
-The 29 December 2026 baseline uses the stock medium tyre, default setup and kernel `9fce52b4` on `7c19cfb`. These are model measurements. The independent reference for light braking remains the six first applications at two circuits. No new results enter that calibration.
+The 29 December 2026 baseline uses the stock medium tyre, default setup and kernel `9fce52b4` on `7c19cfb`. These are model measurements.
 
 ## Acceleration and stopping
 
@@ -39,15 +39,9 @@ The 50 Hz diagnostic uses two consecutive observations exactly 20 ms apart withi
 | 92% | 23.13 m | 23.34 m | 300 ms |
 | 100% | 23.28 m | 23.67 m | 260 ms |
 
-### Independent comparison and missing channels
+### Surface overlays and remaining telemetry gaps
 
-One closed solo reference model reference car 2012 practice capture at Portland Full Course contains 7,934 samples in 158.66 s with no detected gaps. A temporary controller drove the car in dry conditions, 17 °C air, 37 °C road, Super Soft tyres, normal wear and static track surface. Outside the pits in forward gear above 30 km/h the top gear used was third, peak speed 132.50 km/h, maximum **raw** throttle 51.95% and maximum raw brake 91.80%. All five apparent 100% filtered throttle samples occurred with zero raw throttle. No full-pedal or wet result from that simulator is available.
-
-Three successive applications at 45%, 62% and 78% measured 34.52, 24.63 and 18.78 m over the same speed interval. Left-front rotor readings at application rose from 313 to 381 and 445 °C. Only the first stop began on a fresh approach. At 78% neither front showed sustained stopped rotation. Reject the 92% interval for distance because the approach ended before 65 km/h. In the partial record the right and left fronts showed stopped rotation at 79.58 and 78.14 km/h respectively, with the rears still rolling. Different brake hardware, temperatures, tyres, mass, control response and the lack of independent repeats prevent a calibration claim.
-
-In the same capture, median left-front vertical deflection was 4.61 mm at 1,220 N (396 samples) and 11.82 mm at 3,126 N (374 samples). These bins use 65–115 km/h and all four loads above 250 N. The partial 92% stop took the right-front mean tread reading from 44 to a peak of 143 °C. The carcass stayed near 66 °C. The right-front wear channel ended at 0.99693. These observations describe a short stint. They cannot establish service life, contact-patch shape, lateral carcass flex, inner-layer temperature, graining, blistering or debris pickup. Keep those separate in future telemetry. See the telemetry interface.
-
-track surface's surface guide distinguishes rubber on the racing line, marbles off it, dust and wet overlays. A visible overlay alone cannot establish a change in contact force. For the same seed and initial temperatures, measure per-wheel force at fixed load, slip and speed before traffic, after repeated laps, in rain, while drying and on crossing the line from a dirty shoulder. Retain a no-traffic control, a new-tyre control and the original validated command logs.
+A visible rubber, marble, dust or wet overlay alone cannot establish a change in contact force. For the same seed and initial temperatures, measure per-wheel force at fixed load, slip and speed before traffic, after repeated laps, in rain, while drying and on crossing the line from a dirty shoulder. Retain a no-traffic control, a new-tyre control and the original validated command logs. Service life, contact-patch shape, lateral carcass flex, inner-layer temperature, graining, blistering and debris pickup should remain separated in future telemetry.
 
 ## Sustained grip
 
@@ -103,7 +97,7 @@ Projecting downforce perpendicular to local airflow in a separate diagnostic fro
 
 ## Repeat the measurements
 
-Run these commands separately through the shared queue. Use new output names. Each tool writes measurements, rejects and the input kernel identity. To compare an experimental AR-01 module, give its path after the first report name and before `--cross`. Keep the produced JSON with its commit. For a new physics revision, repeat all three, the [stock suite](STOCK-AR01.md) and the independent light stop before interpreting changes.
+Run these commands separately through the shared queue. Use new output names. Each tool writes measurements, rejects and the input kernel identity. To compare an experimental AR-01 module, give its path after the first report name and before `--cross`. Keep the produced JSON with its commit. For a new physics revision, repeat all three and the [stock suite](STOCK-AR01.md) before interpreting changes.
 
 ```sh
 node tools/full-gears.mjs gears.json --cross

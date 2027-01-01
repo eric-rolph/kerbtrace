@@ -1,8 +1,8 @@
-# APEX — COMPREHENSIVE MASTER DEVELOPMENT GOAL
+# KERBTRACE — COMPREHENSIVE MASTER DEVELOPMENT GOAL
 
 ## MISSION
 
-Develop Apex into a world-class racing simulator that meets or exceeds the quality, realism, driving experience, technical sophistication, presentation, immersion, accessibility and attention to detail of leading AAA racing simulations, including every best-in-class title.
+Develop Kerbtrace into a world-class racing simulator that meets or exceeds the quality, realism, driving experience, technical sophistication, presentation, immersion, accessibility and attention to detail of leading racing simulations, including every best-in-class title.
 
 Study the strongest aspects of every relevant competitor, real-world motorsport, automotive engineering, professional simulation technology, scientific research and emerging technologies.
 

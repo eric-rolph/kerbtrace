@@ -57,7 +57,7 @@ Driver recognition with physical playback remains unverified.
 
 Under braking the rear motor replaces equal torque at each rear hub up to the smaller brake demand. The limit uses 500 Nm at the slower of crank and coupled speeds, scaled by clutch engagement. Reverse, a shift, missing rear wheel, backwards rotation, a handbrake pull or requested deployment leave the braking work to friction. The hydraulic pressure can persist briefly after the pedal is released.
 
-The simulation accounts for mechanical energy before 94% charging efficiency. It limits mechanical recovery to 350 kW, 8.5 MJ per lap and the remaining space in the 4 MJ store. [FIA C5.2.7–11](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_19_-_2026-06-25.pdf#page=66) measure the electrical power limit at the DC bus. The Apex mechanical ceiling is a conservative simplification. See braking trials for measured performance and limits.
+The simulation accounts for mechanical energy before 94% charging efficiency. It limits mechanical recovery to 350 kW, 8.5 MJ per lap and the remaining space in the 4 MJ store. [FIA C5.2.7–11](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_19_-_2026-06-25.pdf#page=66) measure the electrical power limit at the DC bus. The Kerbtrace mechanical ceiling is a conservative simplification.
 
 ## 1. Gearbox (sequential, no clutch pedal)
 

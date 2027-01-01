@@ -20,7 +20,7 @@ Practice kernel SHA-256 `9fce52b4f7c74a3d83c42ab61133e65b698283434021d5bbb351aaf
 
 ## Test plan fixed before collecting the first pairs
 
-Compare stock AR-01 in the bundled practice kernel against itself. This tests response and internal consistency. The twelve archived reference model practice files contain no sustained trail-braking control for external calibration.
+Compare stock AR-01 in the bundled practice kernel against itself. This tests response and internal consistency.
 
 Use a wide level TRK1 v2 oval, 58% front brake balance, stock medium compound, separate normal dry and fully wet approaches, no assists, no boost and no brake or steering before the measurement. Match initial state hashes within each entry and surface. Turn either way at commands equivalent to 1.5°, 3° and 5° with a 250 ms steering ramp. Apply 0, 10, 25, 50, 55 or 75% brake with a 100 ms ramp. Hold to 600 ms, release the pedal over 100 ms and hold steering to 1.0 s. Entry speeds 100 and 160 km/h. Repeat each independently after reloading the car. Inspect the 350–600 ms part under braking and 850–1000 ms after release. Do not compare average force across different vehicle speeds as a tyre calibration. This is a controlled overlap and release, distinct from a complete trail-braking lap.
 
@@ -57,8 +57,8 @@ All repeated readings and state checks matched. On the relocated start, 12 dry a
 ## Cross-check against previous results
 
 - On the original approach, stopping from 100 to 10 km/h in the wet took 36.11 m at 45% brake and 44.32 m at 55%. Moving the start gave 37.22 m and 44.45 m. **More pedal still added 7.23 m**, down from the earlier 8.21 m.
-- The archived light-brake comparison from 115 to 65 km/h in third at 25% with a 120 ms ramp measured 50.281 m. Changing only the spawn for a separate probe produced 50.264 m on three repeats. The two archived reference model examples measured 50.778 m and 50.886 m. Agreement here provides a narrow check on light braking.
-- Independent review prompted the geometry control. Repeating the same commands on a real bent, graded or worn track may correctly give asymmetric results. The local sim review records missing matched wet, high-pedal and combined-input data. Maintain these gaps until measured with comparable controls, vehicle state and road conditions.
+- The light-brake probe from 115 to 65 km/h in third at 25% with a 120 ms ramp measured 50.281 m. Changing only the spawn for a separate probe produced 50.264 m on three repeats.
+- Independent review prompted the geometry control. Repeating the same commands on a real bent, graded or worn track may correctly give asymmetric results. Matched wet, high-pedal and combined-input external validation remain open until measured with comparable controls, vehicle state and road conditions.
 
 ## Held-out circuit check
 

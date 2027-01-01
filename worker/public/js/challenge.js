@@ -47,7 +47,7 @@ export function drawCard(ctx, { ms, name, medal, circuit }) {
   ctx.strokeStyle = "#f4f8ff"; ctx.lineWidth = 9 / k; ctx.stroke();
   ctx.restore();
   ctx.fillStyle = "#f6f9fe"; ctx.textBaseline = "alphabetic";
-  ctx.font = 'italic 800 54px Barlow, sans-serif'; ctx.fillText("APEX", 64, 96);
+  ctx.font = 'italic 800 54px Barlow, sans-serif'; ctx.fillText("KERBTRACE", 64, 96);
   ctx.fillStyle = "#b9c7da"; fit(circuit.name, '600 #px "Titillium Web", sans-serif', 40, 520); ctx.fillText(circuit.name, 64, 200);
   ctx.fillStyle = "#59e1d6"; ctx.font = '700 118px "JetBrains Mono", monospace'; ctx.letterSpacing = "-6px"; ctx.fillText(fmtMs(ms), 58, 340); ctx.letterSpacing = "0px";
   if (name) { ctx.fillStyle = "#fff"; fit(name, '700 #px "Titillium Web", sans-serif', 46, medal ? 380 : 520); ctx.fillText(name, 64, 412); }
@@ -106,7 +106,7 @@ export const challenge = {
       catch { $("shareLink").focus(); note.textContent = "Press Ctrl+C to copy the link."; }
     };
     $("nativeShare").hidden = !navigator.share;
-    $("nativeShare").onclick = () => navigator.share({ title: "APEX", text, url: link }).catch(() => {});
+    $("nativeShare").onclick = () => navigator.share({ title: "KERBTRACE", text, url: link }).catch(() => {});
     $("savePicture").onclick = () => canvas.toBlob((blob) => { if (blob) save(blob, "apex-lap.png"); }, "image/png");
     if (!dialog.open) dialog.showModal();
     $("copyLink").focus({ preventScroll: true });

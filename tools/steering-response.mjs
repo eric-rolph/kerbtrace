@@ -2,7 +2,7 @@
 // samples into a memory-only endpoint. Never open a device or a game session.
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
-import { runApexProbe } from "./reference/apex-probe.mjs";
+import { runApexProbe } from "./probe/apex-probe.mjs";
 import { FanatecFFB } from "../worker/public/js/ffb.js";
 
 const cases = [], traces = new Map();

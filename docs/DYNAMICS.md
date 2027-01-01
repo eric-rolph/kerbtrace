@@ -83,7 +83,7 @@ These tests capture the loss of steering effort past the grip peak and under com
 
 Both clients sample the simulated rack every 2.5 ms. They accumulate signed filtered samples between output opportunities. On a mock browser endpoint, 6 N·m of steady demand plus a 6 N·m, 60 Hz cosine at 60 fps produced a mean equivalent bias of +5.520 N·m before and −0.029 N·m after. This four-second test excludes the first second. It uses unity conversion back from the linear section of the command curve and covers nine display schedules from 30 to 240 fps. It exercises signal sampling without measuring USB latency or actual wheel torque.
 
-Use **Setup → Feedback** for a raw 400 Hz trace. **Export run CSV** saves all driven ticks in the current run. A new run resets the trace. For filtered device demand, inspect **Run peak** and **Time at limit** with feedback connected. [Output details](FFB.md) explain the rate limits and low-speed fades. sim's calibration guide and Public wheel setup guides describe why gain, linear response and clipping matter. No wheel output is required to run the regressions.
+Use **Setup → Feedback** for a raw 400 Hz trace. **Export run CSV** saves all driven ticks in the current run. A new run resets the trace. For filtered device demand, inspect **Run peak** and **Time at limit** with feedback connected. [Output details](FFB.md) explain the rate limits and low-speed fades. Public wheel setup guides describes why gain, linear response and clipping matter. No wheel output is required to run the regressions.
 
 ## Reproduce
 
@@ -97,5 +97,3 @@ node tools/car_table.mjs --check
 ```
 
 For a paired run pass the paths to the previous and updated WASM files after `--guide`. The dynamics tool runs the straight tests twice, requires identical results and checks for damage, road departure, steering polarity and wet stopping distance. The guide option also generates and verifies the Summit Crest demonstration on both surfaces. The native tests are part of the project's CMake/CTest suite. With practice on port 8788 and Playwright installed in `tools`, run `npm run test:feedback --prefix tools` to check a browser CSV, pause, resume and mock disconnect.
-
-For a private motion comparison, `node tools/motion-benchmark.mjs <sample-a.tm.gz> <matching.shtl> <sample-b.tm.gz>` reads compatible local telemetry records and prints aggregate metrics. It unwraps progress using the matching circuit length or measures cumulative 3D position, resamples every 50 ms, estimates speed over 0.8 s and acceleration over one second. It checks the estimated peak speed against the reported maximum. Relative progress alone cannot identify lateral acceleration. Different cars, grades, tires and driver inputs preclude direct validation of a tire model from lap summaries.

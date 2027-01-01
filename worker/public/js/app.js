@@ -5567,7 +5567,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
   setStatus("The cars are lining up…");
   const aiGridReq = {
     trackHash: trackHashHex,
-    trackName: $("trackName")?.textContent || "Apex Circuit",
+    trackName: $("trackName")?.textContent || "Kerbtrace Circuit",
     circuitTurns: guide.turns.length,
     circuitLengthM: Math.round(aiRace.geom.totalLen),
     wet,
@@ -7305,7 +7305,7 @@ $("exportMotec").onclick = async ({ currentTarget: button }) => {
   button.textContent = "Driving the lap again…";
   try {
     const bytes = await motecLap({ module: Sim.module, trackBuffer: trackBuf, practice: true, wet, log, facts: {
-      vehicle: "AR-01", venue: circuit, session: wet ? "Time trial, wet" : "Time trial", comment: "Apex lap, driven again by the referee's physics", date: new Date(),
+      vehicle: "AR-01", venue: circuit, session: wet ? "Time trial, wet" : "Time trial", comment: "Kerbtrace lap, driven again by the referee's physics", date: new Date(),
     } });
     const a = document.createElement("a"), url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     a.href = url;

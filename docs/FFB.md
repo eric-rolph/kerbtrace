@@ -7,7 +7,6 @@ Surveyed 2026-07-07. Goal: physics-derived FFB for direct-drive wheels
 
 | project | what its FFB model does | config parameters worth copying |
 |---|---|---|
-| FFB reference (C++, sim) | Feeds 360 Hz *steering-column torque* telemetry straight to the wheel as DirectInput constant-force updates; upsampling + low-latency digital filters over the sim's 60 Hz output | max force (Nm), min force floor, damping (applied near lock stops), reduce-at-standstill (anti-oscillation), understeer/SoP effects |
 | Rack-torque feedback layer | Steering **rack torque** as the base signal; adds processing on top | gain, rear-align-torque weight, dynamic slope detection (tire saturation), torque anticipation from **pneumatic-trail drop**, damping, smoothing, vibrotactile layers |
 | [OpenFFBoard](https://github.com/Ultrawipf/OpenFFBoard) (firmware) | The device side: universal FFB interface implementing the USB PID device class | effect gains per class (constant/spring/damper/friction/inertia), rotation range, endstop behavior — a good checklist of what effects a wheel consumes |
 | [unity-ffb](https://github.com/skaughtx0r/unity-ffb) / [SimSteeringTest](https://github.com/amcgee7/SimSteeringTest) | Minimal DirectInput FFB host examples (effect acquisition, constant force + spring updates, focus-loss reacquisition) | the plumbing patterns, incl. the classic re-acquire-on-focus-loss bug |

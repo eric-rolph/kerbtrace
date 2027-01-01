@@ -165,7 +165,6 @@ From `worker/`, run `npm ci`, `npm run check` and `npm test`. CI runs the Worker
 | --- | --- |
 | Paired dry and wet braking, steering, torque and guide measurements | `node tools/dynamics-benchmark.mjs --guide` |
 | Acceleration and six fixed braking pressures on the week-902651 grid straight | `node tools/vehicle_benchmark.mjs`, then again with `--wet` |
-| Reference-library unit tests and measured braking/platform comparison (DYNAMICS) | `node --test tools/reference/*.test.mjs` and `node tools/reference/verify.mjs --require-reference` |
 
 For running the sharded CPU checks in GitHub Actions, see [SIMULATION-CHECKS](SIMULATION-CHECKS.md).
 

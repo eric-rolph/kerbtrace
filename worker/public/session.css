@@ -366,7 +366,7 @@ button:disabled { opacity: .5; cursor: not-allowed }
 }
 header, nav, .tools, #nameWrap, .eyeline, #stats, #pbLine, #vehicle, footer, #options, .switch, .panelTitle { display: flex; align-items: center }
 header { height: var(--head); margin: 0 var(--edge); border-bottom: var(--rule); gap: 5vw }
-.wordmark { width: clamp(100px,9.3vw,170px); color: white }
+.wordmark { width: clamp(128px,11.8vw,210px); color: white }
 nav { height: 100%; gap: clamp(16px,2.7vw,56px) }
 nav button { height: 100%; padding: 0 3px; color: #d8dce4; font-weight: 700; font-size: clamp(16px,1.2vw,22px); position: relative }
 nav button[aria-pressed=true] { color: white }
