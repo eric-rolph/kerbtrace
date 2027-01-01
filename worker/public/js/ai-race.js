@@ -1521,7 +1521,7 @@ export class AIRaceManager {
         optimism: num(r.optimism, who.optimism, 0.4, 1),
         consistency: num(r.consistency, who.consistency, 0.4, 1),
         defensiveBias: num(r.defensiveBias, who.defensiveBias, 0.1, 0.95),
-        teamId: t.id, team: t.name, colorHex: t.primaryHex, accentHex: t.accentHex, helmetHex: t.helmetHex, number: t.number,
+        teamId: t.id, team: t.name, colorHex: t.primaryHex, accentHex: t.accentHex, helmetHex: t.helmetHex, number: who.number ?? t.number,
         form, paceMs: author / pace, qualiMs: 0,
       };
       p.qualiMs = Math.round(this.rivalLapMs(p) * (1 + 0.013 * spread(this._rand)) + loss); // one lap: somebody always gets it wrong
