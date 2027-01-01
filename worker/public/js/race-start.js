@@ -254,7 +254,10 @@ export class RaceStart {
     const clear = p.dodge && (Math.abs(along) > 9 && closing*along > 0 ||
       Math.abs(lag) < 2.5 && Math.abs(along) > 6 && !slowing);
     const direction = p.dodge || Math.sign(line);
-    const offset = p.dodge ? 2.75 : 5.85;
+    // A straggler rejoining a single file can meet a car at an angle
+    // in a hairpin. Leave another half metre for the nose and rear
+    // wing there. In two columns that space belongs to the other row.
+    const offset = p.dodge ? (Math.abs(line) < 1.5 ? 3.25 : 2.75) : 5.85;
     const paired = p.dodge && Math.abs(line) > 1.5 && direction*line < 0;
     const bound = paired ? room - 2.67 : room;
     const want = clear || (!p.dodge && !outside) ? line : clamp(direction > 0 ?
