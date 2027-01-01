@@ -101,7 +101,7 @@ it("sets down the same case that the medic picks up after stepping aside", async
   expect(gap).toBeLessThan(.025);
   expect(twist).toBeLessThan(.10);
   expect(result.faults).toEqual([]);
-}, 30000);
+}, 90_000); // 4,164 full scene steps on the shared runner, as in rail-rescue.
 
 it("will not steal a held case, replace a tool or clear an item already taken", async () => {
   const { cl } = await atRail();
