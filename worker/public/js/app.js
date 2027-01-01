@@ -4602,7 +4602,7 @@ function onAIRaceFinished(standings, red = false) {
       const dCls = gDelta > 0 ? "up" : gDelta < 0 ? "dn" : "";
       const dTxt = gDelta > 0 ? `▲${gDelta}` : gDelta < 0 ? `▼${-gDelta}` : "—";
       const isFl = r === fastest;
-      const gTxt = r.disqualified ? "Disqualified" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      const gTxt = r.disqualified ? "Disqualified" : r.notStarted ? "DNS" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
       card.innerHTML = `<div class="pcTop"><span class="pcPos">P${r.pos}</span><span class="pcDelta ${dCls}">${dTxt}</span>${isFl ? '<span class="pcFl">Fastest lap</span>' : ""}</div><span class="pcName">${sanitizeName(r.name)}</span><span class="pcGap">${gTxt}</span>`;
       podiumWrap.appendChild(card);
     }

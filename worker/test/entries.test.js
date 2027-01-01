@@ -39,6 +39,10 @@ describe("entries and results", () => {
     expect(row(45, { retired: true })).toBe("classified");
     expect(row(44, { retired: true })).toBe("retired");
     expect(row(30)).toBe("not classified");
+    const nonstarter = { retired: true, notStarted: true, why: "gearbox" };
+    expect(row(0, nonstarter)).toBe("not started");
+    expect(row(0, { ...nonstarter, disqualified: true })).toBe("disqualified");
+    expect(outText(nonstarter)).toBe("Did not start, gearbox");
     expect(row(50, { disqualified: true })).toBe("disqualified");
     for (const s of [row(50), row(44, { retired: true }), row(30), "not started"]) expect(ENTRY_STATES).toContain(s);
     expect(outText({ why: "gearbox" })).toBe("Out, gearbox");

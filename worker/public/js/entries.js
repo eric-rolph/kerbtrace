@@ -39,9 +39,13 @@ export function breakdowns(cars, laps, seed) {
 /** The state of a row of the final order. Whoever has covered nine tenths of the winner's laps is classified, retired or not. */
 export function entryState(row, winnerLaps) {
   if (row.disqualified) return "disqualified";
+  if (row.notStarted) return "not started";
   if ((row.lapsDone ?? 0) >= Math.floor(0.9 * winnerLaps) && (row.lapsDone ?? 0) > 0) return "classified";
   return row.retired ? "retired" : "not classified";
 }
 
 /** "Out, gearbox" */
-export const outText = (row) => (row.why ? `Out, ${row.why}` : "Out");
+export function outText(row) {
+  const result = row.notStarted ? "Did not start" : "Out";
+  return row.why ? `${result}, ${row.why}` : result;
+}
