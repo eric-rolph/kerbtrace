@@ -2378,7 +2378,7 @@ export class AIRaceManager {
    * Prepare live rival qualifying tower schedule for `qualify_race` (keeps 3D rival meshes hidden
    * so player drives solo on track while `#raceTower` populates live rival sectors & flying laps!).
    */
-  startQualifying(gridResponse = null, settings = {}, { wet = false, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null } = {}) {
+  startQualifying(gridResponse = null, settings = {}, { wet = false, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, round = null } = {}) {
     this.settings = { ...DEFAULT_RACE_SETTINGS, ...settings, raceFormat: "qualify_race" };
     this.wet = !!wet;
     this.playerTeam = resolveTeamLivery(playerTeamId);
@@ -2411,8 +2411,9 @@ export class AIRaceManager {
     this._resetVsc();
 
     // The race that follows starts with these drivers and these lap times
-    const field = this._field(this.gridMeta.rivals, playerBestMs, referenceMs);
-    this._qualiField = { key: this._fieldKey(), basePace: this.basePace, rivals: field };
+    // In a round of a weekend (weekend.js) these are the drivers who are still in it, with the laps they will do.
+    const field = round ? round.people.filter((p) => round.laps[p.id] > 0).map((p) => ({ ...p, qualiMs: round.laps[p.id] })) : this._field(this.gridMeta.rivals, playerBestMs, referenceMs);
+    this._qualiField = round ? null : { key: this._fieldKey(), basePace: this.basePace, rivals: field };
     const flying = this.settings.qualiFormat === "laps";
     const refMs = field.reduce((a, r) => a + r.qualiMs, 0) / Math.max(1, field.length);
 

@@ -34,7 +34,7 @@ export const endPractice = (w, lap = null) => w.session !== "practice" ? w : { .
 
 const draw = (w, k) => seeded((w.seed ^ Math.imul(w.round + 1, 0x2c1b3c6d) ^ Math.imul(k + 1, 0x297a2d39)) >>> 0);
 
-/** The best lap of a driver in this round, or null when every try was spoiled. */
+/** The best lap of a driver in this round. When every try was spoiled he has a slow one, well off his pace. */
 function lapOf(w, d, k) {
   const rand = draw(w, k);
   let best = Infinity;
@@ -42,8 +42,12 @@ function lapOf(w, d, k) {
     const loose = (1 - d.consistency) * 0.05, off = Math.abs(spread(rand)) * loose, lost = rand() < SPOILED;
     if (!lost) best = Math.min(best, d.ms * (1 - GAIN[w.round]) * (1 + off));
   }
-  return Number.isFinite(best) ? Math.round(best) : null;
+  return Math.round(Number.isFinite(best) ? best : d.ms * 1.05);
 }
+/** What the rivals do in the round that comes: { id: ms } of everybody still in it. The live tower shows the same. */
+export const roundLaps = (w) => Object.fromEntries(w.field.map((d, k) => [d, k]).filter(([d]) => !w.out.includes(d.id)).map(([d, k]) => [d.id, lapOf(w, d, k)]));
+/** "Qualifying 2", "Qualifying" when nobody is knocked out. */
+export const roundName = (w, round = w.round) => rounds(w.field.length + 1).length ? `Qualifying ${round + 1}` : "Qualifying";
 
 /** Who drives in this round, the player among them unless he is out. */
 export const running = (w) => [PLAYER, ...w.field.map((d) => d.id)].filter((id) => !w.out.includes(id));
