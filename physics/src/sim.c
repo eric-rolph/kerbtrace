@@ -1634,7 +1634,10 @@ int32_t sim_cars_create( uint32_t count )
 			return SIM_ERR_ALLOC;
 		}
 		sBuildWorld();
-		sim->vehicle.wetness = g_first.vehicle.wetness;
+		if ( g_track.road.water == NULL )
+		{
+			sim->vehicle.wetness = g_first.vehicle.wetness; // else each has its own, from the water under it
+		}
 		sim_reset();
 	}
 	g_selected = &g_first;
