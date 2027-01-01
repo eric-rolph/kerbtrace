@@ -982,6 +982,30 @@ function reachKit(a, grip) {
   P[RT] = twist + w * wrapPi(P[RT] - twist);
 }
 
+// Project the loaded leg before drawing the arms. The right knee is
+// widest in a change of lead. Halfway down the shin can be wider
+// still as the planted boot pivots. Ease back under the shoulder once
+// clear, without moving the glove independently of the arm.
+function clearCase(a, leg, tmp, time) {
+  if (!(time >= 0 && Number.isFinite(time))) return;
+  const P = a.fin, fr = a.fr;
+  const strength = smooth01((time - .225) / .42);
+  const turn = smooth01((Math.abs(P[SY]) - .038) / .165);
+  const settle = smooth01((time - .65) / .54);
+  fCopy(tmp, 0, fr, F_PELV);
+  fTrans(tmp, 0, -HIP_X, -HIP_H, 0);
+  fRotY(tmp, 0, leg[6]); fRotZ(tmp, 0, -leg[7]); fRotX(tmp, 0, -leg[8]);
+  fTrans(tmp, 0, 0, -THIGH, 0);
+  const c = Math.cos(a.yaw), s = Math.sin(a.yaw);
+  const knee = (fr[F_PELV + 9] - tmp[9]) * c - (fr[F_PELV + 11] - tmp[11]) * s;
+  fRotX(tmp, 0, leg[9]); fTrans(tmp, 0, 0, -.17, 0);
+  const shin = (fr[F_PELV + 9] - tmp[9]) * c - (fr[F_PELV + 11] - tmp[11]) * s;
+  const reach = Math.max(knee, shin) / a.scale;
+  const hang = clamp(.241 + (reach - .123) * 2.2, .241, .55);
+  const spread = mix(.50, Math.max(hang, .438 * turn), settle);
+  P[RA] = mix(P[RA], Math.max(P[RA], spread), strength);
+}
+
 const signShoulder = new Float64Array(3), signWrist = new Float64Array(12);
 
 // From the forearm to a marker pinched between the thumb and index
@@ -3562,7 +3586,9 @@ export class CrowdLife {
   castBagYaw(h, offset, target = 0, aim = 0) {
     const a = this._castOf(h), p = a && this._props[a.propR];
     if (p?.kind !== P_KIT || p.sub !== T_BAG) return;
-    p.pickedUp = -Infinity;
+    // Keep the load clear through the turn at the van. Hand over
+    // to the loading pose once the handle begins to turn in.
+    if (offset > -1.5 || aim > 0) p.pickedUp = -Infinity;
     p.grasp[0] = offset; p.grasp[1] = target; p.grasp[2] = aim;
   }
 
@@ -10291,7 +10317,8 @@ export class CrowdLife {
       const g = a.kitGrip, hold = g.curl * g.weight;
       r = g.hand ??= new Float32Array(5);
       for (let i = 0; i < 5; ++i) r[i] = mix(HANDS.LOOSE[i], HANDS.GRIP[i], g.curl);
-      r[3] += .10 * hold;
+      r[2] += .16 * hold;
+      r[3] += .17 * hold;
       r[4] += .42 * hold;
     }
     if (a.propL >= 0) l = this._props[a.propL].kind === P_TRAY ? HANDS.PALM : HANDS.GRIP;
@@ -10626,6 +10653,10 @@ export class CrowdLife {
     }
     a.cupWrist.fill(0);
     if (a.kitGrip && a.own && !a.taken && !a.dodge) reachKit(a, a.kitGrip);
+    if (a.propR >= 0 && a.cast && !a.dodge && !a.taken && !a.panicStage) {
+      const bag = this._props[a.propR];
+      if (bag.kind === P_KIT && bag.sub === T_BAG) clearCase(a, G.leg, tmp, this._time - bag.pickedUp);
+    }
     // The arm can recoil on a warning. Keep only the wrist of a prop
     // still in hand. A released book or marker no longer drives a grip.
     if ((a.role === R_DRIVER || a.role === R_KID) && !a.taken && !a.dodge && !a.own && !a.cast &&
@@ -10746,6 +10777,16 @@ export class CrowdLife {
       fWrite(tmp, 0, this._bodyArr[M_FARM], (i * 2 + side) * 16);
       fTrans(tmp, 0, 0, -FARM, 0);
       fCopy(fr, side === 0 ? F_HANDL : F_HANDR, tmp, 0);
+    }
+    if (a.kitGrip && a.own && !a.taken && !a.dodge && !a.panicStage) {
+      // Turn the knuckles along the webbing, measured in the forearm
+      // frame after the planted feet and shoulder have been solved.
+      const { yaw, curl, weight } = a.kitGrip;
+      const u = Math.cos(yaw), v = Math.sin(yaw);
+      const x = fr[F_HANDR] * u - fr[F_HANDR + 2] * v;
+      const z = fr[F_HANDR + 6] * u - fr[F_HANDR + 8] * v;
+      const angle = Math.atan2(x, Math.max(.01, z));
+      a.rightHand[0] = mix(a.rightHand[0], clamp(angle, -.58, .58), weight * curl);
     }
     const exchange = a.busy && discPlay(this, a);
     if (exchange) discGrip(a, exchange, this._palm.array);

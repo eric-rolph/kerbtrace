@@ -13,10 +13,12 @@ async function atRail() {
 it("sets down the same case that the medic picks up after stepping aside", async () => {
   const rig = await atRail(), { rd, cl } = rig;
   const wrist = new Float64Array(12), steps = [];
+  let fingerError = 0, freeHand = Infinity;
   let grip = Infinity, thumb = Infinity, shift = 0, stance;
   let gi, previous, corner, missing = 0, grounded = 0, returned = 0;
+  let clearance = Infinity, releaseStep = 0, walkStep = 0, settled = 0;
   let bottom = Infinity, travel = 0, twist = 0, gap = 0, drift = 0;
-  const result = measure(rig, 11, { seconds: 47, each(t) {
+  const result = measure(rig, 11, { seconds: 69.4, each(t) {
     if (t < 38) return;
     const c = rd.crew[6], a = cl._castOf(c.h);
     if (gi == null) gi = a.propR;
@@ -25,11 +27,21 @@ it("sets down the same case that the medic picks up after stepping aside", async
     const b = cl._propArr[p.kind], o = p.idx * 16;
     const x = b[o+12], y = b[o+13], z = b[o+14], yaw = Math.atan2(b[o+8], b[o+10]);
     const held = p.owner === a.i && a.propR === gi;
+    if (t > 38.88 && t < 39.09 || t > 44.095 && t < 44.29) {
+      // The knuckle line follows the top of the strap in the glove plane.
+      if (!cl.castHand(c.h, "R", wrist)) ++missing;
+      const along = i => wrist[i] * Math.cos(yaw) - wrist[i+2] * Math.sin(yaw);
+      fingerError = Math.max(fingerError, Math.abs(Math.atan2(along(0), along(6)) - a.rightHand[0]));
+    }
+    if (t > 44.36 && t < 44.80) {
+      if (!cl.castHand(c.h, "L", wrist)) ++missing;
+      freeHand = Math.min(freeHand, (wrist[9] - a.fr[21]) * Math.cos(a.yaw) - (wrist[11] - a.fr[23]) * Math.sin(a.yaw));
+    }
     if (!held && (!p.placed || p.owner !== -1 || a.propR === gi)) ++missing;
     if (!held || c.kitGrip) bottom = Math.min(bottom, y - rd.ground(x, z) - .405);
     // A foot in flight can finish its step on approach. Once the medic
     // loads the handle neither boot should shuffle to a new stance.
-    if (t >= 38.5 && t < 39.6 || t >= 44.2 && t < 44.8) {
+    if (t >= 38.5 && t < 39.6 || t >= 43.8 && t < 44.6) {
       const { X, Z } = a.tread;
       stance ??= [X[0], X[1], Z[0], Z[1]];
       for (let i = 0; i < 2; i++)
@@ -39,7 +51,24 @@ it("sets down the same case that the medic picks up after stepping aside", async
       ++grounded;
       corner ??= {x, y, z};
       drift = Math.max(drift, Math.hypot(x-corner.x, y-corner.y, z-corner.z));
-    } else if (corner) ++returned;
+    } else if (corner) {
+      ++returned;
+      // From the first frame under load to the turn at the door.
+      // A smooth handoff alone could hide the shin in a side pocket.
+      const ds = Math.hypot(x-previous.x, y-previous.y, z-previous.z);
+      if (t < 47) releaseStep = Math.max(releaseStep, ds);
+      walkStep = Math.max(walkStep, ds);
+      if (t >= 45.3 && t <= 46.8) settled = Math.max(settled, Math.abs(a.fin[9]));
+      const shin = cl._bodyArr[7], start = (a.mi * 2 + 1) * 16 + 12;
+      const sn = Math.sin(yaw), cs = Math.cos(yaw);
+      for (let i = 0; i <= 20; i++) {
+        const at = k => shin[start+k] + (a.fr[93+k] - shin[start+k]) * i / 20;
+        const dx = at(0) - x, dy = at(1) - y + .252, dz = at(2) - z;
+        const wx = Math.max(0, Math.abs(dx * cs - dz * sn) - .213);
+        const wz = Math.max(0, Math.abs(dz * cs + dx * sn) - .100);
+        clearance = Math.min(clearance, Math.hypot(wx, Math.max(0, Math.abs(dy) - .150), wz));
+      }
+    }
     if (!previous || previous.held !== held) {
       steps.push(held ? "hand" : "ground");
       if (previous) {
@@ -56,10 +85,16 @@ it("sets down the same case that the medic picks up after stepping aside", async
   expect(missing).toBe(0);
   expect(steps).toEqual(["hand", "ground", "hand"]);
   expect(shift).toBeLessThan(.01);
-  expect(grip).toBeGreaterThan(.98);
+  expect(fingerError).toBeLessThan(.04);
+  expect(freeHand).toBeGreaterThan(.25);
+  expect(grip).toBeGreaterThan(1.13);
   expect(thumb).toBeGreaterThan(.85);
   expect(grounded).toBeGreaterThan(120);
   expect(returned).toBeGreaterThan(60);
+  expect(releaseStep).toBeLessThan(.031);
+  expect(walkStep).toBeLessThan(.061);
+  expect(settled).toBeLessThan(.36);
+  expect(clearance).toBeGreaterThan(.085);
   expect(drift).toBeLessThan(.001);
   expect(bottom).toBeGreaterThan(-.015);
   expect(travel).toBeLessThan(.025);

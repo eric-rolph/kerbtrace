@@ -46,7 +46,7 @@ export class CrewThings {
     if (o.wait > 5) { o.returning = false; return false; }
     o.wait += dt;
     const dx = o.x - c.px, dz = o.z - c.pz, dist = Math.hypot(dx, dz);
-    const a = Math.atan2(dx, dz), yaw = a + 0.95;
+    const a = Math.atan2(dx, dz), yaw = a + 1.55;
     if (dist < 0.53) {
       rd._step(c, 0, 0, yaw, dt, false);
       if (c.now < 0.08 && Math.cos(c.yaw - yaw) > 0.997) {
@@ -95,8 +95,9 @@ export class CrewThings {
     if (!c.kitGrip && c.stoop <= at - .14) {
       P[6] = .06; P[7] = .22; P[9] = .10; P[10] = .12;
     } else {
-      const d = c.kitGrip ? 1.24 : bag ? 1 : .86;
-      P[0] = c.kitGrip ? .975 : .78 * d; P[1] = -.10; P[3] = -.1;
+      const collecting = c.stoopHow === UP;
+      const d = collecting ? 1.30 : c.kitGrip ? 1.24 : bag ? 1 : .86;
+      P[0] = collecting ? .92 : c.kitGrip ? .975 : .78 * d; P[1] = collecting ? .355 : -.10; P[3] = -.1;
       P[5] = .55; P[7] = .7; P[8] = .62; P[9] = .22; P[10] = .10;
       P[11] = 1.02 * d; P[12] = 1.62 * d; P[13] = .80 * d; P[14] = 1.42 * d;
     }
@@ -104,6 +105,8 @@ export class CrewThings {
       const bend = smooth(Math.min((TIME - c.stoop) / .47, c.stoop / .55));
       for (let i = 0; i <= 14; i++) P[i] *= bend;
       P[3] += .28 * bend; P[4] -= .36 * bend;
+      // Balance the lift with the free hand outside the pocket.
+      if (c.stoopHow === UP) P[6] += .246 * smooth((AT - c.stoop - .05) / .14);
       P[9] += .15 * (1 - bend); P[10] += .12 * (1 - bend);
       c.kitGrip.weight = smooth(Math.min((TIME - c.stoop) / .45, c.stoop / .50));
       // Close on the handle before the lift. Open only after the case
