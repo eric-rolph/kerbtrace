@@ -124,6 +124,7 @@
     <nav aria-label="Session">
       <button id="trialTab" aria-pressed="true">Time trial</button>
       <button id="raceTab" aria-pressed="false">Race</button>
+      <button id="champTab" type="button" aria-haspopup="dialog" aria-controls="championship">Championship</button>
       <button id="onlineTab" type="button" aria-haspopup="dialog" aria-controls="onlineRoom">Online</button>
       <button id="practiceTab" aria-pressed="false" hidden>Practice</button>
       <button id="boardTab" aria-pressed="false">Standings</button>
@@ -931,6 +932,10 @@
   <h2 id="faultTitle">The game had to stop</h2>
   <p>Something went wrong and this run is lost. Your best times are safe.</p>
   <div class="actions"><button id="faultRestart" class="primary" type="button" autofocus>Restart</button><button id="faultMenu" type="button">Menu</button><button id="faultReload" type="button">Load the page again</button></div>
+</dialog>
+<dialog id="championship" aria-labelledby="champTitle">
+  <div class="panelTitle"><h2 id="champTitle">Championship</h2><button type="button" data-close aria-label="Close the championship">✕</button></div>
+  <div data-body></div>
 </dialog>
 <dialog id="circuits" class="panel" aria-labelledby="circuitTitle">
   <div class="panelTitle"><h2 id="circuitTitle">Circuits</h2><button id="closeCircuits" aria-label="Close circuits">✕</button></div>

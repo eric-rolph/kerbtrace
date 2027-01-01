@@ -77,6 +77,23 @@ Ageing and learning, rookies from a junior list, retirements, teams that are sol
 - Rules come from the public regulations in our own words; each one is checked against the current text before it is built.
 - Campaign races are never ranked.
 
-## First piece to build
+## Where it stands
 
-One weekend on the current circuit with 22 entries: start list with a possible absence, short practice, knock-out qualifying, race, classification with all states, and a championship table that the next circuit continues. That joins phase 0, phase 1 and the heart of phase 2, and shows within an evening whether it is fun.
+| Piece | State |
+|---|---|
+| 22 entries, start lists with absences, breakdowns with a reason, states of every entry | in the game |
+| Race weekend with knock-out qualifying | in the game |
+| Twelve permanent circuits, two of every character (`tools/championship_circuits.mjs`) | with the championship |
+| Seasons, both tables, engines and gearboxes, penalties, injuries, contracts, team mate, messages with decisions, transfers (`campaign.js`) | with the championship |
+| The page between the races (`championship-page.js`) | with the championship |
+
+## What comes after it, in this order
+
+1. **Rivals on the full physics.** Several cars on one road in the kernel, a driver with hands and feet for each of them, mistakes that come from wanting too much. Everything the championship tells about a driver then shows in how he drives.
+2. **Practice with a purpose.** Programmes of the team that find a setup and teach the tyres, and a little less to do for those who skip them.
+3. **The car you develop.** What a team builds changes drag, downforce, power and reliability of the player's car on the physics. Ranked laps keep the standard car.
+4. **Moments instead of reports.** The pictures of a message come from the replay of what it is about: the contact, the pass, the first point.
+5. **The garage.** The people who write the messages stand in it. Nothing there is needed to go racing.
+6. **Two careers in one championship.** A friend takes the second seat, online.
+
+Each of them can be released by itself, and each is measured against the question it has to answer: does the next race matter more than before?

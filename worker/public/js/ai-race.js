@@ -520,7 +520,8 @@ const cautionScale = (preset, raw) =>
         : clamp(raw, 0.76, 0.96);
 
 /** Choose the available drivers, falling back to team names if nobody can start. */
-function castFor(count, playerTeamId, out) {
+function castFor(count, playerTeamId, out, entrants = null) {
+  if (entrants?.length) return entrants.slice(0, count); // a championship brings its own people
   const field = pickCast(count, playerTeamId, out);
   if (field.length) return field;
   return getRivalTeamLiveries(playerTeamId).slice(0, count).map((t, i) => ({
@@ -539,7 +540,7 @@ function basePaceFor({ settings, lapMs, referenceMs }) {
 /** The field without a server: the same drivers and the same paces as worker/src/ai-race.ts. */
 export function buildLocalFallbackGrid(req = {}) {
   const base = basePaceFor({ settings: req, lapMs: req.playerProfile?.bestLapMs, referenceMs: req.playerProfile?.referenceLapMs });
-  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out);
+  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out, req.entrants);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length), preset = req.aggressionPreset ?? "realistic";
   return {
     source: "local-offline-fallback",
@@ -1502,7 +1503,7 @@ export class AIRaceManager {
   _field(raw, lapMs, referenceMs) {
     raw = Array.isArray(raw) && raw.length ? raw.slice(0, GRID_MAX - 1) : [];
     if (referenceMs > 15_000) this.referenceMs = referenceMs;
-    const want = castFor(raw.length || 5, this.playerTeam.id, this.settings.out);
+    const want = castFor(raw.length || this.settings.entrants?.length || 5, this.playerTeam.id, this.settings.out, this.settings.entrants);
     const known = want.length === raw.length && raw.every((r) => want.some((d) => d.id === r?.id));
     const mean = raw.reduce((a, r) => a + (Number(r?.skill) || 0), 0) / Math.max(1, raw.length);
     const level = levelFromSettings(this.settings);
