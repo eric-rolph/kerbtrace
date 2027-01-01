@@ -8,6 +8,7 @@ import { circuitGuide, smoothedCurvature } from "./track.js";
 import { buildCar } from "./car.js";
 import { HUB_F, HUB_X } from "./car-size.js";
 import { RivalWheels } from "./rival-wheels.js";
+import { breakdowns, missingAtStart } from "./entries.js";
 import { carKey, carLivery, DEFAULT_TEAM_ID, getRivalTeamLiveries, resolveTeamLivery } from "./liveries.js";
 import { boxTeams, pitRepairs } from "./pit-lane.js";
 import { pitLoss, replacementTyres, RIVAL_STOP_SEC, stopSavings } from "./pit-strategy.js";
@@ -830,6 +831,8 @@ export class AIRaceManager {
     this._cause = "";
     this._failCar = -1;
     this._failAt = 0;
+    this._breaks = []; // larger fields: more cars can fail, each for its own reason (entries.js)
+    this.absent = [];  // who did not make the start: { who, state, why }
     this._incidentTimes = new Float64Array(8);
     this._incidentCars = new Int16Array(8);
     this._incidentHead = 0;
@@ -1157,6 +1160,9 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
+    const real = this.settings.failures !== false;
+    this.absent = real ? missingAtStart(rivals, seed) : [];
+    this._breaks = real ? breakdowns(rivals.length - this.absent.length, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -1197,7 +1203,7 @@ export class AIRaceManager {
     for (let slot = 0; slot < totalCars; slot++) {
       if (slot === this.playerGridSlot) continue;
       const prof = sortedRivals[rCursor++];
-      if (!prof) continue;
+      if (!prof || this.absent.some((a) => a.who === prof)) continue; // his place on the grid stays empty
       const pose = computeGridSlot(this.track, slot, this.geom);
       const mesh = this._meshPool.get(carKey(prof)) ?? null;
       if (mesh) mesh.visible = true;
@@ -1932,7 +1938,7 @@ export class AIRaceManager {
   }
 
   /** The engine is gone: no crash, the car rolls out with smoke behind it. Never with somebody close behind, and not in a bend. */
-  _breakDown(c, index) {
+  _breakDown(c, index, why = "engine") {
     if (this.vsc.active || Math.abs(this.geom.kappa[this.idxAt(c.s)]) > 0.006 || !this._canRetire(c)) return;
     const L = this.geom.totalLen;
     // At a shared speed, leave enough room for the 6.6 m/s² coast and
@@ -1940,18 +1946,19 @@ export class AIRaceManager {
     if (!this._ghostPlayer && wrapS(c.s - this.playerTotalDist, L) < 28 + 1.75 * Math.max(0, this.playerPrevSpeed - c.v)) return;
     for (const o of this.cars) if (o !== c && !o.retired && wrapS(c.s - o.s, L) < 17 + 1.75 * Math.max(0, o.v - c.v)) return;
     const damage = c.damage;
-    this._failCar = -1;
-    this._cause = "engine";
+    if (index === this._failCar) this._failCar = -1;
+    this._cause = why;
     this._retire(c, index, 0.5);
     this._cause = "";
     c.damage = Math.max(damage, 0.15);
-    c.smoking = true;
+    c.smoking = why === "engine" || why === "hydraulics";
   }
 
   /** Ends a rival's race: it coasts to the verge and stays there as a wreck for the rescue crews. */
   _retire(c, index, severity, nx = 0, nz = 0, lateralKick = 0, always = false) {
     if (!(always ? !c.retired && c.pitPhase === "track" : this._canRetire(c))) return false;
     c.retired = true;
+    c.why = this._cause || "accident";
     c.yawRate = 0;
     c.wreck = WRECK_COASTING;
     c.wreckClock = 0;
@@ -1990,6 +1997,7 @@ export class AIRaceManager {
     this._emitIncident("ai_retired", c, index, severity, nx, nz);
     if (this._cause === "engine") this.onRadio?.([`Engine failure for ${c.profile.code}. Yellow flags, the car is rolling out.`, `${c.profile.code} has smoke from the engine and is out. Careful there.`,
       `${c.profile.code} is slow, the engine has gone. Yellow flags.`, `No power for ${c.profile.code}, the race is over there. Watch for the car.`][this._line(LINE_OUT, FOUR)], "race-control");
+    else if (this._cause) this.onRadio?.(`${c.profile.code} stops with trouble at the ${this._cause}. Yellow flags, the car is rolling out.`, "race-control");
     else this.onRadio?.([`${c.profile.code} is out. Yellow flags, watch for the car beside the road.`, `${c.profile.code} is out of the race. Slow down where the car stands.`,
       `That's the end of the race for ${c.profile.code}. Careful when you come past.`, `${c.profile.code} has stopped for good. Yellow flags there.`][this._line(LINE_OUT, FOUR)], "race-control");
     return true;
@@ -2787,6 +2795,7 @@ export class AIRaceManager {
     if (!c) return null;
     c.hurt = Math.max(c.hurt ?? 0, level);
     if (!c.retired) this._retire(c, index, 1, 0, 0, 0, true);
+    c.why = "driver hurt";
     this._standingsDirty = true;
     return c.profile.id;
   }
@@ -3317,6 +3326,7 @@ export class AIRaceManager {
         continue;
       }
       if (i === this._failCar && c.totalDist > this._failAt) this._breakDown(c, i);
+      for (const b of this._breaks) if (b.index === i && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
 
       // 1. Spin / incident recovery dynamics
       if (c.spinTimer > 0) {
@@ -5251,6 +5261,7 @@ export class AIRaceManager {
     pRow.hurt = 0;
     pRow.penaltySec = this.stewards.player.seconds;
     pRow.retired = this.playerOut;
+    pRow.why = "";
     pRow.finishTimeMs = this.playerFinishTimeMs;
     pRow.sets = this.playerSets;
     this._judge(pRow, this.playerKinds, this.playerPitStops);
@@ -5288,6 +5299,7 @@ export class AIRaceManager {
       row.hurt = c.hurt ?? 0;
       row.penaltySec = this.phase === "qualifying" ? 0 : this.stewards.rivals[i].seconds;
       row.retired = c.retired;
+      row.why = c.retired ? c.why ?? "" : "";
       row.finishTimeMs = c.finishTimeMs;
       row.damage = c.damage;
       row.pos = 1;

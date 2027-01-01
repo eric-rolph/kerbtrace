@@ -84,6 +84,7 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
+import { outText } from "./entries.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
@@ -1824,8 +1825,8 @@ function onAiIncident(ev) {
   _contactNrm.set(ev.normal[0], ev.normal[1], ev.normal[2]);
   if (ev.type === "ai_retired") {
     const rival = aiRace.cars[ev.index];
-    raceReplayRec.retirement(aiRace.raceElapsedMs * 0.001, rival?.lap, rival?.code || "Rival", ev.index, ev.cause === "engine");
-    if (ev.cause === "engine") return; // no crash: it only rolls out, smoking
+    raceReplayRec.retirement(aiRace.raceElapsedMs * 0.001, rival?.lap, rival?.code || "Rival", ev.index, Boolean(ev.cause));
+    if (ev.cause) return; // no crash: it only rolls out, smoking
     effects.emitImpactBurst?.(_contactPos, _contactNrm, ev.severity, 1.4);
     const d = camera.position.distanceTo(_contactPos);
     if (d < 400) audio.worldCrash?.("armco", ev.severity, _contactPos, 18);
@@ -4606,8 +4607,11 @@ function onAIRaceFinished(standings, red = false) {
       const isFl = r === fastest;
       const bestTxt = r.bestLapMs ? fmtMs(r.bestLapMs) : "—";
       const penTag = r.penaltySec > 0 ? `<span class="penTag">+${r.penaltySec} s</span>` : "";
-      const gapTxt = r.disqualified ? "DSQ" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
       tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>P${r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
+    }
+    for (const { who, why } of aiRace.absent) { // entered, but not on the grid
+      tbody += `<tr><td>—</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#${(who.colorHex >>> 0).toString(16).padStart(6, "0")};margin-right:6px"></span>${sanitizeName(who.name)}</td><td>—</td><td>—</td><td style="text-align:right">Not started, ${why}</td></tr>`;
     }
     tbody += `</tbody>`;
     tbl.innerHTML = tbody;

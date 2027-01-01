@@ -2,6 +2,7 @@
 // events on the race clock. Keep neither the live standings pool nor any
 // driver name, user key, network address or radio transcript.
 import { driverWheelIndices } from "./telemetry.js";
+import { entryState } from "./entries.js";
 import { StandingStart } from "./standing-start.js";
 
 const ms = value => Number.isFinite(value) ? Math.round(value) : null;
@@ -89,9 +90,11 @@ export class RaceReport {
         // when a steward changes the classified result.
         classifiedTimeMs: !red && !r.retired && r.finishTimeMs > 0
           ? duration(r.finishTimeMs + 1000 * (r.penaltySec ?? 0)) : null,
+        state: entryState(r, rows[0]?.lapsDone ?? 0), why: r.why || null,
         retired: Boolean(r.retired), stops: r.pitStops, penaltySec: r.penaltySec ?? 0, compound: tyre(r.compound),
         disqualified: Boolean(r.disqualified), ruling: r.ruling || null, tyres: (r.sets ?? []).map(({ kind, lap }) => ({ compound: kind, fromLap: lap })),
       })),
+      absent: (race.absent ?? []).map(({ who, state, why }) => ({ driver: who.id, state, why })),
       decisions: this.frozenDecisions ?? decisions(race),
       season: season ? { number: season.view.season, round: season.round, counted: season.counted,
         bestRoundPoints: season.points, position: season.view.place, triesLeft: season.triesLeft } : null,
