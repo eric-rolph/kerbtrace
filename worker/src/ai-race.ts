@@ -26,6 +26,7 @@ interface CastDriver {
   number: number;
   teamId: string;
   reserve: boolean;
+  row?: number;             // 2: a younger team, 3: the second car of a team; they fill grids of more than eight
   style: RacecraftStyle;
   strengths: string[];
   bio: string[];
@@ -53,7 +54,7 @@ export interface AIGridRequest {
   circuitTurns?: number;
   circuitLengthM?: number;
   wet?: boolean;
-  gridSize?: number; // total cars including player (4..8 -> 3..7 AI rivals)
+  gridSize?: number; // total cars including player (2..22 -> 1..21 AI rivals)
   skillMode?: SkillTier;
   skillRating?: number; // optional manual 0.60..1.08 override
   aggressionPreset?: AggressionPreset;
@@ -147,11 +148,20 @@ export function pickCast(count: number, playerTeamId = "valenza", out: string[] 
   const spare = CAST.filter((d) => d.reserve && !gone.has(d.id));
   const field: CastDriver[] = [];
   for (const d of CAST) {
-    if (d.reserve || d.teamId === playerTeamId) continue;
+    if (d.reserve || (d.row ?? 1) > 1 || d.teamId === playerTeamId) continue;
     if (!gone.has(d.id)) { field.push(d); continue; }
     const at = spare.findIndex((r) => r.teamId === d.teamId);
     const sub = spare.splice(at < 0 ? 0 : at, 1)[0];
     if (sub) field.push({ ...sub, teamId: d.teamId, number: d.number });
+  }
+  // A grid larger than the seven others of the first eight teams: the three younger teams, then the second cars
+  if (count > 7) {
+    for (const row of [2, 3]) for (const d of CAST) {
+      if (d.row !== row || field.length >= count || (row === 2 && d.teamId === playerTeamId)) continue;
+      if (!gone.has(d.id)) { field.push(d); continue; }
+      const sub = spare.shift();
+      if (sub) field.push({ ...sub, teamId: d.teamId, number: d.number, row: d.row });
+    }
   }
   field.sort((a, b) => a.pace - b.pace);
   const n = Math.min(count, field.length);
@@ -225,7 +235,7 @@ function gridAnswer(
 ): AIGridResponse {
   const base = baseSkillForMode(req);
   const preset = req.aggressionPreset ?? "realistic";
-  const field = pickCast(Math.round(clamp((req.gridSize ?? 6) - 1, 3, 7)), req.playerTeamId, req.out);
+  const field = pickCast(Math.round(clamp((req.gridSize ?? 6) - 1, 1, 21)), req.playerTeamId, req.out);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length);
   const rivals = field.map(({ reserve: _reserve, ...d }): AIDriverProfile => {
     const skill = base / (1 + (d.pace - mean) / 100);

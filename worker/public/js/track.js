@@ -1158,10 +1158,10 @@ function checkerTexture() {
   return tex;
 }
 
-/** Eight staggered starting places: station of the middle of the box and metres from the middle of the road. */
+/** Staggered starting places for the largest grid (computeGridSlot in ai-race.js): station of the middle of the box and metres from the middle of the road. */
 function gridPlaces(track) {
   const n = track.center.length;
-  return Array.from({ length: 8 }, (_, slot) => {
+  return Array.from({ length: 22 }, (_, slot) => {
     const s = (n - 3 - slot * 3 + n * 4) % n;
     return { s, lat: (slot % 2 === 0 ? -1 : 1) * Math.min(2.35, track.width[s] * 0.23) };
   });

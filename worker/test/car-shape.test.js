@@ -7,11 +7,11 @@ import { HOUSE_PARTS, SHAPES, gillSlots, podPaintLine, teamBend, teamZones } fro
 import { buildCar, evenVertexNormals } from "../public/js/car.js";
 import { HUB_F, HUB_R, HUB_X } from "../public/js/car-size.js";
 import { Crumple } from "../public/js/crumple.js";
-import { LIVERY_ZONES, PLATE_LIFT, TEAM_LIVERIES } from "../public/js/liveries.js";
+import { LIVERY_ZONES, PLATE_LIFT, FIELD_TEAMS } from "../public/js/liveries.js";
 
 // Every team has its own body, bent from the shared one. Metres in the axes of the car.
 
-const teams = TEAM_LIVERIES.map((t) => t.id), o = [0, 0, 0];
+const teams = FIELD_TEAMS.map((t) => t.id), o = [0, 0, 0];
 const span = (from, to, step) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 /** All corners of the bodywork in car space, mesh by mesh. */
 const corners = (car) => car.userData.bodyMeshes.map((m) => Float32Array.from(m.geometry.attributes.position.array));

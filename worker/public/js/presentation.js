@@ -450,7 +450,7 @@ const _tvOnboardLook = new THREE.Vector3();
 const _tvOnboardUp = new THREE.Vector3();
 
 // Zero-allocation Event-Scored FOM Broadcast Auto-Director scratch buffers (up to 16 cars)
-const _TV_MAX_CARS = 16;
+const _TV_MAX_CARS = 24;
 const _tvFocusS = new Float64Array(_TV_MAX_CARS);
 const _tvFocusPosX = new Float64Array(_TV_MAX_CARS);
 const _tvFocusPosZ = new Float64Array(_TV_MAX_CARS);

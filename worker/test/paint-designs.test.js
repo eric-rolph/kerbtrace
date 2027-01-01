@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRAWINGS, PAINT_COLOURS, PAINT_DESIGNS, PAINT_FINISHES, cleanPaint, mix, paintTeam, randomPaint } from "../public/js/paint-designs.js";
-import { TEAM_LIVERIES, getTeamLiveryTextures, resolveTeamLivery } from "../public/js/liveries.js";
+import { FIELD_TEAMS, getTeamLiveryTextures, resolveTeamLivery } from "../public/js/liveries.js";
 
-const team = TEAM_LIVERIES[3], luma = (hex) => 0.299 * ((hex >> 16) & 255) + 0.587 * ((hex >> 8) & 255) + 0.114 * (hex & 255);
+const team = FIELD_TEAMS[3], luma = (hex) => 0.299 * ((hex >> 16) & 255) + 0.587 * ((hex >> 8) & 255) + 0.114 * (hex & 255);
 
 describe("the player's own paint", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -14,7 +14,7 @@ describe("the player's own paint", () => {
       expect(new Set(list.map((x) => x.name)).size).toBe(list.length);
       expect(list.some((x) => x.id === "team")).toBe(false); // stands for the team's own
     }
-    const teams = TEAM_LIVERIES.map((t) => t.id);
+    const teams = FIELD_TEAMS.map((t) => t.id);
     for (const { id } of PAINT_DESIGNS) expect(teams.includes(id) || typeof DRAWINGS[id] === "function", id).toBe(true);
     expect(Object.keys(DRAWINGS).every((id) => PAINT_DESIGNS.some((d) => d.id === id))).toBe(true);
   });

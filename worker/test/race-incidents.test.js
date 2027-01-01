@@ -61,7 +61,7 @@ describe("solo incident clips", () => {
     const tape = newRace();
     const buffers = () => tape._slots.flatMap(({ recording: r }) => [r._times, r._counts, r._buf]);
     const initial = buffers();
-    expect(initial.reduce((n, buf) => n + buf.byteLength, 0)).toBe(1_703_520);
+    expect(initial.reduce((n, buf) => n + buf.byteLength, 0)).toBe(2912 * (9 + 64 * 23));
     const ds = [];
     for (let i = 1; i <= 24; i++) {
       drive(tape, 15 * (i - 1), 15 * i);

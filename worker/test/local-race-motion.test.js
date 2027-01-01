@@ -106,7 +106,7 @@ it("avoids allocating local telemetry for lap, online, or body-only frames, and 
   expect(new RaceReplayRecorder()).not.toHaveProperty("_detail");
   record(tape, 0, 48);
   const { frames, wheels } = tape._detail;
-  expect(frames.byteLength + wheels.frames.byteLength).toBeLessThan(1.1 * 1024 ** 2);
+  expect(frames.byteLength + wheels.frames.byteLength).toBeLessThan(1.1 * 1024 ** 2 * RaceReplayRecorder.MAX_CARS / 9);
   expect(tape._slots.every(x => x.recording._detail === null)).toBe(true);
 });
 

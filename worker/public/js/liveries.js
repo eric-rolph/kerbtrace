@@ -1,4 +1,4 @@
-// The eight invented teams and the painter of their liveries.
+// The eleven invented teams and the painter of their liveries.
 //
 // A livery is two pictures laid over the car in object space: one from above (x, z) and one
 // with two strips from the sides (z, y), one strip per flank, so text is never mirrored.
@@ -121,8 +121,66 @@ export const TEAM_LIVERIES = Object.freeze([
   }),
 ]);
 
+/** Three younger teams that fill larger grids. The garages, suits and screens of the pits hold eight teams: those above. */
+export const YOUNG_TEAMS = Object.freeze([
+  team({
+    id: "skelwick", name: "Skelwick Racing", shortName: "Skelwick", code: "SKE", number: 8, design: "sweep",
+    driver: "Freya Halvard", driverShort: "F. HALVARD",
+    titleSponsor: "SKELWICK", secondarySponsor: "TINTHOLM", wingSponsor: "FIZZWICK",
+    partners: ["OLDERGATE", "TORQWELL", "MILLERFEN", "BITHARROW"],
+    primaryHex: 0x6fbbe4, secondaryHex: 0x14284b, accentHex: 0xf2602a, highlightHex: 0xffffff,
+    tcamHex: 0xf2602a, rimLipHex: 0xf2602a, helmetHex: 0x6fbbe4, suitPipingHex: 0xf2602a,
+    flakeTint: [0.80, 0.94, 1.0], flopTint: [0.16, 0.36, 0.52], flopStrength: 0.28,
+    finish: "gloss_pearl", coat: [0.18, 0.15, 1.0],
+    swatch: "linear-gradient(115deg, #6fbbe4 0 52%, #14284b 52% 64%, #f2602a 64% 72%, #ffffff 72%)",
+    tagline: "Sky blue with three rising bands",
+  }),
+  team({
+    id: "tangrove", name: "Tangrove Racing", shortName: "Tangrove", code: "TAN", number: 24, design: "brush",
+    driver: "Thandiwe Mokoena", driverShort: "T. MOKOENA",
+    titleSponsor: "TANGROVE", secondarySponsor: "GRIPSTONE", wingSponsor: "AMPERLINE",
+    partners: ["BRENNMARK", "LUMENFOX", "HALLOWAVE", "FIZZWICK"],
+    primaryHex: 0xf26412, secondaryHex: 0x15181f, accentHex: 0x8fe3d2, highlightHex: 0xfff4e6,
+    tcamHex: 0x8fe3d2, rimLipHex: 0x8fe3d2, helmetHex: 0xf26412, suitPipingHex: 0xf26412,
+    flakeTint: [1.0, 0.72, 0.42], flopTint: [0.48, 0.13, 0.02], flopStrength: 0.30,
+    finish: "gloss_solid", coat: [0.08, 0.15, 1.0],
+    swatch: "linear-gradient(100deg, #f26412 0 50%, #15181f 50% 70%, #8fe3d2 70% 78%, #f26412 78%)",
+    tagline: "Orange under a dry brush of coal",
+  }),
+  team({
+    id: "rosmarrow", name: "Rosmarrow Racing", shortName: "Rosmarrow", code: "RSM", number: 6, design: "layers",
+    driver: "Elodie Brassart", driverShort: "E. BRASSART",
+    titleSponsor: "ROSMARROW", secondarySponsor: "LUMENFOX", wingSponsor: "OLDERGATE",
+    partners: ["TINTHOLM", "HALLOWAVE", "BITHARROW", "GRIPSTONE"],
+    primaryHex: 0xee94b4, secondaryHex: 0x4a1a38, accentHex: 0xd9306f, highlightHex: 0xfff3f6,
+    tcamHex: 0xfff3f6, rimLipHex: 0xd9306f, helmetHex: 0xee94b4, suitPipingHex: 0xd9306f,
+    flakeTint: [1.0, 0.84, 0.92], flopTint: [0.48, 0.16, 0.28], flopStrength: 0.26,
+    finish: "satin", coat: [0.14, 0.38, 0.40],
+    swatch: "linear-gradient(170deg, #ee94b4 0 42%, #d9306f 43% 62%, #4a1a38 63%)",
+    tagline: "Rose hills in the evening",
+  }),
+]);
+/** Everybody who can stand on a grid. */
+export const FIELD_TEAMS = Object.freeze([...TEAM_LIVERIES, ...YOUNG_TEAMS]);
+
 export const DEFAULT_TEAM_ID = TEAM_LIVERIES[0].id;
-const TEAM_BY_ID = new Map(TEAM_LIVERIES.map((t) => [t.id, t]));
+const TEAM_BY_ID = new Map(FIELD_TEAMS.map((t) => [t.id, t]));
+
+const SECOND_TCAM = 0xffe11a; // the camera box of a second car is yellow, so that the two can be told apart from afar
+const mates = new Map();
+/** Key of the car of one driver: the first car of a team goes by the team alone. */
+export const carKey = (who) => (who?.row === 3 ? `${who.teamId}.${who.number}` : resolveTeamLivery(who?.teamId ?? who).id);
+/** The team as it stands on the car of this driver: a second car has its own number, name and camera box. */
+export function carLivery(who) {
+  const t = resolveTeamLivery(who?.teamId ?? who);
+  if (who?.row !== 3) return t;
+  const key = carKey(who);
+  if (!mates.has(key)) {
+    const [first, ...rest] = String(who.name).split(" ");
+    mates.set(key, Object.freeze({ ...t, mate: true, paintKey: key, number: who.number, driver: who.name, driverShort: `${first[0]}. ${rest.join(" ").toUpperCase()}`, tcamHex: SECOND_TCAM }));
+  }
+  return mates.get(key);
+}
 
 /** Main colours the teams had in stored results and replays before they were renamed. */
 const EARLIER_HEX = new Map([
@@ -134,7 +192,7 @@ const EARLIER_HEX = new Map([
 function resolveByText(text) {
   const low = text.trim().toLowerCase();
   if (TEAM_BY_ID.has(low)) return TEAM_BY_ID.get(low);
-  for (const t of TEAM_LIVERIES) {
+  for (const t of FIELD_TEAMS) {
     if (low === t.code.toLowerCase() || low.includes(t.id) || low.includes(t.shortName.toLowerCase())) return t;
   }
   return null;
@@ -147,7 +205,7 @@ export function resolveTeamLivery(input) {
   if (typeof input === "string") return resolveByText(input) ?? first;
   if (typeof input === "number") return resolveTeamByHex(input);
   if (typeof input !== "object") return first;
-  if (input.custom) return input; // the player's own paint (paint-designs.js)
+  if (input.custom || input.mate) return input; // the player's own paint (paint-designs.js)
   if (TEAM_BY_ID.has(input.teamId)) return TEAM_BY_ID.get(input.teamId);
   if (TEAM_BY_ID.has(input.id)) return TEAM_BY_ID.get(input.id);
   const named = typeof input.team === "string" ? resolveByText(input.team) : null;
@@ -311,6 +369,9 @@ export const LETTERING = Object.freeze({
   kurokawa: { w: 1.25, r: 0.9, s: 0.16, t: 1.35 },
   nocturne: { w: 0.95, r: 1.6, s: 0, t: 2.1 },
   hyperion: { w: 1.40, r: 0.0, s: 0.10, t: 1.2 },
+  skelwick: { w: 1.30, r: 1.6, s: 0.14, t: 1.15 },
+  tangrove: { w: 1.60, r: 0.6, s: 0.16, t: 1.0 },
+  rosmarrow: { w: 1.10, r: 2.4, s: 0, t: 1.5 },
 });
 export const NUMERALS = Object.freeze({
   valenza: { w: 1.75, r: 2.0, s: 0.12, t: 1.0 },
@@ -321,6 +382,9 @@ export const NUMERALS = Object.freeze({
   kurokawa: { w: 1.60, r: 0.9, s: 0.16, t: 1.1 },
   nocturne: { w: 1.20, r: 1.6, s: 0, t: 1.4 },
   hyperion: { w: 1.75, r: 0.0, s: 0.10, t: 1.1 },
+  skelwick: { w: 1.65, r: 1.6, s: 0.14, t: 1.0 },
+  tangrove: { w: 1.75, r: 0.6, s: 0.14, t: 0.9 },
+  rosmarrow: { w: 1.45, r: 2.4, s: 0, t: 1.2 },
 });
 
 // Letters without an upright on that side leave a hole in the word; leaning pairs leave a wider one
@@ -655,6 +719,51 @@ const CRESTS = {
       path(c, [[0.87, -0.5], [0.87, 0.5], [0.42, 0.34], [0.3, -0.3]]);
       c.fill();
       path(c, [[0, 1], [-0.38, 0.28], [0.42, 0.34], [0.87, 0.5]]);
+      c.fill();
+    }],
+  ],
+  skelwick: (a, b) => [ // a gull over the water
+    [a, (c) => {
+      c.beginPath();
+      c.moveTo(-1, -0.42);
+      c.quadraticCurveTo(-0.46, -0.72, 0, -0.06);
+      c.quadraticCurveTo(0.46, -0.72, 1, -0.42);
+      c.quadraticCurveTo(0.42, -0.34, 0, 0.42);
+      c.quadraticCurveTo(-0.42, -0.34, -1, -0.42);
+      c.fill();
+    }],
+    [b, (c) => {
+      c.fillRect(-0.72, 0.52, 1.44, 0.14);
+      c.fillRect(-0.44, 0.78, 0.88, 0.12);
+    }],
+  ],
+  tangrove: (a, b) => [ // a round tree
+    [a, (c) => {
+      c.beginPath();
+      ring(c, 0, -0.26, 0.72);
+      c.fill();
+    }],
+    [b, (c) => {
+      path(c, [[-0.11, 1], [-0.07, -0.34], [0.07, -0.34], [0.11, 1]]);
+      c.fill();
+      path(c, [[0, 0.16], [0.40, -0.30], [0.47, -0.20], [0.05, 0.34]]);
+      c.fill();
+      path(c, [[0, -0.02], [-0.36, -0.42], [-0.44, -0.33], [-0.04, 0.16]]);
+      c.fill();
+    }],
+  ],
+  rosmarrow: (a, b) => [ // a sun behind two hills
+    [b, (c) => {
+      c.beginPath();
+      ring(c, 0.18, -0.34, 0.50);
+      c.fill();
+    }],
+    [a, (c) => {
+      c.beginPath();
+      c.moveTo(-1, 0.82);
+      c.quadraticCurveTo(-0.52, -0.40, -0.02, 0.34);
+      c.quadraticCurveTo(0.44, -0.16, 1, 0.82);
+      c.closePath();
       c.fill();
     }],
   ],
@@ -1074,6 +1183,9 @@ const INKS = {
   kurokawa: { body: "acc", fin: "pri", plate: "pri", wing: "pri", front: "pri", tip: "pri", number: "acc", rear: "pri" },
   nocturne: { body: "hi", fin: "hi", plate: "hi", wing: "hi", front: "hi", tip: "hi", number: "acc", rear: "acc" },
   hyperion: { body: "hi", fin: null, plate: "sec", wing: "acc", front: "hi", tip: "hi", number: "acc", rear: "sec" },
+  skelwick: { body: "sec", fin: "hi", plate: "hi", wing: "hi", front: "hi", tip: "sec", number: "sec", rear: "acc" },
+  tangrove: { body: "sec", fin: "hi", plate: "sec", wing: "hi", front: "hi", tip: "sec", number: "sec", rear: "acc" },
+  rosmarrow: { body: "sec", fin: "hi", plate: "hi", wing: "hi", front: "hi", tip: "sec", number: "sec", rear: "hi" },
 };
 /** Colours of the wings and of the plates at their ends. */
 const WINGS = {
@@ -1085,6 +1197,9 @@ const WINGS = {
   kurokawa: { rear: "acc", rearPlate: "acc", front: "acc", frontPlate: "acc", mirror: "hi" },
   nocturne: { rear: "pri", rearPlate: "pri", front: "pri", frontPlate: "acc", mirror: "acc" },
   hyperion: { rear: "sec", rearPlate: "acc", front: "pri", frontPlate: "acc", mirror: "acc" },
+  skelwick: { rear: "sec", rearPlate: "acc", front: "sec", frontPlate: "acc", mirror: "acc" },
+  tangrove: { rear: "sec", rearPlate: "acc", front: "sec", frontPlate: "acc", mirror: "acc" },
+  rosmarrow: { rear: "sec", rearPlate: "sec", front: "acc", frontPlate: "sec", mirror: "sec" },
 };
 
 /**
@@ -1098,7 +1213,7 @@ const BARE = {
 };
 
 /** Second colour of a crest, where it needs one that reads on the first. */
-const CREST_INK = { marlin: "pri", thornhill: "hi", kurokawa: "hi", valenza: "pri", solara: "pri" };
+const CREST_INK = { skelwick: "acc", tangrove: "acc", rosmarrow: "acc", marlin: "pri", thornhill: "hi", kurokawa: "hi", valenza: "pri", solara: "pri" };
 
 const colours = (t) => ({
   pri: hexCss(t.primaryHex), sec: hexCss(t.secondaryHex), acc: hexCss(t.accentHex), hi: hexCss(t.highlightHex),

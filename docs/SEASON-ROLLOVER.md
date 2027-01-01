@@ -18,7 +18,7 @@ If you already crossed the finish line, leaving the car during the cooldown pres
 
 **Driver → Rating** and **Driver → Cup** use verified ranked laps only. Races against the computer drivers do not count there, and neither number is shown before there is something to show.
 
-- The cup has six rounds and the points of the season, for the eight fastest drivers on each circuit. Everybody has the same six rounds: a cup begins with every sixth period of the rotation. If an update of the car splits a round, the better of a driver's two places counts.
+- The cup has six rounds and the points of the season, for the ten fastest drivers on each circuit. Everybody has the same six rounds: a cup begins with every sixth period of the rotation. If an update of the car splits a round, the better of a driver's two places counts.
 - The rating compares each lap with the house lap of its circuit: 1000 is the same time. It is the average of the best four of the last six circuits and starts with the third. Divisions 1 to 3 begin at the average pace of the gold, silver and bronze medal (943, 870 and 769).
 - The ledger notes the period and the house lap of each event in its table `events`. On the first start after the update it fills in the periods of the laps it already has and changes nothing else. House laps of circuits that had ended before are not known, so those laps count for the cup but not for the rating.
 

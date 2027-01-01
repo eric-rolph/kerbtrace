@@ -1,4 +1,4 @@
-// The cup: the season of season.js among real drivers. Six circuits, the same points, but for the eight fastest
+// The cup: the season of season.js among real drivers. Six circuits, the same points, but for the ten fastest
 // verified ranked laps on each. The rounds of everybody are the same: six periods of the rotation, counted from its first.
 import { byPoints, POINTS, ROUND_MS, SEASON_ROUNDS } from "./season.js";
 

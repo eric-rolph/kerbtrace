@@ -8,7 +8,8 @@ import { circuitGuide, smoothedCurvature } from "./track.js";
 import { buildCar } from "./car.js";
 import { HUB_F, HUB_X } from "./car-size.js";
 import { RivalWheels } from "./rival-wheels.js";
-import { DEFAULT_TEAM_ID, getRivalTeamLiveries, resolveTeamLivery } from "./liveries.js";
+import { breakdowns, missingAtStart } from "./entries.js";
+import { carKey, carLivery, DEFAULT_TEAM_ID, getRivalTeamLiveries, resolveTeamLivery } from "./liveries.js";
 import { boxTeams, pitRepairs } from "./pit-lane.js";
 import { pitLoss, replacementTyres, RIVAL_STOP_SEC, stopSavings } from "./pit-strategy.js";
 import { KIND, pitRule, stopsDue, verdict } from "./pit-rules.js";
@@ -325,7 +326,7 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   raceFormat: "straight",     // "qualify_race" | "straight"
   placementMode: "random",    // "random" | "choose"
   chosenSlot: 4,              // 1-indexed P1..gridSize
-  gridSize: 6,                // 4 | 6 | 8 total cars (player + 3..7 AI)
+  gridSize: 6,                // total cars, the player with them: 4 to 22 on the setup page
   laps: 3,                    // 3 | 5 | 10 | "sprint" | "quarter" | "half" | "full" (race-length.js)
   pitRules: null,             // "free" | "gp" | "1" | "2" | "3" stops; null: the usual one of the length (pit-rules.js)
   startTyre: "S",             // the player's first set in a long dry race: "S" | "M" | "H"
@@ -337,10 +338,13 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   qualiFormat: "one",         // "one": a single lap from standstill | "laps": out-lap and timed flying laps
 });
 
-/** Compute exact world pose & track coordinates for staggered starting grid slot 0..7 (matches track.js). */
+/** The largest grid of a local race, with the player. Online rooms have eight places of their own. */
+export const GRID_MAX = 22;
+const HEARD_MAX = 10;
+/** Compute exact world pose & track coordinates for staggered starting grid slot 0..21 (matches track.js). */
 export function computeGridSlot(track, slotIndex, trackGeom) {
   const n = track.S;
-  const slot = Math.max(0, Math.min(7, slotIndex | 0));
+  const slot = Math.max(0, Math.min(GRID_MAX - 1, slotIndex | 0));
   const idxBack = (n - 3 - slot * 3 + n * 4) % n;
   const c = track.center[idxBack];
   const u = track.up[idxBack];
@@ -535,7 +539,7 @@ function basePaceFor({ settings, lapMs, referenceMs }) {
 /** The field without a server: the same drivers and the same paces as worker/src/ai-race.ts. */
 export function buildLocalFallbackGrid(req = {}) {
   const base = basePaceFor({ settings: req, lapMs: req.playerProfile?.bestLapMs, referenceMs: req.playerProfile?.referenceLapMs });
-  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 3, 7)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out);
+  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length), preset = req.aggressionPreset ?? "realistic";
   return {
     source: "local-offline-fallback",
@@ -644,7 +648,7 @@ function createRivalTagSprite(code, colorHex) {
 // Retirement: a hit this hard (m/s closing), or this much accumulated damage, ends a rival's race.
 const RETIRE_APPROACH = 14.0;
 const RETIRE_DAMAGE = 0.85;
-const MAX_RETIRED = 2;
+const maxRetired = (cars) => (cars <= 8 ? 2 : Math.round(cars / 4)); // of 22, five at most; two or three are usual
 const FAIL_LAPS = 5;                  // from this length on an engine may give up
 const RESCUE_VSC_MAX_SEC = 25; // one retirement must not slow the field for half the race
 const WRECK_NONE = 0, WRECK_COASTING = 1, WRECK_STOPPED = 2, WRECK_REMOVED = 3;
@@ -750,8 +754,8 @@ export class AIRaceManager {
     this.totalContacts = 0;
     this.rivalContacts = 0;
     this.rivalBarrierHits = 0;
-    this.contactCooldowns = new Float32Array(8);
-    this._pairReadyMs = new Float64Array(64);
+    this.contactCooldowns = new Float32Array(GRID_MAX);
+    this._pairReadyMs = new Float64Array(GRID_MAX * GRID_MAX);
     this._hit = {};
     this._playerBody = { pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, yawRate: 0 };
     this.basePace = 1 / 1.18;   // the middle of the field as a share of the author's pace, at the start ...
@@ -827,6 +831,8 @@ export class AIRaceManager {
     this._cause = "";
     this._failCar = -1;
     this._failAt = 0;
+    this._breaks = []; // larger fields: more cars can fail, each for its own reason (entries.js)
+    this.absent = [];  // who did not make the start: { who, state, why }
     this._incidentTimes = new Float64Array(8);
     this._incidentCars = new Int16Array(8);
     this._incidentHead = 0;
@@ -855,7 +861,7 @@ export class AIRaceManager {
     /** @type {Array<any>} */
     this.cars = [];
     this.playerTeam = resolveTeamLivery(DEFAULT_TEAM_ID);
-    this._meshPool = new Map(); // teamId -> prebuilt THREE.Group
+    this._meshPool = new Map(); // carKey() of liveries.js -> prebuilt THREE.Group
     this._carById = new Map();  // rival id -> carState (rebuilt only on setupRace)
     this._sampleBuf = { idx: 0, cx: 0, cy: 0, cz: 0, ux: 0, uy: 1, uz: 0, tx: 0, ty: 0, tz: 1, sx: 1, sy: 0, sz: 0, width: 12, kappa: 0, lineOff: 0 };
     this._projBuf = { idx: 0, s: 0, lat: 0 };
@@ -910,7 +916,7 @@ export class AIRaceManager {
       timeSec: 0,
     };
     this._nearestScratch = [];
-    this._nearestPool = Array.from({ length: 8 }, () => ({
+    this._nearestPool = Array.from({ length: GRID_MAX }, () => ({
       id: "",
       dist: 0,
       pan: 0,
@@ -928,14 +934,14 @@ export class AIRaceManager {
       z: 0,
     }));
     this._minimapScratch = [];
-    this._minimapPool = Array.from({ length: 8 }, () => ({ pos: null, hexCss: "#ffffff", code: "" }));
+    this._minimapPool = Array.from({ length: GRID_MAX }, () => ({ pos: null, hexCss: "#ffffff", code: "" }));
     this._stepSec = 1 / 400;
     this._steppedSec = 0; // race time since the last picture
     this._pictureSec = 0; // how far the picture is past the last step but one
     this._syncOut = { nearestAudio: this._nearestScratch, minimapDots: this._minimapScratch };
     this._syncInactiveOut = { nearestAudio: null, minimapDots: null };
     this._standingsScratch = [];
-    this._standingsPool = Array.from({ length: 8 }, () => ({
+    this._standingsPool = Array.from({ length: GRID_MAX }, () => ({
       id: "",
       isPlayer: false,
       name: "",
@@ -969,7 +975,7 @@ export class AIRaceManager {
     this._lastRawPlayerName = "YOU";
     this._cachedPlayerName = "YOU";
     this._cachedPlayerCode = "YOU";
-    this._vfxPool = Array.from({ length: 8 }, () => ({
+    this._vfxPool = Array.from({ length: GRID_MAX }, () => ({
       id: "",
       pos: null,
       vel: null,
@@ -1059,8 +1065,7 @@ export class AIRaceManager {
     profiles ??= getRivalTeamLiveries(this.playerTeam.id);
     for (let i = 0; i < Math.min(count, profiles.length); i++) {
       const p = profiles[i];
-      const team = resolveTeamLivery(p.teamId ?? p);
-      const key = team.id;
+      const team = carLivery(p), key = carKey(p);
       if (this._meshPool.has(key)) continue;
       const mesh = buildCar(team, 1, true, false, this.heroAssets, { rival: true, movingHubs: true });
       mesh.visible = false;
@@ -1133,14 +1138,17 @@ export class AIRaceManager {
     this.settings.seed = seed;
     // Now and then an engine gives up in a longer race: whose and where is settled before the start
     const luck = seeded(seed ^ 0x5fa11);
-    this._failCar = this.totalLaps >= FAIL_LAPS && this.settings.failures !== false && luck() < Math.min(0.5, 0.12 + 0.03 * this.totalLaps) ? Math.floor(luck() * 7) : -1;
+    this._failCar = this.totalLaps >= FAIL_LAPS && this.settings.failures !== false && luck() < Math.min(0.5, 0.12 + 0.03 * this.totalLaps) ? Math.floor(luck() * Math.max(7, (this.settings.gridSize ?? 8) - 1)) : -1;
     this._failAt = this.totalLaps * this.geom.totalLen * (0.2 + 0.45 * luck());
     for (let i = 0; i < LINE_COUNT; i++) this._lineSeq[i] = Math.imul(seed + i, 0x9e3779b1) >>> 24; // not the same words first in every race
     this.gridMeta = gridResponse ?? buildLocalFallbackGrid({ ...this.settings, playerTeamId: this.playerTeam.id, wet: this.wet });
     const quali = grid ?? (qualifyingLapMs > 15_000 && this._qualiField?.key === this._fieldKey() ? this._qualiField : null);
     if (quali) this.basePace = quali.basePace;
     const rivals = quali?.rivals ?? this._field(this.gridMeta.rivals, qualifyingLapMs ?? playerBestMs, referenceMs);
-    const totalCars = rivals.length + 1;
+    // Who misses the start is drawn once. A race that is driven on brings its own list, and its people have their places.
+    const real = this.settings.failures !== false;
+    this.absent = grid ? grid.absent ?? [] : real ? missingAtStart(rivals, seed) : [];
+    const totalCars = rivals.length + 1 + (grid ? this.absent.length : 0), starters = rivals.length - (grid ? 0 : this.absent.length);
 
     // The grid: everybody where his qualifying lap puts him, the player too if he has set one
     const reversed = this.settings.gridOrder === "reversed";
@@ -1155,6 +1163,7 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
+    this._breaks = real ? breakdowns(starters, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -1194,10 +1203,10 @@ export class AIRaceManager {
     let rCursor = 0;
     for (let slot = 0; slot < totalCars; slot++) {
       if (slot === this.playerGridSlot) continue;
-      const prof = sortedRivals[rCursor++];
-      if (!prof) continue;
+      const prof = grid?.slots ? rivals[grid.slots.indexOf(slot)] : sortedRivals[rCursor++];
+      if (!prof || this.absent.some((a) => a.who === prof)) continue; // his place on the grid stays empty
       const pose = computeGridSlot(this.track, slot, this.geom);
-      const mesh = this._meshPool.get(prof.teamId) ?? null;
+      const mesh = this._meshPool.get(carKey(prof)) ?? null;
       if (mesh) mesh.visible = true;
 
       // Initial negative progress offset behind start/finish line so start-line crossing opens Lap 1 cleanly
@@ -1491,7 +1500,7 @@ export class AIRaceManager {
    * anywhere else is never shown. `lapMs` is the best lap of the player from standstill, for a field that adapts to him.
    */
   _field(raw, lapMs, referenceMs) {
-    raw = Array.isArray(raw) && raw.length ? raw.slice(0, 7) : [];
+    raw = Array.isArray(raw) && raw.length ? raw.slice(0, GRID_MAX - 1) : [];
     if (referenceMs > 15_000) this.referenceMs = referenceMs;
     const want = castFor(raw.length || 5, this.playerTeam.id, this.settings.out);
     const known = want.length === raw.length && raw.every((r) => want.some((d) => d.id === r?.id));
@@ -1519,7 +1528,7 @@ export class AIRaceManager {
         optimism: num(r.optimism, who.optimism, 0.4, 1),
         consistency: num(r.consistency, who.consistency, 0.4, 1),
         defensiveBias: num(r.defensiveBias, who.defensiveBias, 0.1, 0.95),
-        teamId: t.id, team: t.name, colorHex: t.primaryHex, accentHex: t.accentHex, helmetHex: t.helmetHex, number: t.number,
+        teamId: t.id, team: t.name, colorHex: t.primaryHex, accentHex: t.accentHex, helmetHex: t.helmetHex, number: who.number ?? t.number,
         form, paceMs: author / pace, qualiMs: 0,
       };
       p.qualiMs = Math.round(this.rivalLapMs(p) * (1 + 0.013 * spread(this._rand)) + loss); // one lap: somebody always gets it wrong
@@ -1906,10 +1915,10 @@ export class AIRaceManager {
     this._obstacleCount = n;
   }
 
-  /** Can this rival's race end here? At most two per race, never on the last lap, and never the last one running. */
+  /** Can this rival's race end here? A few per race, never on the last lap, and never the last one running. */
   _canRetire(c) {
     if (this.phase !== "racing" || c.retired || c.finished || c.pitPhase !== "track") return false;
-    if (this.raceElapsedMs < 4000 || this.retiredCount >= MAX_RETIRED) return false;
+    if (this.raceElapsedMs < 4000 || this.retiredCount >= maxRetired(this.cars.length + 1)) return false;
     if (this.playerLap >= this.totalLaps || c.lap >= this.totalLaps) return false;
     return this.cars.length - this.retiredCount >= 2;
   }
@@ -1930,7 +1939,7 @@ export class AIRaceManager {
   }
 
   /** The engine is gone: no crash, the car rolls out with smoke behind it. Never with somebody close behind, and not in a bend. */
-  _breakDown(c, index) {
+  _breakDown(c, index, why = "engine") {
     if (this.vsc.active || Math.abs(this.geom.kappa[this.idxAt(c.s)]) > 0.006 || !this._canRetire(c)) return;
     const L = this.geom.totalLen;
     // At a shared speed, leave enough room for the 6.6 m/s² coast and
@@ -1938,18 +1947,19 @@ export class AIRaceManager {
     if (!this._ghostPlayer && wrapS(c.s - this.playerTotalDist, L) < 28 + 1.75 * Math.max(0, this.playerPrevSpeed - c.v)) return;
     for (const o of this.cars) if (o !== c && !o.retired && wrapS(c.s - o.s, L) < 17 + 1.75 * Math.max(0, o.v - c.v)) return;
     const damage = c.damage;
-    this._failCar = -1;
-    this._cause = "engine";
+    if (index === this._failCar) this._failCar = -1;
+    this._cause = why;
     this._retire(c, index, 0.5);
     this._cause = "";
     c.damage = Math.max(damage, 0.15);
-    c.smoking = true;
+    c.smoking = why === "engine" || why === "hydraulics";
   }
 
   /** Ends a rival's race: it coasts to the verge and stays there as a wreck for the rescue crews. */
   _retire(c, index, severity, nx = 0, nz = 0, lateralKick = 0, always = false) {
     if (!(always ? !c.retired && c.pitPhase === "track" : this._canRetire(c))) return false;
     c.retired = true;
+    c.why = this._cause || "accident";
     c.yawRate = 0;
     c.wreck = WRECK_COASTING;
     c.wreckClock = 0;
@@ -1988,6 +1998,7 @@ export class AIRaceManager {
     this._emitIncident("ai_retired", c, index, severity, nx, nz);
     if (this._cause === "engine") this.onRadio?.([`Engine failure for ${c.profile.code}. Yellow flags, the car is rolling out.`, `${c.profile.code} has smoke from the engine and is out. Careful there.`,
       `${c.profile.code} is slow, the engine has gone. Yellow flags.`, `No power for ${c.profile.code}, the race is over there. Watch for the car.`][this._line(LINE_OUT, FOUR)], "race-control");
+    else if (this._cause) this.onRadio?.(`${c.profile.code} stops with trouble at the ${this._cause}. Yellow flags, the car is rolling out.`, "race-control");
     else this.onRadio?.([`${c.profile.code} is out. Yellow flags, watch for the car beside the road.`, `${c.profile.code} is out of the race. Slow down where the car stands.`,
       `That's the end of the race for ${c.profile.code}. Careful when you come past.`, `${c.profile.code} has stopped for good. Yellow flags there.`][this._line(LINE_OUT, FOUR)], "race-control");
     return true;
@@ -2785,6 +2796,7 @@ export class AIRaceManager {
     if (!c) return null;
     c.hurt = Math.max(c.hurt ?? 0, level);
     if (!c.retired) this._retire(c, index, 1, 0, 0, 0, true);
+    c.why = "driver hurt";
     this._standingsDirty = true;
     return c.profile.id;
   }
@@ -3315,6 +3327,7 @@ export class AIRaceManager {
         continue;
       }
       if (i === this._failCar && c.totalDist > this._failAt) this._breakDown(c, i);
+      for (const b of this._breaks) if (b.index === i && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
 
       // 1. Spin / incident recovery dynamics
       if (c.spinTimer > 0) {
@@ -4657,7 +4670,7 @@ export class AIRaceManager {
         if (b.wreck === WRECK_REMOVED || b.wreckPosed || !carContact(a, b, h)) continue;
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
         strikeRival(b, sampleTrackAtS(this.track, this.geom, b.s, this._sampleBuf), -h.jx, -h.jz, h.dwB);
-        const pair = 8 * i + j;
+        const pair = GRID_MAX * i + j;
         if (this._pairReadyMs[pair] > this.raceElapsedMs || h.approach < 0.35) continue;
         this._pairReadyMs[pair] = this.raceElapsedMs + 140;
         this.rivalContacts++;
@@ -4899,6 +4912,7 @@ export class AIRaceManager {
 
     if (nearest.length > 1) {
       nearest.sort((a, b) => a.dist - b.dist);
+      if (nearest.length > HEARD_MAX) nearest.length = HEARD_MAX; // as many voices as there are (rival-loops.js)
     }
     return this._syncOut;
   }
@@ -5248,6 +5262,7 @@ export class AIRaceManager {
     pRow.hurt = 0;
     pRow.penaltySec = this.stewards.player.seconds;
     pRow.retired = this.playerOut;
+    pRow.why = "";
     pRow.finishTimeMs = this.playerFinishTimeMs;
     pRow.sets = this.playerSets;
     this._judge(pRow, this.playerKinds, this.playerPitStops);
@@ -5285,6 +5300,7 @@ export class AIRaceManager {
       row.hurt = c.hurt ?? 0;
       row.penaltySec = this.phase === "qualifying" ? 0 : this.stewards.rivals[i].seconds;
       row.retired = c.retired;
+      row.why = c.retired ? c.why ?? "" : "";
       row.finishTimeMs = c.finishTimeMs;
       row.damage = c.damage;
       row.pos = 1;

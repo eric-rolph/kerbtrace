@@ -46,7 +46,8 @@ export function keepRace(race, sim, report, page = {}) {
   return {
     version: VERSION, at: Date.now(), page: structuredClone(page), memory: store, sim: take(sim),
     settings: structuredClone(race.settings), wet: race.wet, teamId: race.playerTeam.id, tyreLife: race.tyreLife, referenceMs: race.referenceMs,
-    grid: { rivals: race.cars.map((c) => structuredClone(c.profile)), basePace: race.basePace, slot: race.playerGridSlot },
+    grid: { rivals: race.cars.map((c) => structuredClone(c.profile)), basePace: race.basePace, slot: race.playerGridSlot,
+      slots: race.cars.map((c) => c.gridSlot), absent: structuredClone(race.absent ?? []) },
     race: take(race, ["playerSets", "playerShelf", "_gapNote", "rule"]), cars: race.cars.map((c) => take(c, ["sets", "shelf"])), sc: take(race.sc),
     stewards: { ...take(st, ["decisions", "player", "rivals"]), _cases: [], _hits: [] },
     story: Object.fromEntries(Object.entries(story).filter(([key]) => key !== "race").map(([key, v]) => [key, structuredClone(v)])),
