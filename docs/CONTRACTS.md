@@ -159,6 +159,17 @@ sim_tire_water(wheel: u32) -> f32         // mm of water under a tyre. Output on
 sim_water_ptr() -> ptr                    // mm of water, rows x 40 cells of one f32, placed as the grid above.
 sim_water_rows() -> u32                   // 0 without the bit or without a weather. sim_set_compound takes 3, the
                                           // intermediate, and 4, the rain tyre, on a track with the bit
+sim_cars_create(count: u32) -> i32        // ABI 1.19: several cars on one road (SEVERAL-CARS.md), 1..24 with
+                                          // car 0. Each other one as after a load. Gives the count, or an error
+                                          // below 0. sim_load_track leaves car 0 alone. Never in a ranked lap
+sim_cars() -> u32                         // how many there are
+sim_select_car(car: u32) -> i32           // every other call means this car from now on. 1 = taken
+sim_cars_step(inputs: ptr, count: u32) -> u32 // a tick for cars 1..count, 8 bytes each (§3), before the
+                                          // sim_step of car 0. Gives their status bits together
+sim_car_status(car: u32) -> u32           // status of its last step
+sim_cars_mark_road(on: u32)               // 1: all of them change the one road; 0, the default: only car 0
+sim_car_hash_lo() -> u32                  // the state hash of the selected car without rubber, dirt and water
+sim_car_hash_hi() -> u32                  // on the shared road
 sim_tire_life(wheel: u32, which: u32) -> f32 // ABI 1.15: what a stint has done to a tyre on a track with
                                           // feature bit 6, else 0. which 0..2: share of the tread worn off
                                           // the inner, middle and outer zone; 3..5 graining and 6..8
@@ -806,3 +817,6 @@ ABI 1.17 adds feature bit 5 (the road that changes), `sim_road_*` and
 ABI 1.18 adds feature bit 7 (water, weather, rain tyres), `sim_set_weather`,
 `sim_weather`, `sim_tire_water` and `sim_water_*`, additive in the same way; a
 track with the bit and without a weather drives and hashes like one without it.
+ABI 1.19 adds further cars on the same road, `sim_cars*`, `sim_select_car` and
+`sim_car_*`, additive: a kernel with one car drives and hashes as before
+(`tools/golden-laps.mjs`, `tools/cars-check.mjs`).

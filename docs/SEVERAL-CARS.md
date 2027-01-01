@@ -29,7 +29,7 @@ So that the rivals of a race drive on the same physics as the player. One kernel
 
 The others come first because `sim_step` ends with the road already advanced, and stored laps hold that state. This way all cars of a tick meet the same road, as each would alone. Called the other way round everything stays deterministic; the others then meet the road one tick later.
 
-The time of the weather is the tick of car 0. A reset of car 0 lays the road again. A reset of another car clears its tyres and its own rows, nothing else.
+The time of the weather is the tick of car 0. A reset of car 0 lays the road again, under the others too; they drive on. A reset of another car clears its tyres and its own rows, nothing else.
 
 ## Calls
 
@@ -44,5 +44,23 @@ All of them are additive (ABI 1.19). See [CONTRACTS.md](CONTRACTS.md), section 1
 | `sim_car_status(i)` | Status of its last step |
 | `sim_cars_mark_road(on)` | See above |
 | `sim_car_hash_lo()`, `_hi()` | The state hash of the selected car without the road: what two kernels compare |
+
+## From the page
+
+```js
+const cars = sim.addCars(21);              // after loadTrack, before or after registerColliders
+cars[0].setGridPose(x, y, z, yaw);         // place, tyres, setup and wear for each
+cars[0].setCompound(1);
+sim.carsMarkRoad(true);                    // local races, instead of roadPass()
+// each tick
+cars.forEach(car => car.drive(steer, throttle, brake, flags));
+sim.stepCars();                            // the others first
+sim.step(...player);
+cars[0].state();                           // and every other reading of Sim
+```
+
+Adding cars may grow the kernel's memory: take views of it (`roadState()`, `water()`) again afterwards.
+
+## Rules of the calls
 
 `sim_load_track` leaves one car. Weather belongs to car 0; wetness on older circuits holds for all.
