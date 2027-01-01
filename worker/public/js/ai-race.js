@@ -614,11 +614,28 @@ function createRivalTagSprite(code, colorHex) {
 
   const hexCss = "#" + (colorHex >>> 0).toString(16).padStart(6, "0");
   let lastLabel = "";
-  const redraw = (pos, tagCode) => {
-    const key = `${pos}|${tagCode}`;
+  const redraw = (pos, tagCode, follow = false) => {
+    const key = `${pos}|${tagCode}|${follow}`;
     if (key === lastLabel) return;
     lastLabel = key;
     ctx.clearRect(0, 0, 256, 64);
+    if (follow) {
+      ctx.fillStyle = "#93e8ff";
+      ctx.beginPath();
+      ctx.roundRect(26, 0, 204, 50, 10);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(114, 49); ctx.lineTo(142, 49); ctx.lineTo(128, 64);
+      ctx.fill();
+      ctx.fillStyle = "#061a29";
+      ctx.font = "800 36px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pos + " " + tagCode, 128, 26, 188);
+      ctx.textAlign = "start";
+      tex.needsUpdate = true;
+      return;
+    }
     ctx.fillStyle = "rgba(8, 13, 22, 0.82)";
     ctx.beginPath();
     ctx.roundRect(12, 10, 232, 44, 8);
@@ -4706,6 +4723,10 @@ export class AIRaceManager {
       }
       for (let j = i + 1; j < this.cars.length; ++j) {
         const b = this.cars[j];
+        // In procession the rivals are in station order. Two lengths
+        // leave room for both members of the next pair, even in a bend.
+        // Once released, or if there is a wreck, the order can change.
+        if (this.phase === "formation" && !this.retiredCount && a.totalDist - b.totalDist > 14) break;
         if (b.wreck === WRECK_REMOVED || b.wreckPosed || !carContact(a, b, h)) continue;
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
         strikeRival(b, sampleTrackAtS(this.track, this.geom, b.s, this._sampleBuf), -h.jx, -h.jz, h.dwB);
@@ -4922,7 +4943,12 @@ export class AIRaceManager {
 
       const tagSprite = c.mesh?.userData?.tagSprite;
       if (tagSprite?.material) {
-        tagSprite.material.opacity = c.wreck || this.playerCarLeft || dist < 4.5 ? 0.0 : dist < 9.0 ? ((dist - 4.5) / 4.5) * 0.85 : dist > 75 ? 0.0 : 0.85;
+        // The driver needs to pick one car from two overlapping rows.
+        const forming = this.start?.moving, mark = forming && this.start.marker === c;
+        const width = mark ? clamp(dist * .145, 1.9, 4.5) : 1.18;
+        tagSprite.scale.set(width, mark ? width * .25 : .30, 1);
+        tagSprite.material.opacity = forming && !mark ? 0 : mark && dist < 80 && !c.wreck && !this.playerCarLeft ? 1 :
+          c.wreck || this.playerCarLeft || dist < 4.5 ? 0.0 : dist < 9.0 ? ((dist - 4.5) / 4.5) * 0.85 : dist > 75 ? 0.0 : 0.85;
       }
 
       const silent = c.retired && c.rpm < 500; // its engine is off
@@ -5004,6 +5030,14 @@ export class AIRaceManager {
     c.shownCurvature = sample.kappa;
   }
 
+  _identifyCar(c, mesh) {
+    if (this.start?.moving && this.start.marker === c) {
+      mesh.userData.tagSprite?.userData?.redraw?.(c.profile.number, c.profile.code, true);
+    } else {
+      mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+    }
+  }
+
   _syncCarVisual(c, dtSec, timeSec = 0, headlightIntensity = 0, dist = 0, behindCam = false, road = null) {
     const mesh = c.mesh;
     if (!mesh || c.wreckPosed || c.wreck === WRECK_REMOVED) return;
@@ -5015,7 +5049,7 @@ export class AIRaceManager {
     // Distance/Frustum Telemetry LOD: skip expensive cockpit IK, steering wheel & interior LEDs > 35 m away or behind camera!
     const nearFull = dist <= 35 && !behindCam;
     if (behindCam && dist > 18) {
-      mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+      this._identifyCar(c, mesh);
       return;
     }
 
@@ -5061,7 +5095,7 @@ export class AIRaceManager {
       mesh.userData.updateTelemetry?.(tel);
       mesh.userData.setHeadlights?.(headlightIntensity);
     }
-    mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+    this._identifyCar(c, mesh);
   }
 
   /**

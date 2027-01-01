@@ -65,7 +65,7 @@ import { OnlineWorld } from "./online-world.js";
 import { OnlineRollback, OnlineMultiRollback } from "./online-rollback.js";
 import { GRID_COLOURS } from "./online-field.js";
 import { STEER_SOFT, STEER_FULL } from "./online-pedals.js";
-import { RaceTiming, timingProgress } from "./race-timing.js";
+import { RaceTiming, timingProgress, newRaceGate } from "./race-timing.js";
 import { drawRival } from "./online-motion.js";
 import { fleet, hideFleet, OnlineField, gridLabel } from "./online-field.js";
 import { replayReview } from "./online-review.js";
@@ -5684,7 +5684,10 @@ function endFormation(m, skip = false) {
   if (m.stage === "lights") {
     countdownMs = countdownTotalMs = m.lightsMs;
     countdownLitN = 0;
+    // The spoken call can run over the lights. Its duplicate subtitle
+    // would cover the live WAIT signal on narrow screens.
     aiRace.onRadio?.("Watch the lights.", "engineer");
+    hideRaceRadio();
     return;
   }
   // Keep the moving car, tyres and controls. Only the race clock starts.
@@ -5693,7 +5696,8 @@ function endFormation(m, skip = false) {
   ambience.userData.setStartLights?.(0, false);
   crowdLife?.notify?.("lights_out");
   aiRace.onRadio?.("Green. Stay off the inside until the line.", "engineer");
-  showOverlay("Go", { color: "var(--good)", hideAfterMs: 1150 });
+  showOverlay("Green", { color: "var(--good)", hideAfterMs: 1150 });
+  $("countdown").classList.add("launch", "go");
   goLightUntil = performance.now() + 1150;
 }
 
@@ -10423,7 +10427,8 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (isLiveAiRace()) {
       captureRaceWorld();
       // The cooldown is untimed. Keep recovery live without awarding new sectors.
-      if (aiRace.phase === "racing" && (curr.checkpoints & ~prevCpMask)) {
+      if (aiRace.phase === "racing" &&
+          newRaceGate(aiRace.playerTotalDist, curr.checkpoints, prevCpMask, sectorTicks.length)) {
         const relTick = Math.max(1, ticks.length - raceLapStartTicks);
         sectorTicks.push(relTick);
         prevCpMask = curr.checkpoints;
@@ -13807,7 +13812,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   if (!viewer && isLiveAiRace()) {
     let battleTxt = "";
     let battleCls = "";
-    const racing = started && !frozen && countdownMs <= 0 && aiRace.phase === "racing";
+    const racing = started && !frozen && countdownMs <= 0 && now > goLightUntil && aiRace.phase === "racing";
     const look = !racing || now - _lastGapMs >= 200; // five times a second: nobody reads faster
     if (racing && look) {
       _lastGapMs = now;

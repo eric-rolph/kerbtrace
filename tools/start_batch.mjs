@@ -48,14 +48,15 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   sim.applyCarContact = (...args) => { ++impulses; return apply(...args); };
   const r = new AIRaceManager(track, { pitLane });
   r.setWorldColliders(walls);
-  const cfg = { laps: 5, gridSize: 8, placementMode: "choose", chosenSlot: slot, level, seed,
+  const cfg = { laps: 5, gridSize: size, placementMode: "choose", chosenSlot: slot, level, seed,
     start, followStart: true, stewards: "full", skillMode: "club", failures: false };
   const setup = r.setupRace(buildLocalFallbackGrid({ ...cfg, wet }), cfg, { wet, tyreLife: true });
+  if (r.cars.length !== size-1 || r.playerGridSlot !== slot-1) throw new Error("Unsupported grid or slot");
   const m = r.start, pose = m.begin() ?? setup.playerPose;
   sim.setGridPose(...pose.pos, pose.yaw);
   sim.setWear(m.moving ? .25 : r.tyreWearRate);
   let state = sim.state(), shownAt = null, leadOut = null, lightsOff = null;
-  let maxError = 0, maxDrift = 0, falseStart = false, ticks = 0;
+  let slowest = 0, fastest = 0, maxError = 0, maxDrift = 0, falseStart = false, ticks = 0;
   const initialHeat = [sim.brakeTemp(0), sim.tireTemp(1)];
   while (m.moving && ticks++ < 320*400) {
     if (shownAt == null && !m.joining) shownAt = m.elapsed;
@@ -74,6 +75,10 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
     sim.step(Math.round(u.steer*32767), Math.round(u.throttle*65535), Math.round(u.brake*65535), u.flags);
     state = sim.state();
     m.step(DT, sim, state);
+    for (const b of m.rows) {
+      slowest = Math.min(slowest, b.speed);
+      fastest = Math.max(fastest, b.speed);
+    }
     maxError = Math.max(maxError, Math.abs(m.you.target - m.you.d));
     maxDrift = Math.max(maxDrift, Math.abs(m.you.actual - m.you.lat));
     if ((!hold && !slow && maxError > 60) || maxDrift > 9) break;
@@ -81,6 +86,8 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   const rolling = start === "rolling" || start === "short";
   const seconds = m.elapsed - (shownAt || 0);
   const errors = [];
+  if (!Number.isFinite(slowest) || slowest < -.001) errors.push("reversing row");
+  if (!Number.isFinite(fastest) || fastest > 50) errors.push("pace beyond the controls");
   if (m.moving) errors.push("formation incomplete");
   if (!rolling && m.stage === "lights") {
     // One third rev with no brake, one third hold both, one third hold
@@ -108,21 +115,24 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");
   const heat = [sim.brakeTemp(0), sim.tireTemp(1)];
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
-  return { id, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  return { id, size, slowest, fastest, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
 
 const { values } = parseArgs({ options: {
   tracks: { type: "string", default: "rot-970009,rot-916936,rot-916937,rot-916938,rot-916939,gp,club" },
-  seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
+  offset: { type: "string", default: "0" }, size: { type: "string", default: "8" }, seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
 } });
-const tracks = values.tracks.split(","), seeds = Number(values.seeds);
+const tracks = values.tracks.split(","), seeds = Number(values.seeds), size = Number(values.size);
+const offset = Number(values.offset);
+if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Expected a starting offset.");
+if (!Number.isSafeInteger(size) || size < 2 || size > 22) throw new Error("Expected a field of 2 to 22.");
 if (!Number.isSafeInteger(seeds) || seeds < 1) throw new Error("Expected at least one seed.");
 const report = [];
 if (values.delayed) {
   // The 916939 pit approach compresses the rows at a bend. The long
-  // wait on 970009 misses the cut and must keep eight ranks, even on
+  // wait on 970009 misses the cut and must keep all ranks, even on
   // a standing start where the former grid box stays vacant.
   const delays = [[1,4], [2,5,"rolling",true], [3,8,"formation"], [1,18,"formation",true],
     [4,7], [6,4,"rolling",true], [4,12,"rolling",true], [3,0,"short",true,true],
@@ -132,9 +142,10 @@ if (values.delayed) {
     if (id === "rot-970009") {
       cases.push([1,3], [1,5], [1,9], [4,9], [7,17], [1,24], [4,45], [2,65],
         [1,9,"formation"], [6,35,"formation"], [2,0,"rolling",false,true]);
-      for (let i = 1; i <= 8; ++i) cases.push([i,0,"short",false,true]);
+      for (let i = 1; i <= size; ++i) cases.push([i,0,"short",false,true]);
     }
     for (const [slot, hold, mode = "rolling", wet = false, slow = false] of cases) {
+      if (slot > size) continue;
       const row = await drive(id, mode, 829, slot, wet, 45, hold, slow);
       if (id === "rot-970009" && hold >= 35 && !row.atBack) row.errors.push("missed cut");
       if (row.errors.length) {
@@ -143,12 +154,12 @@ if (values.delayed) {
       }
       report.push(row);
     }
-    console.log(id, cases.length, "delayed starts");
+    console.log(id, cases.filter(([slot]) => slot <= size).length, "delayed starts");
   }
 } else {
   for (let i = 0; i < seeds; i++) {
     for (const [k, start] of modes.entries()) {
-      const slot = (i + 3*k) % 8 + 1;
+      const slot = (offset + i + 3*k) % size + 1;
       const row = await drive(tracks[i%tracks.length], start, 1+i*31+k, slot, !!((i+k+(i>>3))%2), [15,45,80][i%3]);
       report.push(row);
       if (row.errors.length) console.error(JSON.stringify(row));

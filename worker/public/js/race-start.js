@@ -235,13 +235,22 @@ export class RaceStart {
     this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
     this.stage = short ? "forming" : "formation";
     this.moving = true;
-    this.rows = Array.from({ length: r.cars.length + 1 }, (_, i) => {
+    const atRank = new Array(r.cars.length + 1);
+    for (const c of r.cars) atRank[c.gridSlot] = c;
+    this.rows = Array.from({ length: atRank.length }, (_, i) => {
       const grid = this.gridPose(r.track, i, r.geom);
-      return { grid, box: grid.s - L, car: r.cars.find(c => c.gridSlot === i),
+      return { grid, box: grid.s - L, car: atRank[i],
         slot: i, station: i, d: 0, lat: grid.lat, v: 0, target: 0 };
     });
     this.you = this.rows[r.playerGridSlot];
     this.pole = this.rows[0].box;
+    // Stretch the train over enough road that the back row always moves
+    // forward. A smooth step takes up to 1.5 times its average rate.
+    const tail = this.rows.at(-1), train = FILE * tail.station;
+    const stretch = train - (this.pole - tail.box);
+    this.spread = Math.max(130, 4 * stretch);
+    const contract = this.rolling ? train - pairOffset(tail.station) : stretch;
+    this.approach = Math.min(.45 * L, Math.max(this.rolling ? 585 : 440, 7.6 * contract));
     this.initial = this.front = short ? -Math.min(.87*L, 1140) : -L + this.pole;
     this.v = 0;
     this.joinAt = short ? this._joinPoint() : this.initial;
@@ -306,7 +315,7 @@ export class RaceStart {
   _pace(dt) {
     const r = this.race, remaining = this.pole - this.front;
     let cap = this.pace[r.idxAt(wrap(this.front, this.length))];
-    if (this.mode !== "short" && this.front < -this.length - this.rows.at(-1).box)
+    if (this.mode !== "short" && this.rows.at(-1).target < -this.length + this.pole)
       cap = Math.min(cap, r.pitLane?.speedLimitMps ?? 20);
     if (this.rolling) {
       // After the lights go out on the roof the pole sitter holds speed.
@@ -318,15 +327,15 @@ export class RaceStart {
     this.front += this.v*dt;
     if (!this.rolling && this.front >= this.pole - .025) { this.front = this.pole; this.v = 0; }
     if (this.rolling && this.front >= -ZONE_IN) this.stage = "green_zone";
-    else if (this.front >= -Math.min(600, .45*this.length)) this.stage = "forming";
+    else if (this.front >= -Math.max(this.approach, Math.min(600, .45*this.length))) this.stage = "forming";
   }
 
   _line(dt) {
     const r = this.race, L = this.length, short = this.mode === "short";
     const away = this.front - this.initial;
-    const leave = short ? 1 : smooth((away - 4) / 130);
+    const leave = short ? 1 : smooth((away - 4) / this.spread);
     const separate = short ? 1 : smooth((away - 25) / 155);
-    const near = Math.min(.45 * L, this.rolling ? 585 : 440);
+    const near = this.approach;
     const open = short ? 1 : smooth((this.front + near) / (.39*near));
     const close = short ? 1 : smooth((this.front + near*.79) / (.65*near));
     for (let i = 0; i < this.rows.length; ++i) {
@@ -461,12 +470,18 @@ export class RaceStart {
     if (!moving) return this.stage === "lights" ? "Wait for lights out" : "Green";
     const file = Math.abs(p.lat) < .7;
     const side = grid.lat > 0 ? "left" : "right";
-    const next = this.rows.filter(b => b.car && b.slot < p.slot).reverse();
-    const front = (file ? next[0] : next.find(b => b.lat*grid.lat > 0)) || next[0];
+    let front;
+    for (let i = p.slot - 1; i >= 0; --i) {
+      const b = this.rows[i];
+      if (!b.car || b.car.retired || b.car.disqualified) continue;
+      front ??= b;
+      if (file || b.lat * grid.lat > 0) { front = b; break; }
+    }
     const gap = front ? front.d - p.d : this.front + 18 - p.d;
     const inLane = front && Math.abs(front.lat - p.actual) < 2.35;
     const close = inLane && gap < 6.5 && gap > -2;
     const who = this.debt || front;
+    this.marker = who?.car;
     const code = who ? [who.car.profile?.number, who.car.code].filter(Boolean).join(" ") : "";
     const stop = !this.rolling && this.stage === "forming";
     const left = p.box-p.d, error = p.target-p.d;

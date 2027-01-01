@@ -87,6 +87,7 @@ try {
         const h = __sttr, r = h.aiRace, m = r.start, i = h.info();
         return { stage:m.stage, phase:r.phase, tick:i.ticks, speed:i.speed, rpm:i.rpm, penalty:r.stewards.list().length,
           follow:m.follow, at:m.front, atGreen:m.greenAt, seconds:m.elapsed, session:r.raceElapsedMs,
+          sector:document.querySelector("#sectorId").textContent, checkpoints:i.checkpoints,
           actual:m.you?.d, error:m.you?.target-m.you?.d || 0, count:i.countdownMs,
           pit:r.sc.pitAt, scene:!!h.scene.getObjectByName("Formation marks")?.visible,
           sc:r.sc.phase, hits:r.totalContacts, rivalHits:r.rivalContacts, lap:r.playerLap,
@@ -157,6 +158,10 @@ try {
         }
         await shot("lights");
         const radio = await page.locator("#raceRadio").innerText();
+        if (await page.locator("#raceRadio").isVisible()) {
+          const a = await page.locator("#raceRadio").boundingBox(), b = await page.locator("#countdown").boundingBox();
+          assert.ok(a.y >= b.y+b.height || a.y+a.height <= b.y, "radio covers countdown");
+        }
         if (await page.locator("#raceRadio").isVisible()) assert.doesNotMatch(radio, /follow the safety car/i);
         if (skip) {
           const hints = page.locator("#howDrive");
@@ -165,6 +170,9 @@ try {
       } else await pressGas(true);
       await page.waitForFunction(() => __sttr.aiRace.phase === "racing" && __sttr.info().ticks >= 80, null, { timeout:24000 });
       await shot("green");
+      assert.equal(await page.locator("#sectorId").textContent(), "S1", "premature split");
+      assert.equal(await page.locator("#sectorBanner").isVisible(), false, "stale sector");
+      assert.equal(await page.locator("#comparison.battle-pill").isVisible(), false, "gap covers release");
       await page.waitForFunction(() => __sttr.info().ticks > 650);
       const finish = await read();
       await pressGas(false);
@@ -173,6 +181,7 @@ try {
       assert.equal(finish.stage, "racing");
       assert.equal(finish.lap, 1);
       assert.equal(finish.penalty, 0);
+      assert.equal(finish.sector, "S1");
       assert.equal(finish.scene, false);
       assert.ok(finish.speed > 4 && Math.abs(finish.session - 2.5*finish.tick) < 3);
       assert.ok(!finish.fault);

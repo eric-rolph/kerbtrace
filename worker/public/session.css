@@ -3203,7 +3203,14 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 }
 #circuitChoices { display:contents }
 #startPlace { white-space:nowrap }
-#startControl { margin-top:5px; color:#c5deeb; text-align:center; font-size:12px; line-height:1.22 }
+#startControl { margin-top:5px; color:#e1f0ff; text-align:center; font-size:14px; line-height:1.22 }
+#startGuide.following #startControl { color:var(--formation-ink) }
+/* Replace the lamps in the same space. Do not hang the release over
+   the cars ahead or display an interval in front of it. */
+body.ai-race-active #startGantry.go { display:none }
+body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden,.go)) #raceRadio:not(.urgent) {
+  display:none!important;
+}
 #startGuide button { white-space:nowrap }
 #skipStart { flex:1.25 }
 /* Keep the lights above the bridge and independent of the input tutorial. */
@@ -3213,7 +3220,7 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
     display:none!important;
   }
   body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) #raceRadio {
-    top:100px;
+    top:64px;
   }
 }
 @media (pointer:coarse), (max-height:580px) {
@@ -3223,13 +3230,26 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
   #startGuide { width:min(342px,53cqw); margin-top:3px; padding:6px 8px }
   .formationOrder { font-size:14px }
   #startPlace { font-size:14px }
-  #startControl { margin-top:4px; font-size:11px }
+  #startControl { margin-top:3px; font-size:13px }
+  body.ai-race-active #startGantry { gap:8px; padding:5px 10px }
+  body.ai-race-active .gantryPod { gap:4px; padding:4px }
+  body.ai-race-active .gantryPod i { width:19px; height:19px }
+  body.ai-race-active #startGantryWrap { gap:6px }
   #startGuide button { min-height:36px; padding:4px; font-size:12px }
   #startGuide #skipStart { flex:1.25 }
   #startGuide .formationButtons { gap:6px }
   #startGuide .formationStats { margin:5px 0 }
 }
 @media (max-height:480px) and (orientation:landscape) {
+  body.ai-race-active #dockTC:has(#startGuide:not([hidden])) {
+    grid-template-rows:auto auto auto auto;
+  }
+  #dockTC:has(#startGuide:not([hidden])) #raceRadio:not(.urgent) { display:none!important }
+  #startGuide { display:grid; grid-template-columns:1fr auto; column-gap:5px; width:min(430px,55cqw) }
+  #startGuide .formationOrder { grid-column:1/-1; justify-content:center }
+  #startGuide .formationStats { grid-column:1; margin:5px 0; gap:5px }
+  #startControl { grid-row:2; grid-column:2; align-self:center; margin:0; font-weight:700 }
+  #startGuide .formationButtons { grid-column:1/-1 }
   /* Each half scrolls independently. Selecting the start must not scroll
      the track title out of the frame behind the tab strip. */
   body.ai-race-mode #event {

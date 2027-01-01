@@ -82,7 +82,8 @@ export class RaceStartView {
       const action = device === "wheel" ? "Throttle" : device === "touch" ? "Gas" :
         this.input.bindings.label("gas", { device }) || "Gas";
       const take = m.rolling ? "Take over at green" : "Take over at lights out";
-      say(this.control, m.follow ? "Auto steering and pace · " + take + " (" + action + ")" : "You steer and control speed");
+      say(this.control, m.follow ? take + " · " + action : "You steer and control speed");
+      this.guide.classList.toggle("following", m.follow);
     }
     say(this.order, m.instruction());
     say(this.gap, m.gap == null ? "Pole" : Math.round(m.gap) + " m ahead");
@@ -113,5 +114,6 @@ export class RaceStartView {
     g.setDrawRange(0, this.slot);
     g.attributes.position.needsUpdate = true;
     this.mesh.material.color.setHex(m.caution ? 0xffb542 : 0x7fe4ff);
+    this.mesh.material.opacity = m.caution || !m.follow || !m.rolling && p.box-p.d < 100 ? .88 : .5;
   }
 }
