@@ -1700,11 +1700,22 @@ function stepRescue(dt, c) {
 
 const isFireSound = (e) => e.active && e.kind === "fire";
 
+/** In the championship the player's car can fail as well (campaign.js draws it from the wear of its parts): no drive, and the crew fetches it. */
+let carFailed = false;
+function watchOwnCar() {
+  const f = championship.failure;
+  if (!f || carFailed || carGivenUp || !isLiveAiRace() || aiRace.phase !== "racing" || aiRace.playerLap - 1 + curr.lapProgress < f.share * aiRace.totalLaps) return;
+  carFailed = true;
+  const what = `${f.why[0].toUpperCase()}${f.why.slice(1)} failure`;
+  setStatus(`${what}. Roll off the racing line and stop.`, "bad");
+  engineer.emitExternal?.(`${what}. Get off the line and stop the car.`, "race-control", ENGINEER_PRIORITY.CRITICAL, performance.now() * 0.001, { code: "failure" });
+}
 /** Follow the player's car after a crash and call, step up or stand down the help it needs. */
 function stepWreckWatch(dt) {
+  watchOwnCar();
   if (viewer || drill || (pitMgr.state ?? "track") !== "track") return;
   const upY = 1 - 2 * (curr.quat[0] * curr.quat[0] + curr.quat[2] * curr.quat[2]);
-  const crippled = (((sim.partFlags?.() ?? 0) >>> 10) & 0xf) !== 0 || (sim.damage(0) ?? 0) >= 0.7; // a wheel gone, or as good as destroyed
+  const crippled = (((sim.partFlags?.() ?? 0) >>> 10) & 0xf) !== 0 || (sim.damage(0) ?? 0) >= 0.7 || carFailed; // a wheel gone, as good as destroyed, or without drive
   const what = wreckWatch.update(dt, curr.speed || 0, upY, crippled, Boolean(effects.isEngineFireActive?.()), lastThrottle > 0.1);
   if (rescue && !carGivenUp && wreckWatch.stuck > giveUpAfter(wreckWatch.overturned, wreckWatch.fire)) giveUpCar(!isLiveAiRace());
   if (!what) return;
@@ -4554,9 +4565,9 @@ function onAIRaceFinished(standings, red = false) {
     : season.record({ playerTeamId: aiRace.playerTeam?.id, rows, contacts: aiRace.totalContacts,
       fights: aiRace.story.playerFights(), livePeriod: liveSeasonPeriod() });
 
-  const ended = rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, rows[0]?.lapsDone ?? 0), pos: r.pos, why: r.why ?? "", bestLapMs: r.bestLapMs || null }));
+  const ended = rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, rows[0]?.lapsDone ?? 0), pos: r.pos, why: r.isPlayer && carFailed ? championship.failure.why : r.why || (r.retired && !r.disqualified ? "accident" : ""), bestLapMs: r.bestLapMs || null, hurt: r.hurt ?? 0 }));
   weekend.end(ended);
-  const counted = championship.finish({ rows: [...ended, ...aiRace.absent.map(({ who, why, state }) => ({ id: who.id, state, pos: null, why, bestLapMs: null }))], grid: (aiRace.playerGridSlot ?? 0) + 1, events: [
+  const counted = championship.finish({ rows: [...ended, ...aiRace.absent.map(({ who, why, state }) => ({ id: who.id, state, pos: null, why, bestLapMs: null }))], events: [
     ...Object.entries(championshipTouches).map(([id, n]) => ({ type: "contact", with: id, n })),
     ...(myRow?.penaltySec > 0 ? [{ type: "penalty", with: null, n: myRow.penaltySec }] : []),
   ] });
@@ -5755,6 +5766,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
   _touchedAt.fill(-1e9);
   _touchedBy = -1;
   for (const id of Object.keys(championshipTouches)) delete championshipTouches[id];
+  carFailed = false;
   const setup = aiRace.setupRace(gridResp, event?.settings ?? kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: event?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
@@ -6742,7 +6754,7 @@ const guide = describeTrack(track, trackHash, practice);
 const sessionContext = [...$("trackName").children].map(node => node.textContent).join(" ") +
   "  ·  " + (wet ? "Wet" : turning ? "Changing" : "Dry") + "  ·  " + $("distance").textContent;
 const aids = guide.turns.length > 0;
-if (pastCircuit) $("series").textContent = championship.race ? `Championship, round ${championship.race.round + 1}` : pastCircuit.own ? "Your circuit, not ranked" : pastCircuit.series ? "Championship circuit, not ranked" : "Past circuit, not ranked";
+if (pastCircuit) $("series").textContent = championship.race ? `Championship, round ${championship.race.round}` : pastCircuit.own ? "Your circuit, not ranked" : pastCircuit.series ? "Championship circuit, not ranked" : "Past circuit, not ranked";
 else if (wet || turning) $("series").textContent = (wet ? "Rain" : "Changing weather") + " · unranked · no season points";
 if (wet || turning) $("practiceTag").textContent = (wet ? "Rain" : "Changing weather") + " · unranked";
 const cueAt = aids ? cornerPlan(track, guide, wet) : null;
@@ -10223,6 +10235,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       pitMgr.setLocalCarAhead(isLiveAiRace() ? aiRace.pitCarAhead() : null, sim.wet);
       pitMgr.filterInputs(raw, curr.speed);
     }
+    if (carFailed) raw.throttle = 0; // whatever has broken, nothing drives the wheels any more
     if (!match && (after.out.cut || carGivenUp)) letGo(raw); // recorded like any other input, so the referee sees the same lap
     lastThrottle = raw.throttle;
     lastBrake = raw.brake;

@@ -169,15 +169,17 @@ const TEAM_BY_ID = new Map(FIELD_TEAMS.map((t) => [t.id, t]));
 const SECOND_TCAM = 0xffe11a; // the camera box of a second car is yellow, so that the two can be told apart from afar
 const mates = new Map();
 /** Key of the car of one driver: the first car of a team goes by the team alone. */
-export const carKey = (who) => (who?.row === 3 ? `${who.teamId}.${who.number}` : resolveTeamLivery(who?.teamId ?? who).id);
+/** Somebody else than the team's first driver of rivals.json: the second seat, or anybody after a transfer. */
+const ownNumber = (who) => who?.row === 3 || (who?.teamId !== undefined && Number.isInteger(who.number) && who.number !== resolveTeamLivery(who.teamId).number);
+export const carKey = (who) => (ownNumber(who) ? `${who.teamId}.${who.number}` : resolveTeamLivery(who?.teamId ?? who).id);
 /** The team as it stands on the car of this driver: a second car has its own number, name and camera box. */
 export function carLivery(who) {
   const t = resolveTeamLivery(who?.teamId ?? who);
-  if (who?.row !== 3) return t;
+  if (!ownNumber(who)) return t;
   const key = carKey(who);
   if (!mates.has(key)) {
     const [first, ...rest] = String(who.name).split(" ");
-    mates.set(key, Object.freeze({ ...t, mate: true, paintKey: key, number: who.number, driver: who.name, driverShort: `${first[0]}. ${rest.join(" ").toUpperCase()}`, tcamHex: SECOND_TCAM }));
+    mates.set(key, Object.freeze({ ...t, mate: true, paintKey: key, number: who.number, driver: who.name, driverShort: `${first[0]}. ${rest.join(" ").toUpperCase()}`, tcamHex: who.row === 3 ? SECOND_TCAM : t.tcamHex }));
   }
   return mates.get(key);
 }

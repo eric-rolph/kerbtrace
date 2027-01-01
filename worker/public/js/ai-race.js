@@ -1164,7 +1164,8 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
-    this._breaks = real ? breakdowns(starters, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
+    // A championship knows whose engine is worn and says who breaks down; otherwise it is drawn
+    this._breaks = real ? (this.settings.breaks ?? breakdowns(starters, this.totalLaps, seed)).map(({ index, id, share, why }) => ({ index, id, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -3329,7 +3330,7 @@ export class AIRaceManager {
         continue;
       }
       if (i === this._failCar && c.totalDist > this._failAt) this._breakDown(c, i);
-      for (const b of this._breaks) if (b.index === i && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
+      for (const b of this._breaks) if ((b.id ? b.id === c.id : b.index === i) && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
 
       // 1. Spin / incident recovery dynamics
       if (c.spinTimer > 0) {

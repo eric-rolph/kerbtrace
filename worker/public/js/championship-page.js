@@ -2,7 +2,8 @@
 // where the season is read, answered and decided. What happens in it is worked out in campaign.js; this file only shows
 // it, keeps it, and carries the next race to its circuit and the result back.
 
-import { calendar, decide, event, finishRound, inbox, newCampaign, nextSeason, readCampaign, seasonReview, skipRound, standings, startingOffers, writeCampaign } from "./campaign.js";
+import { affairs, calendar, decide, event, finishRound, inbox, newCampaign, nextSeason, readCampaign, results, seasonReview, skipRound, standings, startingOffers, writeCampaign } from "./campaign.js";
+import { nameOf } from "./campaign-people.js";
 import { FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 
 const KEY = "kerbtrace-championship-v1", COPY = `${KEY}-copy`;
@@ -73,22 +74,25 @@ export class Championship {
   get race() {
     if (this._race !== undefined) return this._race;
     const c = this.career, e = c && this.asked.get("championship") === "1" && !seasonReview(c) ? event(c) : null;
-    return this._race = e && e.circuitId === this.here ? { ...e, key: `${c.seed}-${c.season}-${e.round}` } : null;
+    return this._race = e && e.circuitId === this.here && !e.player?.out ? { ...e, key: `${c.seed}-${c.season}-${e.round}` } : null;
   }
-  get teamId() { return this.career?.me?.teamId ?? null; }
+  get teamId() { return this.career?.me?.team ?? null; }
   /** The light of the race, by its hour; "day" leaves it to the circuit. */
   get light() {
-    const list = this.race && LIGHTS[calendar(this.career)[this.race.round]?.time];
+    const list = this.race && LIGHTS[calendar(this.career)[this.race.round - 1]?.time];
     return list ? list[this.race.seed % list.length] : "day";
   }
   /** What the race page uses in place of the player's own choices. */
   get settings() {
     const e = this.race;
-    return e && { sessionMode: "ai_race", raceFormat: "weekend", gridSize: e.rivals.length + 1, laps: e.settings.laps, entrants: e.rivals, stewards: "on" };
+    return e && { sessionMode: "ai_race", raceFormat: "weekend", gridSize: e.rivals.length + 1, laps: e.settings.laps, entrants: e.rivals, breaks: e.breaks.filter((b) => b.id !== "player"), failures: true, stewards: "on" };
   }
 
+  /** When the player's own car gives up in this race: { share of the distance, why }, or null. */
+  get failure() { return this.race?.breaks.find((b) => b.id === "player") ?? null; }
+
   /** The flag has fallen. rows: the classification; events: what happened to the player on the way. Counts once. */
-  finish({ rows, events = [], grid = 0 }) {
+  finish({ rows, events = [], grid = null }) {
     const e = this.race;
     if (!e || this.done) return false;
     this.done = true;
@@ -98,8 +102,7 @@ export class Championship {
 
   _start() {
     const e = event(this.career), query = new URLSearchParams({ archive: e.circuitId, page: "race", championship: "1" });
-    const sky = calendar(this.career)[e.round]?.weather;
-    if (e.settings.wet) query.set("surface", "wet"); else if (sky === "changing") query.set("surface", "changing");
+    if (e.settings.wet) query.set("surface", "wet"); else if (e.settings.weather === "changing") query.set("surface", "changing");
     if (this.race && !this.done && this.race.round === e.round) { this.dialog.close(); this.onready?.(); return; }
     this.go(`?${query}`);
   }
@@ -127,13 +130,13 @@ export class Championship {
   }
 
   _begin() {
-    const seed = (this.seed ??= Math.floor(Math.random() * 2 ** 32)), offers = startingOffers(seed);
+    const seed = (this.seed ??= Math.floor(Math.random() * 2 ** 32)), offers = startingOffers(seed, this.pick?.rounds ?? 12);
     const pick = (this.pick ??= { teamId: offers[0].teamId, rounds: 12, length: "short" });
     const cards = offers.map((o) => {
       const t = resolveTeamLivery(o.teamId), card = button("", () => { pick.teamId = o.teamId; this.draw(); }, { kind: "csOffer" });
       card.style.setProperty("--team", hex(t.primaryHex)); card.style.setProperty("--accent2", hex(t.accentHex));
       card.setAttribute("aria-pressed", String(pick.teamId === o.teamId));
-      card.append(make("b", t.name), make("span", o.goal), make("small", plural(o.seasons, "season")));
+      card.append(make("b", t.name), make("span", `Goal: ${o.goal.text}`), make("small", plural(o.seasons, "season")));
       return card;
     });
     const choice = (label, key, list) => {
@@ -147,32 +150,33 @@ export class Championship {
     };
     const km = Math.round(LENGTHS.find(([k]) => k === pick.length)[2] * GRAND_PRIX_M / 1000);
     return [
-      make("p.csLead", "Twenty-two drivers, eleven teams, twelve circuits. Three teams have a seat for a newcomer."),
+      make("p.csLead", "Twenty-two drivers, eleven teams, twelve circuits. Four teams have a seat for a newcomer."),
       make("div.csOffers", ...cards),
       choice("Races", "rounds", [[6, "6"], [12, "12"], [24, "24"]]),
       choice("Length", "length", LENGTHS.map(([k, text]) => [k, text])),
       make("p.csNote", `About ${km} km a race. The rivals drive at the level you chose on the race page.`),
       make("div.csActions", button("Sign the contract", () => {
         const offer = offers.find((o) => o.teamId === pick.teamId), share = LENGTHS.find(([k]) => k === pick.length)[2];
-        const circuits = this.circuits.map(({ id, name, venue, lengthM, turns, rainShare }) => ({ id, name, venue, lengthM, turns, rainShare, laps: Math.max(3, Math.round(share * GRAND_PRIX_M / lengthM)) }));
-        this._keep(newCampaign({ seed, name: this.nameOf() || "You", number: resolveTeamLivery(pick.teamId).number, teamId: offer.teamId, circuits, rounds: pick.rounds }));
+        const circuits = this.circuits.map(({ id, name, venue, lengthM, turns, rainShare }) => ({ id, name, venue, lengthM, turns, rainShare }));
+        this._keep(newCampaign({ seed, name: this.nameOf() || "You", number: resolveTeamLivery(pick.teamId).number, teamId: offer.teamId, circuits, rounds: pick.rounds, raceKm: Math.round(share * GRAND_PRIX_M / 1000) }));
         this.draw();
       }, { kind: "primary" })),
     ];
   }
 
   _hub() {
-    const c = this.career, rounds = calendar(c), e = event(c), now = rounds[e.round], circuit = this._circuit(now.circuitId), here = this.race && !this.done;
+    const c = this.career, rounds = calendar(c), e = event(c), now = rounds[e.round - 1], out = e.player?.out, circuit = this._circuit(now.circuitId), here = this.race && !this.done;
     const mine = e.penalties?.player ?? 0, facts = [`${now.laps} laps`, WEATHER[now.weather], TIMES[now.time]].filter(Boolean);
     const next = make("section.csNext",
-      make("div.csNextHead", make("small", `Round ${e.round + 1} of ${rounds.length}`), make("h3", now.name), make("p", facts.join(" · ")),
+      make("div.csNextHead", make("small", `Round ${e.round} of ${rounds.length}`), make("h3", now.name), make("p", facts.join(" · ")),
         circuit && make("p.csNote", `${(circuit.lengthM / 1000).toFixed(2)} km, ${circuit.turns} turns`)),
       plan(circuit?.outline),
       mine ? make("p.csNote.bad", `A penalty sends you back ${plural(mine, "place")} on the grid.`) : null,
-      e.withdrawn?.length ? make("p.csNote", `Not racing: ${e.withdrawn.map((w) => `${w.name ?? w.id}${w.why ? ` (${w.why})` : ""}`).join(", ")}.`) : null,
-      make("div.csActions", button(here ? "To the grid" : "Go to the circuit", () => this._start(), { kind: "primary" }),
-        button("Leave this race out", () => this._sure("Leave it out? The round is worked out without you driving.", () => { this._keep(skipRound(this.career)); this.done = true; this.draw(); }))));
-    return [make("div.csHub", make("div.csMain", next, this._inbox()), this._tables()), this._calendar(rounds, e.round), this._foot()];
+      e.withdrawn?.length ? make("p.csNote", `Not racing: ${e.withdrawn.filter((w) => w.id !== "player").map((w) => `${nameOf(c, w.id)} (${w.why}${w.sub ? `, ${nameOf(c, w.sub)} drives` : ""})`).join(", ") || "nobody"}.`) : null,
+      out ? make("p.csNote.bad", e.player.why === "banned" ? "You are banned from this race." : "You are not fit to drive this race.") : null,
+      make("div.csActions", out ? button("See how it went", () => { this._keep(skipRound(this.career)); this.draw(); }, { kind: "primary" }) : button(here ? "To the grid" : "Go to the circuit", () => this._start(), { kind: "primary" }),
+        !out && button("Leave this race out", () => this._sure("Leave it out? The round is worked out without you driving.", () => { this._keep(skipRound(this.career)); this.done = true; this.draw(); }))));
+    return [make("div.csHub", make("div.csMain", next, this._inbox()), make("div.csSide", this._affairs(), this._tables())), this._calendar(rounds, e.round - 1), this._foot()];
   }
   _circuit(id) { return this.circuits.find((x) => x.id === id) ?? null; }
 
@@ -181,6 +185,7 @@ export class Championship {
     if (!list.length) box.append(make("p.csNote", "Nothing new. The next race is what counts."));
     for (const m of [...list].reverse().slice(0, 12)) {
       const item = make("article.csMessage", make("div.csFrom", make("b", m.title), make("small", m.from)), make("p", m.text));
+      if (m.chosen) item.append(make("p.csNote", `You: ${m.chosen.label}`));
       if (m.choices?.length) {
         item.classList.add("open");
         item.append(make("div.csActions", ...m.choices.map((ch) => button(ch.label, () => { this._keep(decide(this.career, m.id, ch.id)); this.draw(); }))));
@@ -208,9 +213,21 @@ export class Championship {
     return make("section.csTables", tabs, table);
   }
 
+  /** What the contract asks for and how the car is doing. */
+  _affairs() {
+    const a = affairs(this.career), line = (label, value, bad = false) => make(bad ? "li.bad" : "li", make("span", label), make("b", value));
+    const part = (p) => `${Math.round(100 * p.wear)} % worn, ${p.used} of ${p.allowed}`;
+    return make("section.csAffairs", make("h3", ...team(a.teamId)), make("ul",
+      line("Goal", a.goal.text), line("Reached", `${a.goal.done ?? 0} of ${a.goal.times}`),
+      line("Contract", a.until > a.season ? `until season ${a.until}` : "ends this season"),
+      line("Engine", part(a.engine), a.engine.wear > 0.85), line("Gearbox", part(a.gearbox), a.gearbox.wear > 0.85),
+      a.penaltyPoints ? line("Penalty points", `${a.penaltyPoints}, ban at ${a.banAt}`, a.penaltyPoints >= a.banAt - 3) : null));
+  }
+
   _calendar(rounds, now) {
+    const past = results(this.career).map((r) => r.rows.find((x) => x.id === "player"));
     return make("ol.csCalendar", ...rounds.map((r, i) => {
-      const li = make("li", plan(this._circuit(r.circuitId)?.outline), make("b", r.name), make("small", r.done ? (r.result ? r.result.out ? "Out" : `P${r.result.pos}` : "Done") : WEATHER[r.weather]));
+      const li = make("li", plan(this._circuit(r.circuitId)?.outline), make("b", r.name), make("small", r.done ? past[i]?.place ? `P${past[i].place}` : past[i] ? "Out" : "Missed" : WEATHER[r.weather]));
       if (r.done) li.className = "done"; else if (i === now) { li.className = "now"; li.setAttribute("aria-current", "step"); }
       return li;
     }));
@@ -219,8 +236,11 @@ export class Championship {
   _review() {
     const c = this.career, r = seasonReview(c);
     return [
-      make("section.csNext.csReview", make("h3", r.title ?? `You finished ${nth(r.place)}`), ...(r.lines ?? []).map((t) => make("p", t))),
-      make("div.csHub", make("div.csMain", this._inbox()), this._tables()),
+      make("section.csNext.csReview", make("h3", r.you.pos === 1 ? "Champion" : `You finished ${nth(r.you.pos)}`),
+        make("p", r.you.pos === 1 ? `${plural(r.you.wins, "win")} and ${plural(r.you.points, "point")}. The title is yours.` : `${r.champion.name} is champion with ${plural(r.champion.points, "point")}. You have ${r.you.points}.`),
+        make("p", r.you.best ? `Your best race was ${nth(r.you.best)}. ${r.goal.met ? "You reached your goal" : "You missed your goal"}: ${r.goal.text}.` : "You never saw the flag this season."),
+        r.mate && make("p", `Against ${r.mate.name} it stands ${r.mate.ahead} to ${r.mate.behind}.`)),
+      make("div.csHub", make("div.csMain", this._inbox()), make("div.csSide", this._tables())),
       make("div.csActions", button("Next season", () => { this._keep(nextSeason(this.career)); this.draw(); }, { kind: "primary" })), this._foot(),
     ];
   }

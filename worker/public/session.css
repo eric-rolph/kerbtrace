@@ -3213,6 +3213,13 @@ body:has(#championship[open]) #grid > * { visibility:hidden }
 .csMessage p { color:var(--muted); max-width:66ch }
 .csMessage.open { border-top:0; margin:0 0 12px; padding:15px 18px; border-radius:5px; background:#1d3145 }
 .csMessage.open p { color:var(--ink) }
+.csSide { display:grid; gap:22px }
+.csAffairs ul { list-style:none; margin:0; padding:0 }
+.csAffairs li { display:flex; justify-content:space-between; gap:14px; padding:5px 0; font-size:15px }
+.csAffairs li b { text-align:right }
+.csAffairs li span { color:var(--muted); flex:none }
+.csAffairs .bad b { color:#ffb4a6 }
+.csAffairs .teamDot { display:inline-block; width:12px; height:12px; margin-right:10px; border-radius:50% }
 .csTables .rcPills { margin-bottom:10px }
 .csTables table { width:100% }
 .csTables .teamDot { display:inline-block; width:8px; height:8px; margin-right:9px; border-radius:50% }
