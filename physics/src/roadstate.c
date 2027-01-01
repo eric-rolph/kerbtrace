@@ -1,5 +1,5 @@
 // roadstate.c — the road that changes: rubber, loose, fine (package 6), and
-// what a tyre carries of it (docs/DRIVING-NEXT.md §9). Water is package 8.
+// what a tyre carries of it (docs/DRIVING-NEXT.md §9).
 //
 // A grid lies over the road: one row per centreline sample, 40 columns from
 // 3 m beyond the left edge to 3 m beyond the right, three values 0..1 each:
@@ -9,6 +9,7 @@
 //   fine    dust, sand, mud, at most -10 % [E].
 // The same two sizes hold for what sticks to a tyre. The grip rule takes the
 // largest of the four losses, never their product (grip_combine.c).
+// Water lies on the same cells, but in water.c.
 //
 // A reset lays the road again from the file's session levels and the driven
 // line of the circuit's shape, so every ranked lap meets the same road, and
@@ -309,6 +310,7 @@ void roadstate_pass( const Road* r, const RoadQuery* q, const SurfaceContact* gr
 		sTread( row, k + 1u, pass * t, work * t, warm, out, mark_loose, mark_fine );
 	}
 	s->used[i] = 1u;
+	water_pass( r, i, q->half_width, q->lateral, pass );
 }
 
 // The slow sweep, one row per tick: dust settles again where something drove.
@@ -366,6 +368,7 @@ int32_t roadstate_rival( Road* r, uint32_t row, uint32_t rows, float from, float
 			{
 				sTread( cells, k + 1u, 2.0f * t, j * t, 1.0f, out, 0.0f, 0.0f );
 			}
+			water_pass( r, i, half, l, 2.0f );
 		}
 		s->used[i] = 1u;
 	}

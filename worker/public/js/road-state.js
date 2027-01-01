@@ -83,6 +83,21 @@ function deposit(grid, first, end, col, t) {
   return Math.round(255 * value);
 }
 
+/** The kernel's water (mm, `sim.water()`) as the green of the same picture: the root of the depth, 1 at 4 mm, so that the
+ *  thin films between dry and damp keep most of the steps. */
+export const waterCode = (mm) => Math.min(1, Math.sqrt(Math.max(0, mm)) / 2);
+export function paintWater(cells, samples, half, out, w, h, from = 0, step = 1) {
+  for (let x = from; x < w; x += step) {
+    const first = Math.floor(x * samples / w), end = Math.max(first + 1, Math.floor((x + 1) * samples / w)), scale = 40 / (2 * half[x] + 6);
+    for (let y = 0; y < h; y++) {
+      const c = (2 * half[x] * (y + 0.5) / h + 3) * scale - 0.5, k = Math.floor(c), t = c - k;
+      let mm = 0;
+      for (let row = first; row < end; row++) mm += cells[40 * row + k] * (1 - t) + cells[40 * row + k + 1] * t;
+      out[4 * (y * w + x) + 1] = Math.round(255 * waterCode(mm / (end - first)));
+    }
+  }
+}
+
 /** The kernel's grid as a picture of `w` places along the lap by `h` across the road from edge to edge: red is the rubber
  *  laid since the start (`fresh` holds that, -1 = not read yet), blue the marbles as they lie. `half`: half the road's
  *  width at each place along (m). Paints the places from `from` on, every `step`-th. When supplied, `fine`

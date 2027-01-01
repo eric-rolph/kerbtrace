@@ -148,6 +148,17 @@ sim_road_hash_lo() -> u32                 // FNV-1a-64 over the grid (by 64-bit 
 sim_road_hash_hi() -> u32                 // tyres; also part of the state hash of such a track
 sim_tire_dirt(wheel: u32, which: u32) -> f32 // 0 marbles under the tyre, 1 dust and mud on it, 2 marbles on it,
                                           // 0..1. Output only
+sim_set_weather(points: ptr, count: u32) -> i32 // ABI 1.18, feature bit 7: the weather of a local session, 1..16
+                                          // points of 12 bytes: second u16 (the first 0, then rising), rain u16
+                                          // 0.1 mm/h (at most 1000), cloud u16 %, wind u16 0.1 m/s (at most 300),
+                                          // where from u16 degrees (0..359), air i16 0.1 C. Before the first tick;
+                                          // kept by a reset. 0 points: none. Never in a ranked lap. 1 = taken
+sim_weather(which: u32) -> f32            // now: 0 rain mm/h, 1 cloud 0..1, 2 wind m/s, 3 from degrees, 4 air and
+                                          // 5 road C; water in mm on 6 open ground, 7 the driest wheel tracks, 8 beside them
+sim_tire_water(wheel: u32) -> f32         // mm of water under a tyre. Output only
+sim_water_ptr() -> ptr                    // mm of water, rows x 40 cells of one f32, placed as the grid above.
+sim_water_rows() -> u32                   // 0 without the bit or without a weather. sim_set_compound takes 3, the
+                                          // intermediate, and 4, the rain tyre, on a track with the bit
 sim_tire_life(wheel: u32, which: u32) -> f32 // ABI 1.15: what a stint has done to a tyre on a track with
                                           // feature bit 6, else 0. which 0..2: share of the tread worn off
                                           // the inner, middle and outer zone; 3..5 graining and 6..8
@@ -237,7 +248,9 @@ bytes. Live controls add eight signed bytes: a zero and the positions of
 controls 1 to 7 (§2). The tyre's life (bit 6) adds, behind the tyre's own
 block, twelve floats per wheel (wear, graining and blistering of three zones,
 flat spot, carcass, the sliding power since the wheel's last slow step), the
-phase of that slow step and the life factor of the session. A track without
+phase of that slow step and the life factor of the session. Water (bit 7) adds,
+once a weather is set, its points, the open ground's depth, the road temperature,
+the depth under the four tyres and the grid. A track without
 features hashes as above, and a track without bit 6 as it did before that bit
 existed.
 
@@ -784,3 +797,6 @@ ABI 1.16 adds feature bit 4 (the living road) and `sim_tire_texture`, additive
 in the same way (`tools/golden-laps.mjs`, also with `--as-v3`).
 ABI 1.17 adds feature bit 5 (the road that changes), `sim_road_*` and
 `sim_tire_dirt`, additive in the same way.
+ABI 1.18 adds feature bit 7 (water, weather, rain tyres), `sim_set_weather`,
+`sim_weather`, `sim_tire_water` and `sim_water_*`, additive in the same way; a
+track with the bit and without a weather drives and hashes like one without it.

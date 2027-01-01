@@ -169,6 +169,7 @@ static uint64_t sStateHash( const Sim* sim )
 		if ( ( features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
 		{
 			h = roadstate_hash( h, &sim->track.road );
+			h = water_hash( h, &sim->track.road );
 		}
 	}
 	return h;
@@ -236,6 +237,7 @@ static float sReadF32( Reader* r )
 static void sFreeTrack( Track* t )
 {
 	roadstate_free( &t->road );
+	water_free( &t->road );
 	surface_free( &t->road );
 	relief_free( &t->road );
 	road_free( &t->road );
@@ -693,6 +695,10 @@ int32_t sim_load_track( sim_ptr_t ptr, uint32_t len )
 		{
 			rc = relief_build( &t->road );
 		}
+		if ( rc == 0 )
+		{
+			rc = water_load( &t->road );
+		}
 		if ( rc != 0 )
 		{
 			free( props );
@@ -1005,6 +1011,7 @@ static void sResetRoadState( Sim* sim )
 	if ( ( sim->track.features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
 	{
 		roadstate_reset( &sim->track.road );
+		water_reset( &sim->track.road );
 	}
 }
 
@@ -1181,6 +1188,7 @@ uint32_t sim_step( int32_t steer, uint32_t throttle, uint32_t brake, uint32_t fl
 			}
 		}
 		roadstate_step( &sim->track.road, sim->state.tick );
+		water_step( &sim->track.road, sim->state.tick );
 	}
 
 	sim->state.tick += 1;
@@ -1234,8 +1242,63 @@ float sim_tire_temp( uint32_t wheel )
 	return g_sim.vehicle.wheels[wheel].t_surf;
 }
 
+int32_t sim_set_weather( sim_ptr_t points, uint32_t count )
+{
+	Sim* sim = &g_sim;
+	if ( !sim->world_valid || !sim->track_valid || sim->state.tick != 0u || ( count > 0u && points == 0 ) )
+	{
+		return 0;
+	}
+	if ( !water_weather( &sim->track.road, (const SimWeatherPoint*)(uintptr_t)points, count ) )
+	{
+		return 0;
+	}
+	water_reset( &sim->track.road );
+	sim->vehicle.wetness = 0.0f;
+	return 1;
+}
+
+float sim_weather( uint32_t which )
+{
+	return g_sim.track_valid ? water_now( &g_sim.track.road, which ) : 0.0f;
+}
+
+float sim_tire_water( uint32_t wheel )
+{
+	return g_sim.track_valid && wheel < SIM_WHEEL_COUNT ? water_under( &g_sim.track.road, (int)wheel ) : 0.0f;
+}
+
+sim_ptr_t sim_water_ptr( void )
+{
+	uint32_t rows;
+	return g_sim.track_valid ? (sim_ptr_t)(uintptr_t)water_cells( &g_sim.track.road, &rows ) : 0;
+}
+
+uint32_t sim_water_rows( void )
+{
+	uint32_t rows = 0u;
+	if ( g_sim.track_valid )
+	{
+		(void)water_cells( &g_sim.track.road, &rows );
+	}
+	return rows;
+}
+
 void sim_set_wetness( float wetness )
 {
+	if ( g_sim.world_valid && g_sim.track_valid && g_sim.track.road.water != NULL )
+	{
+		// A session of one weather: rain that never changes, and the road it
+		// has made. Before the start; 1 is heavy rain, 30 mm/h.
+		float w = wetness > 0.0f ? b3MinFloat( 1.0f, wetness ) : 0.0f;
+		SimWeatherPoint p = { 0 };
+		p.rain = (uint16_t)( 300.0f * w );
+		p.cloud = 100u;
+		p.wind = 30u;
+		p.air = (int16_t)( 10.0f * b3ClampFloat( surface_session( &g_sim.track.road, 0u ), -20.0f, 50.0f ) );
+		(void)sim_set_weather( (sim_ptr_t)(uintptr_t)&p, p.rain > 0u ? 1u : 0u );
+		return;
+	}
 	if ( g_sim.world_valid )
 	{
 		g_sim.vehicle.wetness = wetness > 0.0f ? b3MinFloat( 1.0f, wetness ) : 0.0f;
@@ -1529,7 +1592,8 @@ float sim_boost( void )
 
 void sim_set_compound( uint32_t compound )
 {
-	if ( g_sim.world_valid && compound < SIM_COMPOUND_COUNT )
+	if ( g_sim.world_valid &&
+		 ( compound < SIM_COMPOUND_COUNT || ( compound <= SIM_COMPOUND_RAIN && g_sim.track.road.water != NULL ) ) )
 	{
 		g_sim.vehicle.compound = compound;
 	}

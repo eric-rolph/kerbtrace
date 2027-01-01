@@ -2696,7 +2696,7 @@ static void sWingAndMotor( Vehicle* v, float throttle, float brake, uint32_t fla
 	const VehicleTuning* t = &kTuning;
 	uint32_t wings = SIM_PART_REAR_WING | SIM_PART_FRONT_WING_L | SIM_PART_FRONT_WING_R;
 	int want = ( flags & SIM_FLAG_DRS ) != 0u && v->drs_allowed && ( v->part_flags & wings ) == 0u &&
-			   v->wetness == 0.0f;
+			   ( v->wetness == 0.0f || ( ( v->features & SIM_FEATURE_WATER ) != 0u && v->wetness < 0.05f ) );
 	int drive = throttle >= 0.20f && brake <= 0.02f;
 	if ( !want )
 	{
@@ -2852,6 +2852,11 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 
 	WheelTick wt[SIM_WHEEL_COUNT];
 	float tick_scrape = 0.0f;
+	// Weather the kernel makes (water.c): each place has its own water, and
+	// the film of the session below is off. `v->wetness` then is what the car
+	// as a whole makes of it: engine map and brake balance.
+	const int watered = road != NULL && ( features & SIM_FEATURE_WATER ) != 0u && water_on( road );
+	const float film = watered ? 0.0f : v->wetness;
 
 	// --- Phase A: per-wheel kinematics, contact and slip inputs -------------
 	for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
@@ -2938,6 +2943,7 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 			RoadQuery rq;
 			road_query( road, origin, w->road_hint, &rq );
 			w->road_hint = rq.seg;
+			float standing = 0.0f; // more than a millimetre: drag, a lighter wheel, cooling
 			if ( ( features & SIM_FEATURE_RELIEF ) != 0u && rq.kind == ROAD_KIND_ASPHALT && rq.on_road && !v->in_pit_lane )
 			{
 				c->ground = rq.ground;
@@ -2948,10 +2954,14 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 			w->surface = w->outside > 0.25f						   ? SIM_SURFACE_GRASS
 						 : rq.kerb && w->outside > -ROAD_KERB_WIDTH ? SIM_SURFACE_KERB
 																   : SIM_SURFACE_ROAD;
-			if ( v->wetness > 0.0f )
+			if ( film > 0.0f )
 			{
-				c->surface_scale = road_wet_grip( &rq, chassis_speed, v->wetness );
-				c->water_depth = road_water_depth( &rq, v->wetness );
+				c->surface_scale = road_wet_grip( &rq, chassis_speed, film );
+				c->water_depth = road_water_depth( &rq, film );
+			}
+			if ( watered )
+			{
+				water_fit( road, i, v->compound, v->t2[i].pressure, 1.0f - w->wear );
 			}
 			if ( ( features & SIM_GEN3_ROAD ) != 0u )
 			{
@@ -2964,12 +2974,21 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 					// is plain asphalt inside the limit, as on version 2.
 					if ( v->in_pit_lane )
 					{
-						surface_pit( chassis_speed, v->wetness, &c->surface );
+						if ( watered )
+						{
+							surface_pit_water( road, i, chassis_speed, &c->surface );
+						}
+						else
+						{
+							surface_pit( chassis_speed, film, &c->surface );
+						}
 					}
 					else
 					{
-						surface_contact( road, &rq, i, chassis_speed, v->wetness, &c->surface );
+						surface_contact( road, &rq, i, chassis_speed, film, &c->surface );
 					}
+					w->wet = c->surface.wet;
+					standing = watered ? b3ClampFloat( 0.25f * ( water_under( road, i ) - 1.0f ), 0.0f, 1.0f ) : 0.0f;
 					w->outside = c->surface.limit;
 					w->surface = surface_old_kind( &c->surface );
 					w->material = c->surface.material | ( c->surface.param << 8 );
@@ -3021,7 +3040,7 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 							wf0 = b3MulSV( 1.0f / sqrtf( len0 ), proj0 );
 						}
 						b3Vec3 ws0 = b3Cross( rq.normal, wf0 );
-						road_envelop_5pt( road, origin, up, wf0, ws0, &rq, chassis_speed, v->wetness, &surf_point,
+						road_envelop_5pt( road, origin, up, wf0, ws0, &rq, chassis_speed, film, &surf_point,
 										  &surf_normal, &c->surface_scale, &c->water_depth );
 					}
 					// Beyond the 1.1 m kerb band onto the grass verge shoulder:
@@ -3035,6 +3054,10 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 					}
 				}
 
+				if ( watered )
+				{
+					c->water_depth = standing;
+				}
 				float facing = b3Dot( up, surf_normal );
 				if ( facing > 0.2f ) // surface must face the ray
 				{
@@ -3377,7 +3400,7 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 				float v_slip = sqrtf( v_slip_x * v_slip_x + c->v_lat * c->v_lat );
 				float fx, fy, trail;
 				c->utilization_sum += sBrushPatchEx( w->sigma_x_rel, w->sigma_y_rel, fz, w->t_surf, w->t_core, mu_scale,
-													 v_slip, c->gamma, v->wetness,
+													 v_slip, c->gamma, watered ? w->wet : v->wetness,
 													 front ? t->stiff_front : t->stiff_rear, tyre2 ? &v->t2p[i] : NULL,
 													 &fx, &fy, &trail );
 				if ( ( features & SIM_FEATURE_SURFACE ) != 0u && fx > 0.0f && c->surface.digging > 0.0f )
@@ -3749,6 +3772,16 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 		{
 			air_c = surface_session( road, 0u );
 			road_c = surface_session( road, 1u );
+		}
+		if ( watered )
+		{
+			air_c = water_air( road );
+			road_c = water_road( road );
+			// The car's own view: a millimetre and a fifth under the tyres is
+			// a soaked road [C]. It follows within a second.
+			float mm = 0.25f * ( water_under( road, 0 ) + water_under( road, 1 ) + water_under( road, 2 ) + water_under( road, 3 ) );
+			v->wetness += ( b3MinFloat( 1.0f, mm * ( 1.0f / 1.2f ) ) - v->wetness ) * SIM_DT;
+			v->wetness = v->wetness < 1.0e-5f ? 0.0f : v->wetness;
 		}
 		for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
 		{

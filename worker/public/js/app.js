@@ -11,7 +11,7 @@ import { DistanceTrace, lapGraph } from "./trace.js";
 import { describeTrack, practiceOption, sessionPreferences, debrief, turnSelector, cornerDebrief, distanceLabel, loadingCircuit, screens, hud, brakingZones, untilText, place as venueNow, venue as venueOf } from "./session.js";
 import { gridState, gridCamera, contactPatch, createContactPatch, photoCamera, broadcastPlan, filmPass, tvLens, tvVisible, tvMicDirection, resetBroadcastDirector, selectBroadcastFocusCar, selectBroadcastInsert, applyBroadcastOnboardCamera, SHELL_Y } from "./presentation.js";
 import { PaceBook, PRACTICE_TICKS, deltaSeconds, referenceAt } from "./pace.js";
-import { Sim, STATUS, FLAG, DT_MS, TICK_RATE, LapWatch } from "./sim.js";
+import { compoundOf, Sim, STATUS, FLAG, DT_MS, TICK_RATE, LapWatch } from "./sim.js";
 import { CAR } from "./car-data.js";
 import { shownRpm } from "./rev-display.js";
 import { FinishFilm } from "./finish-film.js";
@@ -78,7 +78,9 @@ import { voiceClips } from "./voice-clips.js";
 import { setupSound } from "./sound-setup.js";
 import { weatherSound } from "./weather-sound.js";
 import { SessionScore } from "./session-score.js";
-import { weatherChoice, weatherLink, weatherPage } from "./session-weather.js";
+import { nextWeather, weatherChoice, weatherLink, weatherPage } from "./session-weather.js";
+import { ChangingWeather, isWetTyre } from "./changing-weather.js";
+import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
 import { DEFAULT_TEAM_ID, getTeamLiveryTextures, resolveTeamLivery, TEAM_LIVERIES } from "./liveries.js";
@@ -181,7 +183,7 @@ addEventListener("unhandledrejection", (e) => {
   // Later on the parts that use the network say themselves what did not work
   if (document.body.classList.contains("loading")) setStatus(`The game could not start: ${e.reason?.message ?? e.reason}. Reload to try again.`, "bad");
 });
-let sim, trackBuf, track, trackHash, practice, localServer, wet = false, selectedCircuit = "current";
+let sim, trackBuf, track, trackHash, practice, localServer, wet = false, changeable = false, turning = false, selectedCircuit = "current";
 let pastCircuit = null; // what archive.open() returned, when the page was opened for a circuit of the past
 const circuitStyles = { club: "Club", current: "National", gp: "Grand Prix" };
 async function practiceCircuit(id) {
@@ -199,7 +201,7 @@ async function fetchCircuit() {
   const [simLoaded, trackResp] = await Promise.all([Sim.load(), past ? null : get(circuit?.track ?? "/api/track/current")]);
   if (trackResp && !trackResp.ok) throw new Error(`the server answered ${trackResp.status}`);
   localServer = trackResp?.headers.get("X-Apex-Practice") === "1";
-  practice = localServer || query.get("surface") === "wet";
+  practice = localServer || ["wet", "changing"].includes(query.get("surface"));
   if (localServer && Object.hasOwn(circuitStyles, query.get("layout"))) selectedCircuit = query.get("layout");
   if (past) pastCircuit = await archive.open(past, { sim: Sim.build });
   if (past && !pastCircuit.trackBuffer) return false;
@@ -212,6 +214,11 @@ async function fetchCircuit() {
     throw new Error("The downloaded circuit does not match the page");
   }
   wet = practice && query.get("surface") === "wet";
+  // Weather that changes: the circuit's own file, or a copy of it with the water switched on. Never ranked.
+  const watered = withWater(track.bytes);
+  changeable = Boolean(watered && simLoaded.e.sim_set_weather);
+  turning = changeable && query.get("surface") === "changing";
+  if (turning) trackBuf = watered.buffer.slice(watered.byteOffset, watered.byteOffset + watered.byteLength);
   sim = simLoaded;
   sim.loadTrack(new Uint8Array(trackBuf), wet);
   loadingCircuit(track, trackHash);
@@ -717,7 +724,42 @@ let lightChoice = "day", weatherPlan = null, weatherBeat = -1, weatherHeld = nul
 // The weather is worked out on a slow beat and the light glides from one beat to the next; the map of reflections is
 // drawn again every few beats, because that costs about a picture's worth of work
 const WEATHER_BEAT = 4, WEATHER_BAKE = 5;
-const weatherLook = seconds => lookOf(weatherAt(weatherPlan, seconds), { wet, north: weatherNorth });
+const weatherLook = seconds => {
+  const at = weatherAt(weatherPlan, seconds);
+  return lookOf(at, { wet: wet || changing.active && at.rain.rate > 0, north: weatherNorth });
+};
+// A session whose weather changes: the kernel makes the water, this page shows it (changing-weather.js)
+const changing = new ChangingWeather({ on: turning, seed: trackHashHex, place: gisSite });
+/** The player's tyre is one for the rain, or the older sessions' wet look of every tyre. */
+const onWetTyres = () => changing.active ? isWetTyre(_playerActiveCompound) : wet || lighting.wetness > 0.35;
+const roadIsWet = () => changing.active ? changing.racersWet : wet || lighting.wetness > 0.35;
+/** The letter for the tower and the replay, which know one wet tyre. */
+const shownTyre = () => onWetTyres() ? "W" : _playerActiveCompound;
+/** How much water is under a car of this page, 0..1, for its spray. */
+function waterUnder(mesh) {
+  const c = mesh === car ? null : aiRace.cars.find(c => c.mesh === mesh);
+  if (!c) return changing.spray();
+  const s = c.s / aiRace.geom.totalLen * track.S;
+  return changing.spray(sim.waterAt(s, c.lat, track.width[Math.floor(s) % track.S] / 2));
+}
+const TYRE_LOOK = { S: "soft", M: "medium", H: "hard", I: "wet", W: "wet" };
+/** Before the first tick of a run. In practice the weather goes on where the last run left it. */
+function startChanging(seconds, going = null) {
+  if (!changing.start(sim, seconds, going ?? {})) return;
+  weatherPlan = changing.plan;
+  weatherBeat = -1;
+  weatherHeld = null;
+  weatherShift = changing.shift;
+  lighting.setWeather(weatherLook(weatherShift), weatherPlan.name);
+  lighting.clouds?.redrawNow(true);
+  lighting.skyTime = 0;
+  lighting.override = "weather";
+  _playerActiveCompound = changing.best(_playerActiveCompound);
+  sim.setCompound(compoundOf(_playerActiveCompound, sim));
+  sim.pitRepair();
+  for (const wheel of wheelMeshes) wheel.userData.setCompound?.(TYRE_LOOK[_playerActiveCompound]);
+  track.readRoadState?.(sim.roadState(), true, sim.water());
+}
 function showWeather(key) {
   // Time runs in the weather: the sun moves, clouds and rain come and go. A ranked lap is driven in one light
   const plan = (rankSelected || rankThisRun ? planWeather : runningWeather)(key, gisSite, trackHashHex);
@@ -741,6 +783,7 @@ const weatherSeconds = () => raceReplayViewer ? raceReplayViewer.timeSec
   : isLiveAiRace() ? aiRace.raceElapsedMs * 0.001 : ticks.length * DT_MS * 0.001;
 /** Once a picture, before the light is set. */
 function runWeather() {
+  lighting.roadWater = !changing.active ? null : raceReplayViewer ? changing.wetnessAt(weatherSeconds()) : changing.wetness;
   if (lighting.override !== "weather" || lighting.skyTime === null || weatherHeld !== null) return;
   const seconds = Math.max(0, weatherSeconds() + weatherShift), beat = Math.floor(seconds / WEATHER_BEAT);
   if (beat !== weatherBeat) {
@@ -752,6 +795,7 @@ function runWeather() {
   lighting.skyTime = seconds;
 }
 function setLight(choice) {
+  if (changing.active) return; // the sky is the one that rains
   if (situation(choice) && showWeather(choice)) lightChoice = choice;
   else if (!wet && choice !== "wet" && choice !== "today" && Object.hasOwn(lightNames, choice)) {
     lighting.override = choice === "auto" ? null : choice;
@@ -763,7 +807,7 @@ function setLight(choice) {
   }
 }
 const lightChoices = () => ["day", ...situationsFor(gisSite, wet).map(s => s.key), ...(wet ? [] : ["auto"])];
-const lightLabel = () => lighting.override === "weather" ? weatherPlan.name : lighting.override === "today" ? lighting.mood.name : lightNames[lighting.override ?? "auto"];
+const lightLabel = () => changing.active ? changing.plan.name : lighting.override === "weather" ? weatherPlan.name : lighting.override === "today" ? lighting.mood.name : lightNames[lighting.override ?? "auto"];
 const LIGHT_KEPT = () => wet ? "sttr-rain-look" : "sttr-condition";
 // Distance thresholds only. Changing the mirror layout reallocates its target.
 function setPeopleDetail(level) {
@@ -853,7 +897,7 @@ function startCarSetup() {
 
 // ---------------------------------------------------------------- ghost (PB)
 // Different handling builds must never share records or stale sectors.
-const eventKey = `${trackHashHex}-${Sim.build}-w${WORLD_LAYOUT_VERSION}${wet ? "-wet" : ""}`;
+const eventKey = `${trackHashHex}-${Sim.build}-w${WORLD_LAYOUT_VERSION}${wet ? "-wet" : turning ? "-changing" : ""}`;
 const BEST_KEY = `sttr-best-${eventKey}`;
 const SECT_KEY = `sttr-sectors-${eventKey}`;
 let ghostPath = null; // where the ghost is at each tick, worked out before the lap: no second kernel runs along
@@ -2954,7 +2998,7 @@ async function askForRestart(ev) {
   hideSectorBanner();
   togglePitMfd(false);
   const wear = Math.max(...[0, 1, 2, 3].map((i) => sim.tireWear(i)));
-  const kind = await restartPage.ask({ ...ev, wet }, restartTyres(aiRace, wear), wear < 0.15 ? "" : wet ? "W" : fromShelf(aiRace, plannedPitCompound()));
+  const kind = await restartPage.ask({ ...ev, wet }, restartTyres(aiRace, wear), wear < 0.15 ? "" : wet || isWetTyre(plannedPitCompound()) ? "W" : fromShelf(aiRace, plannedPitCompound()));
   if (kind === null) { endHere(aiRace); releaseSession(); return; }
   effects.reset();
   destruction.reset();
@@ -2967,6 +3011,10 @@ async function askForRestart(ev) {
   pitMgr.setServiceEnabled(pitServiceAllowed());
   const at = lineUp(aiRace), on = placeCar(aiRace, sim, at, kind);
   if (!wet) _playerActiveCompound = on;
+  if (changing.active && on === "W") { // his shelf has one kind of wet tyre, the road wants one of two
+    _playerActiveCompound = isWetTyre(changing.best("S")) ? changing.best("S") : "I";
+    sim.setCompound(compoundOf(_playerActiveCompound, sim));
+  }
   for (const wheel of wheelMeshes) wheel.userData.setCompound?.(KIND_WORD[wet ? "W" : on]);
   startCarSetup();
   prev = curr = gridState(sim);
@@ -3069,14 +3117,18 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
     mendCar();
     audio.triggerCrowdCheer?.("sector", 0.65, 0);
     const nextComp = snap.nextCompound;
-    if (nextComp !== "W") _playerActiveCompound = nextComp;
+    if (nextComp !== "W" || changing.active) _playerActiveCompound = nextComp;
+    changing.pick = null;
     syncPitBox3D(true, false, true, 1, pitMgr.getCornerProgress?.(), nextComp);
-    const nextCompFull = nextComp === "W" ? "wet" : nextComp === "H" ? "hard" : nextComp === "M" ? "medium" : "soft";
+    const nextCompFull = isWetTyre(nextComp) ? "wet" : nextComp === "H" ? "hard" : nextComp === "M" ? "medium" : "soft";
     for (let i = 0; i < wheelMeshes.length; i++) wheelMeshes[i].userData.setCompound?.(nextCompFull);
     if (isLiveAiRace() && (aiRace.phase === "racing" || aiRace.phase === "red")) {
-      const set = aiRace.takePlayerSet(nextComp, _oldSet);
+      const set = aiRace.takePlayerSet(nextComp === "I" ? "W" : nextComp, _oldSet);
       writeSet(sim, set);
+      const fieldWet = aiRace.wet;
+      if (changing.active) aiRace.wet = isWetTyre(nextComp); // what he fitted counts, not what the field drives on
       aiRace.recordPlayerPitStop?.(nextComp, set?.wear > 0);
+      aiRace.wet = fieldWet;
       raceReport.release(aiRace, sim, curr, snap, set?.wear);
       dutyRadio.check(aiRace);
     }
@@ -3084,7 +3136,7 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
     const busyExit = !!(pitExit && isLiveAiRace() && pitExit.live(curr, true, aiRace.cars));
     const engEv = engineer.notifyPitComplete(snap, performance.now() * 0.001, busyExit);
     if (!engEv && !snap.unsafeReleaseHold && snap.state === "released") {
-      const goSet = PIT_GO_LINES[nextComp] || PIT_GO_LINES.M;
+      const goSet = PIT_GO_LINES[nextComp === "I" ? "W" : nextComp] || PIT_GO_LINES.M;
       const goMsg = goSet[_pitGoLineIdx % goSet.length];
       _pitGoLineIdx = (_pitGoLineIdx + 1) % 2;
       engineer.emitExternal?.(goMsg, "pit-crew", ENGINEER_PRIORITY.PIT, performance.now() * 0.001, { code: "pit_go", bypassCooldown: true });
@@ -3102,6 +3154,9 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
     }
   },
 });
+
+/** The engineer about rain and tyres: words, no recording of his. */
+const tellWeather = (text, urgent) => engineer.emitExternal?.(text, "engineer", urgent ? ENGINEER_PRIORITY.PIT : null, performance.now() * 0.001, { code: "weather", category: "ext_strategy", bypassCooldown: urgent });
 
 function renderPitHud(snap) {
   if (!pitHudEl) return;
@@ -3324,7 +3379,7 @@ function renderRaceTower(force = false) {
     }
 
     // 1-letter compound ring (S/M/H/W) — unified with visual wet sidewalls
-    const towerWet = !!(sim.wet ?? wet) || lighting.wetness > 0.35;
+    const towerWet = !changing.active && (!!(sim.wet ?? wet) || lighting.wetness > 0.35);
     const comp = towerWet ? "W" : (r.compound === "W" || r.compound === "H" || r.compound === "M" ? r.compound : "S");
     if (entry.tyreEl.textContent !== comp) {
       entry.tyreEl.textContent = comp;
@@ -3528,11 +3583,16 @@ function canPlanStop() {
 }
 
 function canSelectCompound() {
+  if (changing.active) return started && !viewer && !drill;
   return isLiveAiRace() && aiRace.totalLaps >= 5 && !wet && lighting.wetness <= 0.35;
 }
 
 function plannedPitCompound() {
   if (pitMgr.state === "servicing" && pitMgr.serviceCompound) return pitMgr.serviceCompound;
+  if (changing.active) {
+    const dry = isLiveAiRace() ? fromShelf(aiRace, pitMgr.nextCompound) : isWetTyre(pitMgr.nextCompound) ? "M" : pitMgr.nextCompound;
+    return changing.pick ?? changing.best(dry, _playerActiveCompound);
+  }
   if (wet || lighting.wetness > 0.35) return "W";
   return canSelectCompound() ? fromShelf(aiRace, pitMgr.nextCompound) : _playerActiveCompound;
 }
@@ -3563,9 +3623,15 @@ function syncPitMfdUI() {
     pmCompPillsEl.parentElement.hidden = !canSelectCompound();
     for (const b of pmCompPillsEl.querySelectorAll("button[data-comp]")) {
       b.disabled = committed;
-      showSets(b, isLiveAiRace() ? aiRace : null);
+      if (isWetTyre(b.dataset.comp)) b.hidden = !changing.active;
+      else showSets(b, isLiveAiRace() ? aiRace : null);
       b.setAttribute("aria-pressed", String(b.dataset.comp === curComp));
     }
+  }
+  if (changing.active) {
+    const mm = changing.line, text = mm < 0.02 ? "The line is dry" : `Water on the line: ${mm.toFixed(mm < 1 ? 2 : 1)} mm. Best tyre: ${BOX_COMP_NAMES[changing.best("S")].toLowerCase()}`;
+    $("pmRoad").textContent = isWetTyre(changing.best("S")) || mm < 0.02 ? text : `Water on the line: ${mm.toFixed(2)} mm. Slicks are the better tyre`;
+    $("pmRoad").hidden = false;
   }
   syncPitRepairs();
   showDuty($("pmDuty"), isLiveAiRace() ? aiRace : null, plannedPitCompound());
@@ -3585,7 +3651,8 @@ function syncPitMfdUI() {
 function setPitStrategy(opts = null) {
   if (opts && typeof opts === "object") {
     if (opts.compound != null && canSelectCompound() && !pitCommitted()) {
-      pitMgr.setNextCompound(opts.compound);
+      if (changing.active) changing.pick = opts.compound;
+      if (!isWetTyre(opts.compound)) pitMgr.setNextCompound(opts.compound);
     }
     if (typeof opts.manualLimiter === "boolean") pitMgr.setManualLimiterMode?.(opts.manualLimiter);
     if (typeof opts.boxRequested === "boolean" && canPlanStop() && !pitCommitted()) {
@@ -3659,7 +3726,7 @@ function updatePitRejoinEstimate(nowMs, force = false) {
     return;
   }
   const totalLen = aiRace.geom.totalLen || 1000;
-  const refSec = (wet || lighting.wetness > 0.35) ? aiRace.geom.refWetSec : aiRace.geom.refDrySec;
+  const refSec = roadIsWet() ? aiRace.geom.refWetSec : aiRace.geom.refDrySec;
   const avgSpd = Math.max(25, totalLen / Math.max(15, refSec));
   const rej = playerPitRejoin(pitMgr, aiRace, avgSpd, work.repairSec, curr.speed);
   if (!rej) { _lastPitLossSec = 0; return; }
@@ -3716,12 +3783,12 @@ function renderRelativeBox(nowMs, currState, force = false) {
 
   const totalLen = aiRace.geom.totalLen || 1000;
   const halfLen = totalLen * 0.5;
-  const refSec = (wet || lighting.wetness > 0.35) ? aiRace.geom.refWetSec : aiRace.geom.refDrySec;
+  const refSec = roadIsWet() ? aiRace.geom.refWetSec : aiRace.geom.refDrySec;
   const avgSpd = Math.max(24, totalLen / Math.max(15, refSec));
   const playerTotal = aiRace.playerTotalDist || 0;
   let playerS = playerTotal % totalLen;
   if (playerS < 0) playerS += totalLen;
-  const visualWet = !!(sim.wet ?? wet) || lighting.wetness > 0.35;
+  const visualWet = !changing.active && (!!(sim.wet ?? wet) || lighting.wetness > 0.35);
 
   const rows = aiRace.getStandings(sanitizeClientDriverName($("name").value) || "YOU");
   let playerPos = 1;
@@ -3740,7 +3807,7 @@ function renderRelativeBox(nowMs, currState, force = false) {
   pSlot.relSec = 0;
   pSlot.lapDiff = 0;
   pSlot.inPit = pitMgr.onPitAsphalt;
-  pSlot.compound = visualWet ? "W" : _playerActiveCompound;
+  pSlot.compound = visualWet ? "W" : shownTyre();
 
   const cars = aiRace.cars;
   for (let i = 0; i < cars.length && count < _relPool.length; i++) {
@@ -3841,12 +3908,12 @@ function queryEngineer(topic = "gap", boxOverride = undefined) {
   _radioQueryCtx.flatSpots = started && !viewer && !raceReplayViewer && wheelContact.tick === curr.tick
     ? wheelContact.flat : null;
   _radioQueryCtx.partFlags = _radioQueryCtx.flatSpots ? sim.partFlags?.() ?? 0 : 0;
-  _radioQueryCtx.compound = (wet || lighting.wetness > 0.35) ? "W" : _playerActiveCompound;
+  _radioQueryCtx.compound = shownTyre();
   _radioQueryCtx.nextCompound = plannedPitCompound();
   _radioQueryCtx.canRepair = canPlanStop();
   _radioQueryCtx.inPit = pitCommitted();
   _radioQueryCtx.neutral = Boolean(isLiveAiRace() && aiRace.vsc?.active);
-  _radioQueryCtx.wet = Boolean(wet || lighting.wetness > 0.35);
+  _radioQueryCtx.wet = Boolean(roadIsWet());
   const work = syncPitRepairs();
   _radioQueryCtx.repairSec = work.repairSec;
   _radioQueryCtx.wingSwapActive = work.wingSwapActive;
@@ -5054,7 +5121,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   _raceWear.fill(0);
   car.userData.setRaceWear?.(0, 0, 0, 0);
   _playerActiveCompound = keepAiRace ? "S" : "M"; // the referee repeats a timed lap on medium tyres
-  const initCompName = (wet || lighting.wetness > 0.35) ? "wet" : keepAiRace ? "soft" : "medium";
+  const initCompName = (wet || !changing.on && lighting.wetness > 0.35) ? "wet" : keepAiRace ? "soft" : "medium";
   for (let i = 0; i < wheelMeshes.length; i++) wheelMeshes[i].userData.setCompound?.(initCompName);
   prevChaseSlipMag = 0;
   chaseSlipSwing = 0;
@@ -5097,6 +5164,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   }
   drill = exercise;
   pointBlocked = false;
+  if (changing.on && !grid && !keepAiRace && !drill && !qualifyingForRace) freeRun = true; // no lap is kept: no other lap has this road
   if (grid || keepAiRace || !freeRun || balanceTest || online?.race || qualifyingForRace ||
       (exercise && !exercise.mark) || practicePoint?.recording.wet !== !!sim.wet) practicePoint = null;
   document.body.classList.toggle("drilling", !!drill);
@@ -5127,8 +5195,11 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
     sim.setWear?.(rankedWear(sim));
   }
   if (!drill) {
+    const waterLeft = changing.active && changing.practice && freeRun && !keepAiRace ? sim.water()?.slice() : null, gone = changing.shift + ticks.length * DT_MS * 0.001;
     sim.reset();
     track.readRoadState?.(sim.roadState(), true);
+    if (qualifyingForRace && changing.active) { changing.stop(); sim.setWeather([]); lighting.override = "today"; } // qualifying is dry
+    if (changing.on && !qualifyingForRace) startChanging(undefined, waterLeft && { shift: gone, keep: waterLeft }); // a race starts it again with its own length
     if (online?.race) {
       runCar = STOCK;
       input.setCarSetup(runCar);
@@ -5395,7 +5466,7 @@ function syncOptions() {
   const isAiTab = raceSettings.sessionMode === "ai_race" && $("board").hidden;
   document.body.classList.toggle("ai-race-mode", isAiTab && $("board").hidden);
   if ($("raceConfig")) $("raceConfig").hidden = !isAiTab;
-  const choice = weatherChoice({ wet, race: isAiTab, rankSelected, board: !$("board").hidden });
+  const choice = weatherChoice({ wet, changing: changing.on, canChange: changeable, race: isAiTab, rankSelected, board: !$("board").hidden });
   $("surfaceTag").textContent = choice.label;
   $("btnSurface").title = choice.title;
   $("btnSurface").setAttribute("aria-description", choice.title);
@@ -5503,7 +5574,7 @@ function keepLongRace() {
   if (!isLiveAiRace() || !isLong(aiRace.settings.laps) || carGivenUp || pitMgr.state !== "track" || !canKeep(aiRace)) return null;
   return raceKeeper.save(() => keepRace(aiRace, sim, raceReport, {
     key: eventKey, circuit: track.ext?.name ?? "", road: track.trackEvoTex?.image.data, place: aiRace.getStandings().find((r) => r.isPlayer)?.pos, ticks: ticks.length, lapStart: raceLapStartTicks, sectorTicks, mask: prevCpMask,
-    compound: _playerActiveCompound, next: pitMgr.nextCompound, duty: { ...dutyRadio.duty }, penalty: { ...dutyRadio.penalty }, timing: { ...raceTiming }, reaction: launchReactionMs, early: aiJumpStartFlagged,
+    compound: _playerActiveCompound, next: pitMgr.nextCompound, duty: { ...dutyRadio.duty }, penalty: { ...dutyRadio.penalty }, timing: { ...raceTiming }, weather: changing.toPage(), reaction: launchReactionMs, early: aiJumpStartFlagged,
   }));
 }
 async function keepPausedRace() {
@@ -5511,7 +5582,18 @@ async function keepPausedRace() {
   if (!menu.open || frozen || !await keepLongRace()) return;
   if (menu.open && !frozen && !$("response").textContent) $("response").textContent = "Your race is saved. You can close this page and go on later.";
 }
-const keptWay = async (kept) => wayOn(kept, { key: eventKey, today: globalThis.apexCircuit?.trackHash ?? (pastCircuit ? "" : trackHashHex), past: await archive.index() });
+const keptWay = async (kept) => {
+  const here = { key: eventKey, today: globalThis.apexCircuit?.trackHash ?? (pastCircuit ? "" : trackHashHex), past: await archive.index() };
+  const turned = /-changing$/, plain = (key) => key.replace(turned, "");
+  if (kept.page.key === eventKey) return wayOn(kept, here);
+  if (!turned.test(kept.page.key)) {
+    const way = wayOn(kept, { ...here, key: plain(eventKey) });
+    return way.here ? { go: "?page=race", circuit: "" } : way; // the same race without the weather of this page
+  }
+  // A race of changing weather goes on where the page was opened with it: the same way as a dry one, and that
+  const way = wayOn({ ...kept, wet: false, page: { ...kept.page, key: plain(kept.page.key) } }, { ...here, key: plain(eventKey) });
+  return way.why ? way : { go: `${way.go ? way.go + "&" : "?"}surface=changing&page=race`, circuit: way.circuit ?? "" };
+};
 async function showKeptRace() {
   const kept = await raceKeeper.look(), way = kept && await keptWay(kept);
   $("rcKept").hidden = !kept;
@@ -5549,7 +5631,8 @@ function putRaceBack(kept) {
   aiJumpStartFlagged = page.early;
   launchArmed = false;
   _playerActiveCompound = page.compound;
-  if (!wet) for (const wheel of wheelMeshes) wheel.userData.setCompound?.(page.compound === "H" ? "hard" : page.compound === "M" ? "medium" : "soft");
+  changing.fromPage(sim, page.weather);
+  if (!wet) for (const wheel of wheelMeshes) wheel.userData.setCompound?.(TYRE_LOOK[page.compound] ?? "soft");
   pitMgr.setNextCompound(page.next);
   countdownMs = 0;
   ambience.userData.setStartLights?.(0, false);
@@ -5618,19 +5701,21 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
   tvFocusIdx = -1;
   tvFocusHoldSec = 0;
   tvPrevFocusStation = -1;
-  aiRace.setWet?.(wet);
+  if (changing.on) changing.roll(kept ? kept.page.weather?.seed : trackHashHex + Date.now().toString(36));
+  aiRace.setWet?.(wet || changing.startsWet);
   _touchedAt.fill(-1e9);
   _touchedBy = -1;
-  const setup = aiRace.setupRace(gridResp, kept?.settings ?? raceSetup(), { wet, grid: kept && gridOf(kept), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
+  const setup = aiRace.setupRace(gridResp, kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: kept && gridOf(kept), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
-  const firstSet = aiRace.playerCompound;
+  const firstSet = changing.startsWet ? "W" : aiRace.playerCompound;
   sim.setCompound?.(wet || firstSet === "M" ? 1 : firstSet === "H" ? 2 : 0);
   if (!wet) {
     _playerActiveCompound = firstSet;
     for (const wheel of wheelMeshes) wheel.userData.setCompound?.(firstSet === "H" ? "hard" : firstSet === "M" ? "medium" : "soft");
     pitMgr.setNextCompound(firstChoice(aiRace));
   }
+  if (changing.on) startChanging(aiRace.totalLaps * (changing.startsWet ? aiRace.geom.refWetSec : aiRace.geom.refDrySec));
   sim.setWear?.(aiRace.tyreWearRate);
   // Place player cleanly in their staggered starting grid slot (ABI 1.7!)
   sim.setGridPose?.(setup.playerPose.pos[0], setup.playerPose.pos[1], setup.playerPose.pos[2], setup.playerPose.yaw);
@@ -6136,7 +6221,7 @@ $("btnSetup").onclick = showSetup;
 $("btnShift").onclick = () => input.setGearMode(!input.gearAuto);
 input.onGearMode = msg => { syncOptions(); if (started) setStatus(msg); };
 $("mute").onclick = mute;
-$("onlineTab").hidden = wet;
+$("onlineTab").hidden = wet || turning;
 async function onlineSims(count, ownSeat = -1) {
   if (ownSeat >= 0 && balanceTest) throw new Error("Leave the setup test before racing online.");
   return Promise.all(Array.from({ length: count }, async (_, seat) => {
@@ -6356,7 +6441,7 @@ function cycleMfdPage() {
 function tellWheel(cap, label, value, tone) { car.userData.tellDriver?.({ cap, label, value, tone }); }
 /** What the dials of the drawn wheel stand at. A change is confirmed on its display (cockpit-display.js). */
 const _wheelSettings = { aero: 0, ratio: 0, tc: true, abs: true, gears: true, screen: 0, seat: 5, seatMm: 0, mirror: false, stop: "", penalty: "" };
-const HUD_MODES = ["full", "diegetic", "broadcast"], STOP_TYRES = { S: "soft", M: "medium", H: "hard", W: "wet" };
+const HUD_MODES = ["full", "diegetic", "broadcast"], STOP_TYRES = { S: "soft", M: "medium", H: "hard", I: "inter", W: "wet" };
 function readWheelSettings(setup) {
   const s = _wheelSettings, help = input.aidsFor(input.device);
   s.aero = setup?.wing ?? 0;
@@ -6372,7 +6457,7 @@ function readWheelSettings(setup) {
   s.penalty = wheelPenalty(aiRace);
   return s;
 }
-const BOX_COMP_NAMES = { S: "Softs", M: "Mediums", H: "Hards", W: "Wets" };
+const BOX_COMP_NAMES = { S: "Softs", M: "Mediums", H: "Hards", I: "Intermediates", W: "Wets" };
 function orderStop(box) {
   if (!canPlanStop() || pitCommitted()) return;
   // The crew still needs the order when the radio is switched off.
@@ -6587,18 +6672,18 @@ if (sim.e.sim_set_wetness) {
   surface.setAttribute("aria-pressed", String(wet));
   surface.onclick = () => {
     if (surface.getAttribute("aria-disabled") === "true") return setStatus(surface.title);
-    changeWeather(!wet, raceSettings.sessionMode === "ai_race" ? "race" : "trial");
+    changeWeather(nextWeather({ wet, changing: turning, canChange: changeable }), raceSettings.sessionMode === "ai_race" ? "race" : "trial");
   };
   $("btnLight").title = wet ? "Rain and light (L)" : "Light and weather (L)";
-  $("conditionNote").textContent = wet ? "Wet surface" : "";
+  $("conditionNote").textContent = wet ? "Wet surface" : turning ? "Changing weather" : "";
 }
 const guide = describeTrack(track, trackHash, practice);
 const sessionContext = [...$("trackName").children].map(node => node.textContent).join(" ") +
-  "  ·  " + (wet ? "Wet" : "Dry") + "  ·  " + $("distance").textContent;
+  "  ·  " + (wet ? "Wet" : turning ? "Changing" : "Dry") + "  ·  " + $("distance").textContent;
 const aids = guide.turns.length > 0;
 if (pastCircuit) $("series").textContent = "Past circuit, not ranked";
-else if (wet) $("series").textContent = "Rain · unranked · no season points";
-if (wet) $("practiceTag").textContent = "Rain · unranked";
+else if (wet || turning) $("series").textContent = (wet ? "Rain" : "Changing weather") + " · unranked · no season points";
+if (wet || turning) $("practiceTag").textContent = (wet ? "Rain" : "Changing weather") + " · unranked";
 const cueAt = aids ? cornerPlan(track, guide, wet) : null;
 function updateCue(element, label) {
   if (element.textContent !== label) element.textContent = label;
@@ -6926,7 +7011,7 @@ function syncRaceReplayTransport() {
 }
 
 function playerTireName() {
-  return (sim.wet ?? wet) || lighting.wetness > 0.35 ? "wet"
+  return !changing.active && sim.wet || onWetTyres() ? "wet"
     : _playerActiveCompound === "H" ? "hard" : _playerActiveCompound === "M" ? "medium" : "soft";
 }
 
@@ -8474,7 +8559,7 @@ $("boardClaimName")?.addEventListener("keydown", (e) => {
 
 const pastCircuits = await Promise.race([pastCircuitsReady, new Promise((r) => setTimeout(r, 1500, []))]);
 screens.install({
-  wet, returnPage,
+  wet, changeable, turning, returnPage,
   start: () => { boardView(false); $("trialTab").click(); },
   state: () => ({
     driving: !online?.race && started && !hold && !viewer && !raceReplayViewer && !(followsField(cameraMode) && tvFocusIdx >= 0),
@@ -10116,11 +10201,12 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       const fastLaneBlocked = isLiveAiRace() ? aiRace.isPitFastLaneBlocked(pitMgr.along) : false;
       pitMgr.step(DT_MS / 1000, curr, sim, fastLaneBlocked, plannedPitCompound());
     }
+    if (changing.active && !drill) changing.step(sim, curr.tick, { race: isLiveAiRace() && aiRace.phase === "racing" ? aiRace : null, fitted: _playerActiveCompound, canStop: pitMgr.state === "track", say: tellWeather });
     if (isLiveAiRace()) {
       raceReplayRec.stepWheels(curr);
       aiRace.setPlayerDrs(sim.drsOpen() > .5);
       aiRace.stepPhysics(DT_MS / 1000, sim, curr, lastOffTrack, 0);
-      raceReplayRec.road.field(sim, curr.tick, aiRace); // the rivals rubber the road in too
+      raceReplayRec.road.field(sim, curr.tick, aiRace); // the rivals rubber the road in too, and dry it
       if (aiRace.phase === "racing" && sim.setDraftFactor) {
         const dirtyAir = aiRace.getPlayerDirtyAir?.(curr.speed) ?? aiRace.getPlayerAeroContext?.(null, curr.speed)?.dirtyAirAmt ?? 0;
         const dragScale = Math.max(0.75, Math.min(1.0, aiRace.playerDraftDrag ?? 1.0));
@@ -12444,7 +12530,8 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   _effectsParams.gear = gearNow;
   _effectsParams.offTrack = visualOffTrack;
   _effectsParams.onPit = drivingPit.onPitAsphalt;
-  _effectsParams.wetness = lighting.wetness;
+  _effectsParams.wetness = changing.active ? changing.here : lighting.wetness;
+  effects.roadWater = changing.active && !viewer && !raceReplayViewer ? waterUnder : null;
   _effectsParams.rain = lighting.rain;
   _effectsParams.rainWind = lighting.wind;
   _effectsParams.sim = sim;
@@ -12585,7 +12672,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     _raceReplayPlayerSnap.drs = drsActive ? 1 : 0;
     _raceReplayPlayerSnap.damage = overallDmgNow;
     _raceReplayPlayerSnap.wSpin = _wheelSpinArr[0];
-    _raceReplayPlayerSnap.compound = (wet || lighting.wetness > 0.35) ? "W" : _playerActiveCompound;
+    _raceReplayPlayerSnap.compound = shownTyre();
     let pFlags = 32;
     if (drivingPit.onPitAsphalt) pFlags |= 1;
     if (lastBrake > 0.2) pFlags |= 2;
@@ -12909,7 +12996,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   audio.setStill(!started || (!!viewer && !sim.playing));
   if (!audio.still) {
     const preLimThr = viewer ? lastThrottle : lastPreLimThrottle;
-    _audioExtras.weather = weatherSound(lighting, _camRightVec, _soundWeather);
+    _audioExtras.weather = weatherSound(lighting, _camRightVec, _soundWeather, changing.active ? changing.here : null);
     _audioExtras.latOffset = trackLatOffNow;
     _audioExtras.trackHalfWidth = trackHalfWNow;
     _audioExtras.pitAsphalt = !viewer && !drill && drivingPit.onPitAsphalt;
@@ -12951,7 +13038,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       isCockpitLike(cameraMode) ? 1 : cameraMode === "tcam" ? 0.35 : 0
     );
     audio.update(curr, pedals.gas, sim, dtMs, idle, visualOffTrack, pedals.brake,
-      audioMode, lighting.wetness, camera.position, viewer ? sim.rate : 1, _audioExtras.brakeHeat, _wallProx, undefined, _audioExtras);
+      audioMode, changing.active ? changing.here : lighting.wetness, camera.position, viewer ? sim.rate : 1, _audioExtras.brakeHeat, _wallProx, undefined, _audioExtras);
     audio.updateRivals?.(netField && !idle ? netField.audio(camera.position, _camVel, audioCamRight) : aiFrame?.nearestAudio ?? null, audioMode);
   }
   // Live grandstand stadium crowd cheer: signed flyby Doppler, overtake/P1 cheers, and finish triumphs.
@@ -13405,8 +13492,8 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     let tip = "Tyre numbers show tread temperature. The bars below show core temperature. Grey shows wear.\n";
     const corners = driverWheelIndices(curr);
     const isWet = !!(sim.wet ?? wet);
-    const visualWetComp = isWet || lighting.wetness > 0.35;
-    const compTxt = visualWetComp ? "W" : _playerActiveCompound;
+    const visualWetComp = isWet || onWetTyres();
+    const compTxt = changing.active ? _playerActiveCompound : visualWetComp ? "W" : _playerActiveCompound;
     if (tireCompoundEl && compTxt !== _lastTireComp) {
       _lastTireComp = compTxt;
       tireCompoundEl.textContent = compTxt;
@@ -14898,6 +14985,7 @@ const sttrHandle = {
   crowdCrash: (pos, normal, sev = 1.2) => reactCrowdToCrash(pos, normal, sev, 1, true, null),
   aiRace,
   pitMgr,
+  changing,
   engineer,
   get dualSense() { return dualSense; },
   get mfdPage() { return _mfdPage; },

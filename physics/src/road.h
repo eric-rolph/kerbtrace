@@ -78,6 +78,7 @@ typedef struct Road
 	struct SurfaceMap* surface;
 	struct RoadState* state;
 	struct Relief* relief; // surface_relief.c, SIM_FEATURE_RELIEF only
+	struct Water* water;   // water.c, SIM_FEATURE_WATER only
 } Road;
 
 typedef struct RoadQuery
