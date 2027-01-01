@@ -206,6 +206,19 @@ describe("Race control", () => {
     expect(slowest).toBeGreaterThan(0);
   });
 
+  it("holds the lead speed through an opening bend after the safety car turns in", () => {
+    const { r, m } = prepare("short", 4);
+    m.front = -158;
+    m.v = 16;
+    m.pace.fill(34);
+    r.sc.phase = "gone";
+    for (let i = 0; i < 80; ++i) m._pace(.01);
+    expect(m.v).toBe(16);
+    m.pace.fill(12);
+    m._pace(.01);
+    expect(m.v).toBeLessThan(16);
+  });
+
   it("keeps the outside partner clear until the return to the row is complete", () => {
     const { m } = prepare("short", 4);
     const outside = m.rows[4], inside = m.rows[5];

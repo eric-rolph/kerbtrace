@@ -364,8 +364,11 @@ export class RaceStart {
     if (this.mode !== "short" && this.front < -this.length + this.pole + FILE*this.rows.at(-1).station)
       cap = Math.min(cap, r.pitLane?.speedLimitMps ?? 20);
     if (this.rolling) {
-      // After the lights go out on the roof the pole sitter holds speed.
+      // Settle the pack before the pit entry. Once the escort turns
+      // off, the leader can slow for a bend but cannot start the race
+      // by accelerating out of it before the signal.
       cap = Math.min(cap, Math.sqrt((120/3.6)**2 + 6*Math.max(0, -440 - this.front)));
+      if (r.sc.inLane) cap = Math.min(cap, this.v);
     } else {
       cap = Math.min(cap, Math.sqrt(5.8*Math.max(0, remaining)), Math.max(0, remaining*1.35));
     }
@@ -451,7 +454,10 @@ export class RaceStart {
     const stop = !this.rolling && this.stage === "forming";
     const left = p.box - p.d;
     const vmax = stop && left < 42 ? Math.min(Math.sqrt(6.9 * Math.max(0, left)), Math.max(0, left * 1.5)) : 50;
-    let want = clamp(p.speed + clamp(.85*dxGoal, -9, 9), 0, vmax);
+    // Settle into the closer spacing early. On a wet exit a gentle
+    // single-file correction can otherwise cost a full stagger.
+    const gain = this.rolling && this.stage !== "formation" ? 1.35 : .85;
+    let want = clamp(p.speed + clamp(gain*dxGoal, -9, 9), 0, vmax);
     if (dxGoal > 6) want = Math.min(want, this.rejoin[this.race.idxAt(p.d)]);
     if (this.rolling && this.front > -440 && dxGoal > 3) {
       want = Math.min(want, p.speed + 2.55 + .32*(dxGoal - 3));

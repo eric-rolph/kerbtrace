@@ -38,7 +38,7 @@ export function startPedal(c, dt) {
   const bite = unit(1 - speed/24);
   const fading = unit((7-c.launchAge)/1.5);
   const squeeze = .12 + .88*unit(c.launchAge/.13);
-  const careful = caution * (.088 + .155*unit((speed-20)/20)) * (1.06 - .12*slip);
+  const careful = caution * (.071 + .172*unit((speed-20)/20)) * (1.06 - .12*slip);
   c.wheelspin = fading * bite * (.015 + caution*.14) * slip;
   return squeeze * (1 - c.wheelspin - fading*careful);
 }

@@ -42,7 +42,11 @@ function course(id) {
 async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) {
   const { track, pitLane, walls } = course(id);
   const sim = await Sim.instantiate(kernel);
-  sim.loadTrack(track.bytes, walls, wet);
+  sim.loadTrack(track.bytes, wet);
+  const registered = sim.registerColliders(walls);
+  if (!walls.length || registered !== walls.length) throw new Error("Missing barriers on " + id);
+  if (sim.wet !== wet || sim.wetness !== Number(wet)) throw new Error("Wrong weather on " + id);
+  let impacts = 0;
   if (!(sim.features() & DRIVELINE)) throw new Error("Missing driveline on " + id);
   let impulses = 0;
   const apply = sim.applyCarContact.bind(sim);
@@ -52,6 +56,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   const cfg = { laps: 5, gridSize: size, placementMode: "choose", chosenSlot: slot, level, seed,
     start, followStart: true, stewards: "full", skillMode: "club", failures: values.vacancies };
   const setup = r.setupRace(buildLocalFallbackGrid({ ...cfg, wet }), cfg, { wet, tyreLife: true });
+  if (r.wet !== sim.wet) throw new Error("Mixed player and field conditions");
   const absent = r.absent?.length ?? 0;
   if (r.cars.length + absent !== size-1 || r.playerGridSlot !== slot-1) throw new Error("Unsupported grid or slot");
   if (values.vacancies && !absent) throw new Error("This fixture must leave at least one box empty");
@@ -62,7 +67,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   sim.setWear(m.moving ? .25 : r.tyreWearRate);
   let state = sim.state(), shownAt = null, leadOut = null, lightsOff = null;
   let slowest = 0, fastest = 0, maxError = 0, maxDrift = 0, falseStart = false, ticks = 0;
-  let passedBy = 0;
+  let passedBy = 0, surge = 0;
   const initialHeat = [sim.brakeTemp(0), sim.tireTemp(1)];
   while (m.moving && ticks++ < 320*400) {
     if (shownAt == null && !m.joining) shownAt = m.elapsed;
@@ -79,9 +84,11 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       u.brake = .14;
     }
     sim.step(Math.round(u.steer*32767), Math.round(u.throttle*65535), Math.round(u.brake*65535), u.flags);
+    impacts += sim.impacts().length;
     state = sim.state();
-    const atCut = m.cut;
+    const atCut = m.cut, left = r.sc.inLane, pace = m.v;
     m.step(DT, sim, state);
+    if (left) surge = Math.max(surge, m.v - pace);
     if (!atCut && m.cut) {
       for (const b of m.rows) if (b.car && b.station >= slot && b.d > m.you.d + 3) ++passedBy;
     }
@@ -119,8 +126,9 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       m.rows.length !== occupied.length || m.rows.filter(b => !b.car).length !== 1)) errors.push("missing entry");
   if (m.cut && Boolean(m.atBack) !== (passedBy > 0)) errors.push("cut decision");
   if (falseStart || r.stewards.list().length) errors.push("decision against a compliant driver");
-  if (impulses || r.rivalContacts || r.rivalBarrierHits || r.totalContacts) errors.push("contact");
+  if (impacts || impulses || r.rivalContacts || r.rivalBarrierHits || r.totalContacts) errors.push("contact");
   if (r.phase !== "racing" || r.raceElapsedMs || r.playerLap !== 1 || r.cars.some(c => c.lap !== 1)) errors.push("timing");
+  if (rolling && surge > 1e-6) errors.push("early acceleration");
   if (rolling && (leadOut == null || lightsOff == null || lightsOff >= leadOut || r.sc.on ||
       m.front < -150 || m.front > -49.8)) errors.push("safety car or green zone");
   if (rolling && m.rows.some((b, i) => i > 1 && Math.abs(m.rows[i-2].target - b.target - 8) > .001 &&
@@ -130,7 +138,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");
   const heat = [sim.brakeTemp(0), sim.tireTemp(1)];
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
-  return { id, size, absent, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  return { id, size, absent, registered, wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }

@@ -45,10 +45,15 @@ function timed(out, v, t) {
 }
 
 function run(level, seed, reaction) {
-  sim.loadTrack(bytes, barriers, false);
+  sim.loadTrack(bytes, false);
+  assert.equal(sim.wet, false);
+  assert.equal(sim.wetness, 0);
+  assert.ok(barriers.length);
+  assert.equal(sim.registerColliders(barriers), barriers.length);
   sim.setSetup(STOCK);
   assert(sim.features() & 512);
   const r = new AIRaceManager(track, { pitLane });
+  r.setWorldColliders(barriers);
   const cfg = { laps: 5, gridSize: 8, placementMode: "choose", chosenSlot: 1, start: "standing",
     skillMode: "club", level, seed, stewards: "full", failures: false };
   const { playerPose } = r.setupRace(buildLocalFallbackGrid(cfg), cfg, { tyreLife: true });
@@ -66,6 +71,7 @@ function run(level, seed, reaction) {
     pad.timestamp++;
     const cmd = quantize(input.sample(DT, s)), sec = tick * DT;
     sim.step(cmd.steer, cmd.throttle, cmd.brake, cmd.flags);
+    assert.equal(sim.impacts().length, 0, "hit during launch");
     s = sim.state();
     r.stepPhysics(DT, sim, s);
     timed(you.times, s.speed, sec);
