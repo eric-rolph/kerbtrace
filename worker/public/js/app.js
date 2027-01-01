@@ -84,7 +84,7 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { DEFAULT_TEAM_ID, getTeamLiveryTextures, resolveTeamLivery, TEAM_LIVERIES } from "./liveries.js";
+import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, resolveTeamLivery, TEAM_LIVERIES } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
 import { cleanPaint, paintTeam, randomPaint, PAINT_COLOURS, PAINT_DESIGNS, PAINT_FINISHES } from "./paint-designs.js";
@@ -5682,7 +5682,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
       // The shader can compile without uploading its four paint maps. Send
       // the cached sheets one car per turn, before it first comes into view.
       if (!graphicsLost) {
-        const paint = getTeamLiveryTextures(gridResp.rivals[have - 1].teamId);
+        const paint = getTeamLiveryTextures(carLivery(gridResp.rivals[have - 1]));
         for (const t of [paint.topMap, paint.sideMap, paint.topSpecMap, paint.sideSpecMap]) {
           if (t && renderer.properties.get(t).__version !== t.version) renderer.initTexture(t);
         }

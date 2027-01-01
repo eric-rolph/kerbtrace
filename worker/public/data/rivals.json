@@ -3,76 +3,720 @@
   "about": "The invented drivers of the rival field. pace and wet are percent of a lap against the middle of the field, minus is faster. The eight regulars come first, reserves stand in for a driver who is hurt.",
   "drivers": [
     {
-      "id": "brenner", "name": "Lukas Brenner", "code": "BRE", "number": 11, "teamId": "kronos", "reserve": false,
-      "style": "clean", "strengths": ["Fast corners", "Qualifying"],
-      "bio": ["Son of a watchmaker who still counts corners like a clock.", "Hardly ever touches another car, and hardly ever needs to."],
-      "pace": -0.85, "wet": -0.3, "consistency": 0.93, "smoothness": 0.91, "aggression": 0.30, "caution": 0.93, "awareness": 0.96, "optimism": 0.76, "defensiveBias": 0.42, "draftingAffinity": 0.70
+      "id": "brenner",
+      "name": "Lukas Brenner",
+      "code": "BRE",
+      "number": 11,
+      "teamId": "kronos",
+      "reserve": false,
+      "style": "clean",
+      "strengths": [
+        "Fast corners",
+        "Qualifying"
+      ],
+      "bio": [
+        "Son of a watchmaker who still counts corners like a clock.",
+        "Hardly ever touches another car, and hardly ever needs to."
+      ],
+      "pace": -0.85,
+      "wet": -0.3,
+      "consistency": 0.93,
+      "smoothness": 0.91,
+      "aggression": 0.3,
+      "caution": 0.93,
+      "awareness": 0.96,
+      "optimism": 0.76,
+      "defensiveBias": 0.42,
+      "draftingAffinity": 0.7
     },
     {
-      "id": "alvarez", "name": "Mateo Alvarez", "code": "ALV", "number": 4, "teamId": "solara", "reserve": false,
-      "style": "late_braker", "strengths": ["Late braking", "First lap"],
-      "bio": ["Learned to race on a dusty kart track behind his uncle's garage.", "Brakes when everybody else has already turned in."],
-      "pace": -0.60, "wet": 0.3, "consistency": 0.82, "smoothness": 0.70, "aggression": 0.60, "caution": 0.78, "awareness": 0.90, "optimism": 0.90, "defensiveBias": 0.50, "draftingAffinity": 0.80
+      "id": "alvarez",
+      "name": "Mateo Alvarez",
+      "code": "ALV",
+      "number": 4,
+      "teamId": "solara",
+      "reserve": false,
+      "style": "late_braker",
+      "strengths": [
+        "Late braking",
+        "First lap"
+      ],
+      "bio": [
+        "Learned to race on a dusty kart track behind his uncle's garage.",
+        "Brakes when everybody else has already turned in."
+      ],
+      "pace": -0.6,
+      "wet": 0.3,
+      "consistency": 0.82,
+      "smoothness": 0.7,
+      "aggression": 0.6,
+      "caution": 0.78,
+      "awareness": 0.9,
+      "optimism": 0.9,
+      "defensiveBias": 0.5,
+      "draftingAffinity": 0.8
     },
     {
-      "id": "conti", "name": "Lorenzo Conti", "code": "CON", "number": 27, "teamId": "valenza", "reserve": false,
-      "style": "charger", "strengths": ["Overtaking", "Fresh tyres"],
-      "bio": ["Loud on the radio, louder on the kerbs.", "Has won from the back of the grid twice and tells everyone about it."],
-      "pace": -0.45, "wet": 0.3, "consistency": 0.80, "smoothness": 0.66, "aggression": 0.64, "caution": 0.74, "awareness": 0.88, "optimism": 0.88, "defensiveBias": 0.52, "draftingAffinity": 0.82
+      "id": "conti",
+      "name": "Lorenzo Conti",
+      "code": "CON",
+      "number": 27,
+      "teamId": "valenza",
+      "reserve": false,
+      "style": "charger",
+      "strengths": [
+        "Overtaking",
+        "Fresh tyres"
+      ],
+      "bio": [
+        "Loud on the radio, louder on the kerbs.",
+        "Has won from the back of the grid twice and tells everyone about it."
+      ],
+      "pace": -0.45,
+      "wet": 0.3,
+      "consistency": 0.8,
+      "smoothness": 0.66,
+      "aggression": 0.64,
+      "caution": 0.74,
+      "awareness": 0.88,
+      "optimism": 0.88,
+      "defensiveBias": 0.52,
+      "draftingAffinity": 0.82
     },
     {
-      "id": "fraser", "name": "Callum Fraser", "code": "FRA", "number": 18, "teamId": "thornhill", "reserve": false,
-      "style": "defensive", "strengths": ["Defending", "Long stints"],
-      "bio": ["Grew up driving a tow truck on winter roads.", "Passing him is easy to plan and hard to do."],
-      "pace": -0.15, "wet": -0.2, "consistency": 0.90, "smoothness": 0.84, "aggression": 0.42, "caution": 0.86, "awareness": 0.93, "optimism": 0.74, "defensiveBias": 0.84, "draftingAffinity": 0.60
+      "id": "fraser",
+      "name": "Callum Fraser",
+      "code": "FRA",
+      "number": 18,
+      "teamId": "thornhill",
+      "reserve": false,
+      "style": "defensive",
+      "strengths": [
+        "Defending",
+        "Long stints"
+      ],
+      "bio": [
+        "Grew up driving a tow truck on winter roads.",
+        "Passing him is easy to plan and hard to do."
+      ],
+      "pace": -0.15,
+      "wet": -0.2,
+      "consistency": 0.9,
+      "smoothness": 0.84,
+      "aggression": 0.42,
+      "caution": 0.86,
+      "awareness": 0.93,
+      "optimism": 0.74,
+      "defensiveBias": 0.84,
+      "draftingAffinity": 0.6
     },
     {
-      "id": "sato", "name": "Kenji Sato", "code": "SAT", "number": 63, "teamId": "kurokawa", "reserve": false,
-      "style": "opportunistic", "strengths": ["Slipstream", "Patience"],
-      "bio": ["Trained as an engineer and reads other people's tyres for fun.", "Sits behind you for three laps, then is gone in one straight."],
-      "pace": 0.05, "wet": 0.0, "consistency": 0.91, "smoothness": 0.86, "aggression": 0.44, "caution": 0.88, "awareness": 0.95, "optimism": 0.80, "defensiveBias": 0.46, "draftingAffinity": 0.94
+      "id": "sato",
+      "name": "Kenji Sato",
+      "code": "SAT",
+      "number": 63,
+      "teamId": "kurokawa",
+      "reserve": false,
+      "style": "opportunistic",
+      "strengths": [
+        "Slipstream",
+        "Patience"
+      ],
+      "bio": [
+        "Trained as an engineer and reads other people's tyres for fun.",
+        "Sits behind you for three laps, then is gone in one straight."
+      ],
+      "pace": 0.05,
+      "wet": 0.0,
+      "consistency": 0.91,
+      "smoothness": 0.86,
+      "aggression": 0.44,
+      "caution": 0.88,
+      "awareness": 0.95,
+      "optimism": 0.8,
+      "defensiveBias": 0.46,
+      "draftingAffinity": 0.94
     },
     {
-      "id": "lindqvist", "name": "Soren Lindqvist", "code": "LIN", "number": 77, "teamId": "nocturne", "reserve": false,
-      "style": "charger", "strengths": ["Corner exits", "Night races"],
-      "bio": ["Came from ice racing and still likes the car a little sideways.", "Quick, restless, and good for one mistake a race."],
-      "pace": 0.30, "wet": 0.4, "consistency": 0.74, "smoothness": 0.62, "aggression": 0.68, "caution": 0.72, "awareness": 0.87, "optimism": 0.90, "defensiveBias": 0.60, "draftingAffinity": 0.80
+      "id": "lindqvist",
+      "name": "Soren Lindqvist",
+      "code": "LIN",
+      "number": 77,
+      "teamId": "nocturne",
+      "reserve": false,
+      "style": "charger",
+      "strengths": [
+        "Corner exits",
+        "Night races"
+      ],
+      "bio": [
+        "Came from ice racing and still likes the car a little sideways.",
+        "Quick, restless, and good for one mistake a race."
+      ],
+      "pace": 0.3,
+      "wet": 0.4,
+      "consistency": 0.74,
+      "smoothness": 0.62,
+      "aggression": 0.68,
+      "caution": 0.72,
+      "awareness": 0.87,
+      "optimism": 0.9,
+      "defensiveBias": 0.6,
+      "draftingAffinity": 0.8
     },
     {
-      "id": "moreau", "name": "Claire Moreau", "code": "MOR", "number": 14, "teamId": "marlin", "reserve": false,
-      "style": "clean", "strengths": ["Rain", "Saving tyres"],
-      "bio": ["Sailed before she raced and smells rain before the radar does.", "Smooth hands, long memory, no drama."],
-      "pace": 0.55, "wet": -1.1, "consistency": 0.95, "smoothness": 0.94, "aggression": 0.26, "caution": 0.95, "awareness": 0.97, "optimism": 0.72, "defensiveBias": 0.38, "draftingAffinity": 0.74
+      "id": "moreau",
+      "name": "Claire Moreau",
+      "code": "MOR",
+      "number": 14,
+      "teamId": "marlin",
+      "reserve": false,
+      "style": "clean",
+      "strengths": [
+        "Rain",
+        "Saving tyres"
+      ],
+      "bio": [
+        "Sailed before she raced and smells rain before the radar does.",
+        "Smooth hands, long memory, no drama."
+      ],
+      "pace": 0.55,
+      "wet": -1.1,
+      "consistency": 0.95,
+      "smoothness": 0.94,
+      "aggression": 0.26,
+      "caution": 0.95,
+      "awareness": 0.97,
+      "optimism": 0.72,
+      "defensiveBias": 0.38,
+      "draftingAffinity": 0.74
     },
     {
-      "id": "bellandi", "name": "Marco Bellandi", "code": "BEL", "number": 31, "teamId": "hyperion", "reserve": false,
-      "style": "opportunistic", "strengths": ["Reading traffic", "Restarts"],
-      "bio": ["The oldest driver in the field, and the one with the most friends.", "Waits for two others to argue and drives past both."],
-      "pace": 0.85, "wet": 0.2, "consistency": 0.88, "smoothness": 0.80, "aggression": 0.48, "caution": 0.84, "awareness": 0.94, "optimism": 0.78, "defensiveBias": 0.54, "draftingAffinity": 0.90
+      "id": "bellandi",
+      "name": "Marco Bellandi",
+      "code": "BEL",
+      "number": 31,
+      "teamId": "hyperion",
+      "reserve": false,
+      "style": "opportunistic",
+      "strengths": [
+        "Reading traffic",
+        "Restarts"
+      ],
+      "bio": [
+        "The oldest driver in the field, and the one with the most friends.",
+        "Waits for two others to argue and drives past both."
+      ],
+      "pace": 0.85,
+      "wet": 0.2,
+      "consistency": 0.88,
+      "smoothness": 0.8,
+      "aggression": 0.48,
+      "caution": 0.84,
+      "awareness": 0.94,
+      "optimism": 0.78,
+      "defensiveBias": 0.54,
+      "draftingAffinity": 0.9
     },
     {
-      "id": "vesterholm", "name": "Ida Vesterholm", "code": "VES", "number": 52, "teamId": "nocturne", "reserve": true,
-      "style": "late_braker", "strengths": ["Late braking", "Rain"],
-      "bio": ["Test driver who knows every bolt of the car.", "Has waited two seasons for a phone call like this."],
-      "pace": 0.75, "wet": -0.4, "consistency": 0.84, "smoothness": 0.76, "aggression": 0.52, "caution": 0.82, "awareness": 0.91, "optimism": 0.86, "defensiveBias": 0.50, "draftingAffinity": 0.72
+      "id": "halvard",
+      "name": "Freya Halvard",
+      "code": "HAL",
+      "number": 8,
+      "teamId": "skelwick",
+      "reserve": false,
+      "row": 2,
+      "style": "late_braker",
+      "strengths": [
+        "Late braking",
+        "Wet roads"
+      ],
+      "bio": [
+        "Learned to drive on frozen lakes.",
+        "Brakes where others have already turned in."
+      ],
+      "pace": 0.4,
+      "wet": -0.5,
+      "consistency": 0.89,
+      "smoothness": 0.84,
+      "aggression": 0.52,
+      "caution": 0.85,
+      "awareness": 0.93,
+      "optimism": 0.84,
+      "defensiveBias": 0.4,
+      "draftingAffinity": 0.72
     },
     {
-      "id": "whitlock", "name": "Jonah Whitlock", "code": "WHI", "number": 38, "teamId": "thornhill", "reserve": true,
-      "style": "defensive", "strengths": ["Defending", "Cool head"],
-      "bio": ["Farmer in the week, reserve driver at the weekend.", "Takes his time, except in a braking zone."],
-      "pace": 0.95, "wet": 0.0, "consistency": 0.90, "smoothness": 0.85, "aggression": 0.36, "caution": 0.90, "awareness": 0.92, "optimism": 0.74, "defensiveBias": 0.76, "draftingAffinity": 0.60
+      "id": "mokoena",
+      "name": "Thandiwe Mokoena",
+      "code": "MOK",
+      "number": 24,
+      "teamId": "tangrove",
+      "reserve": false,
+      "row": 2,
+      "style": "opportunistic",
+      "strengths": [
+        "Reading a race",
+        "Slipstream"
+      ],
+      "bio": [
+        "Studied chess before racing, and still thinks four corners ahead.",
+        "Waits for a mistake, then makes it look easy."
+      ],
+      "pace": 0.65,
+      "wet": 0.1,
+      "consistency": 0.87,
+      "smoothness": 0.8,
+      "aggression": 0.55,
+      "caution": 0.84,
+      "awareness": 0.94,
+      "optimism": 0.86,
+      "defensiveBias": 0.45,
+      "draftingAffinity": 0.84
     },
     {
-      "id": "wilczur", "name": "Tomasz Wilczur", "code": "WIL", "number": 45, "teamId": "kronos", "reserve": true,
-      "style": "clean", "strengths": ["Fast corners", "Consistency"],
-      "bio": ["Taught physics before a track day changed his plans.", "Drives the same lap forty times and then finds a tenth."],
-      "pace": 1.05, "wet": 0.1, "consistency": 0.94, "smoothness": 0.90, "aggression": 0.30, "caution": 0.92, "awareness": 0.94, "optimism": 0.74, "defensiveBias": 0.40, "draftingAffinity": 0.70
+      "id": "brassart",
+      "name": "Elodie Brassart",
+      "code": "BRA",
+      "number": 6,
+      "teamId": "rosmarrow",
+      "reserve": false,
+      "row": 2,
+      "style": "clean",
+      "strengths": [
+        "Tyre care",
+        "Long stints"
+      ],
+      "bio": [
+        "Restores old bicycles between the races.",
+        "Her tyres always last two laps longer than they should."
+      ],
+      "pace": 1.0,
+      "wet": -0.1,
+      "consistency": 0.91,
+      "smoothness": 0.9,
+      "aggression": 0.34,
+      "caution": 0.91,
+      "awareness": 0.95,
+      "optimism": 0.74,
+      "defensiveBias": 0.48,
+      "draftingAffinity": 0.66
     },
     {
-      "id": "ramanathan", "name": "Priya Ramanathan", "code": "RAM", "number": 86, "teamId": "solara", "reserve": true,
-      "style": "charger", "strengths": ["Starts", "Overtaking"],
-      "bio": ["Karting champion at twelve, impatient ever since.", "Makes up places before the second corner or not at all."],
-      "pace": 0.90, "wet": 0.3, "consistency": 0.78, "smoothness": 0.68, "aggression": 0.62, "caution": 0.76, "awareness": 0.89, "optimism": 0.88, "defensiveBias": 0.48, "draftingAffinity": 0.80
+      "id": "weisshaupt",
+      "name": "Anton Weisshaupt",
+      "code": "WEI",
+      "number": 10,
+      "teamId": "kronos",
+      "reserve": false,
+      "row": 3,
+      "style": "defensive",
+      "strengths": [
+        "Defending",
+        "Starts"
+      ],
+      "bio": [
+        "Measures everything twice, even his breakfast.",
+        "Passing him takes patience and a long straight."
+      ],
+      "pace": -0.2,
+      "wet": 0.2,
+      "consistency": 0.92,
+      "smoothness": 0.88,
+      "aggression": 0.4,
+      "caution": 0.89,
+      "awareness": 0.94,
+      "optimism": 0.72,
+      "defensiveBias": 0.7,
+      "draftingAffinity": 0.6
+    },
+    {
+      "id": "duarte",
+      "name": "Camila Duarte",
+      "code": "DUA",
+      "number": 41,
+      "teamId": "solara",
+      "reserve": false,
+      "row": 3,
+      "style": "charger",
+      "strengths": [
+        "Opening laps",
+        "Slow corners"
+      ],
+      "bio": [
+        "Grew up on kart tracks by the sea.",
+        "Gains places on the first lap, and sometimes gives them back."
+      ],
+      "pace": 0.2,
+      "wet": 0.4,
+      "consistency": 0.84,
+      "smoothness": 0.78,
+      "aggression": 0.64,
+      "caution": 0.78,
+      "awareness": 0.9,
+      "optimism": 0.9,
+      "defensiveBias": 0.42,
+      "draftingAffinity": 0.82
+    },
+    {
+      "id": "santoro",
+      "name": "Giulia Santoro",
+      "code": "SAN",
+      "number": 72,
+      "teamId": "valenza",
+      "reserve": false,
+      "row": 3,
+      "style": "late_braker",
+      "strengths": [
+        "Hard braking",
+        "Night races"
+      ],
+      "bio": [
+        "A baker's daughter who is always up before the mechanics.",
+        "Likes the dark, and the brakes that glow in it."
+      ],
+      "pace": 0.35,
+      "wet": -0.2,
+      "consistency": 0.88,
+      "smoothness": 0.83,
+      "aggression": 0.56,
+      "caution": 0.83,
+      "awareness": 0.92,
+      "optimism": 0.85,
+      "defensiveBias": 0.44,
+      "draftingAffinity": 0.76
+    },
+    {
+      "id": "pembury",
+      "name": "Rhys Pembury",
+      "code": "PEM",
+      "number": 29,
+      "teamId": "thornhill",
+      "reserve": false,
+      "row": 3,
+      "style": "clean",
+      "strengths": [
+        "Wet roads",
+        "Patience"
+      ],
+      "bio": [
+        "Comes from a valley where it rains two days in three.",
+        "Smiles when the first drops fall."
+      ],
+      "pace": 0.5,
+      "wet": -0.6,
+      "consistency": 0.9,
+      "smoothness": 0.89,
+      "aggression": 0.36,
+      "caution": 0.9,
+      "awareness": 0.94,
+      "optimism": 0.76,
+      "defensiveBias": 0.46,
+      "draftingAffinity": 0.68
+    },
+    {
+      "id": "aaltola",
+      "name": "Mikko Aaltola",
+      "code": "AAL",
+      "number": 5,
+      "teamId": "nocturne",
+      "reserve": false,
+      "row": 3,
+      "style": "opportunistic",
+      "strengths": [
+        "Loose surfaces",
+        "Recovery"
+      ],
+      "bio": [
+        "Drove rallies in the forest before he found the circuit.",
+        "A slide does not worry him, a long meeting does."
+      ],
+      "pace": 0.6,
+      "wet": -0.4,
+      "consistency": 0.86,
+      "smoothness": 0.82,
+      "aggression": 0.54,
+      "caution": 0.83,
+      "awareness": 0.93,
+      "optimism": 0.82,
+      "defensiveBias": 0.4,
+      "draftingAffinity": 0.8
+    },
+    {
+      "id": "hayashida",
+      "name": "Aiko Hayashida",
+      "code": "HAY",
+      "number": 36,
+      "teamId": "kurokawa",
+      "reserve": false,
+      "row": 3,
+      "style": "clean",
+      "strengths": [
+        "Smoothness",
+        "Saving energy"
+      ],
+      "bio": [
+        "Plays the cello, and drives like it.",
+        "Never in a hurry, never far away."
+      ],
+      "pace": 0.7,
+      "wet": 0.0,
+      "consistency": 0.92,
+      "smoothness": 0.92,
+      "aggression": 0.3,
+      "caution": 0.92,
+      "awareness": 0.96,
+      "optimism": 0.72,
+      "defensiveBias": 0.44,
+      "draftingAffinity": 0.64
+    },
+    {
+      "id": "lefort",
+      "name": "Hugo Lefort",
+      "code": "LEF",
+      "number": 51,
+      "teamId": "marlin",
+      "reserve": false,
+      "row": 3,
+      "style": "charger",
+      "strengths": [
+        "Overtaking",
+        "Courage"
+      ],
+      "bio": [
+        "Jumped from cliffs before he was allowed to drive.",
+        "Sees a gap where the stewards see trouble."
+      ],
+      "pace": 0.95,
+      "wet": 0.3,
+      "consistency": 0.82,
+      "smoothness": 0.77,
+      "aggression": 0.68,
+      "caution": 0.76,
+      "awareness": 0.89,
+      "optimism": 0.91,
+      "defensiveBias": 0.4,
+      "draftingAffinity": 0.83
+    },
+    {
+      "id": "tveit",
+      "name": "Oskar Tveit",
+      "code": "TVE",
+      "number": 80,
+      "teamId": "skelwick",
+      "reserve": false,
+      "row": 3,
+      "style": "defensive",
+      "strengths": [
+        "Defending",
+        "Fast corners"
+      ],
+      "bio": [
+        "Built his first kart from a snow blower.",
+        "Hard to pass, and polite about it afterwards."
+      ],
+      "pace": 1.1,
+      "wet": -0.3,
+      "consistency": 0.88,
+      "smoothness": 0.85,
+      "aggression": 0.44,
+      "caution": 0.87,
+      "awareness": 0.92,
+      "optimism": 0.74,
+      "defensiveBias": 0.68,
+      "draftingAffinity": 0.58
+    },
+    {
+      "id": "quintas",
+      "name": "Rafael Quintas",
+      "code": "QUI",
+      "number": 59,
+      "teamId": "tangrove",
+      "reserve": false,
+      "row": 3,
+      "style": "late_braker",
+      "strengths": [
+        "Late braking",
+        "Chicanes"
+      ],
+      "bio": [
+        "Delivered newspapers by moped, and still cuts corners in his head.",
+        "Quick for a lap, learning to be quick for fifty."
+      ],
+      "pace": 1.2,
+      "wet": 0.5,
+      "consistency": 0.83,
+      "smoothness": 0.79,
+      "aggression": 0.6,
+      "caution": 0.79,
+      "awareness": 0.9,
+      "optimism": 0.88,
+      "defensiveBias": 0.42,
+      "draftingAffinity": 0.78
+    },
+    {
+      "id": "zanelli",
+      "name": "Beatrice Zanelli",
+      "code": "ZAN",
+      "number": 13,
+      "teamId": "hyperion",
+      "reserve": false,
+      "row": 3,
+      "style": "opportunistic",
+      "strengths": [
+        "Strategy",
+        "Slipstream"
+      ],
+      "bio": [
+        "Chose her number because nobody else wanted it.",
+        "Her luck is usually work."
+      ],
+      "pace": 1.3,
+      "wet": 0.0,
+      "consistency": 0.85,
+      "smoothness": 0.82,
+      "aggression": 0.5,
+      "caution": 0.85,
+      "awareness": 0.93,
+      "optimism": 0.81,
+      "defensiveBias": 0.46,
+      "draftingAffinity": 0.79
+    },
+    {
+      "id": "idrissi",
+      "name": "Hamza Idrissi",
+      "code": "IDR",
+      "number": 92,
+      "teamId": "rosmarrow",
+      "reserve": false,
+      "row": 3,
+      "style": "charger",
+      "strengths": [
+        "Starts",
+        "Hot days"
+      ],
+      "bio": [
+        "The youngest of the field, and the loudest singer on the radio.",
+        "Learns something every race, mostly by trying it."
+      ],
+      "pace": 1.5,
+      "wet": 0.6,
+      "consistency": 0.8,
+      "smoothness": 0.75,
+      "aggression": 0.62,
+      "caution": 0.77,
+      "awareness": 0.88,
+      "optimism": 0.9,
+      "defensiveBias": 0.38,
+      "draftingAffinity": 0.81
+    },
+    {
+      "id": "vesterholm",
+      "name": "Ida Vesterholm",
+      "code": "VES",
+      "number": 52,
+      "teamId": "nocturne",
+      "reserve": true,
+      "style": "late_braker",
+      "strengths": [
+        "Late braking",
+        "Rain"
+      ],
+      "bio": [
+        "Test driver who knows every bolt of the car.",
+        "Has waited two seasons for a phone call like this."
+      ],
+      "pace": 0.75,
+      "wet": -0.4,
+      "consistency": 0.84,
+      "smoothness": 0.76,
+      "aggression": 0.52,
+      "caution": 0.82,
+      "awareness": 0.91,
+      "optimism": 0.86,
+      "defensiveBias": 0.5,
+      "draftingAffinity": 0.72
+    },
+    {
+      "id": "whitlock",
+      "name": "Jonah Whitlock",
+      "code": "WHI",
+      "number": 38,
+      "teamId": "thornhill",
+      "reserve": true,
+      "style": "defensive",
+      "strengths": [
+        "Defending",
+        "Cool head"
+      ],
+      "bio": [
+        "Farmer in the week, reserve driver at the weekend.",
+        "Takes his time, except in a braking zone."
+      ],
+      "pace": 0.95,
+      "wet": 0.0,
+      "consistency": 0.9,
+      "smoothness": 0.85,
+      "aggression": 0.36,
+      "caution": 0.9,
+      "awareness": 0.92,
+      "optimism": 0.74,
+      "defensiveBias": 0.76,
+      "draftingAffinity": 0.6
+    },
+    {
+      "id": "wilczur",
+      "name": "Tomasz Wilczur",
+      "code": "WIL",
+      "number": 45,
+      "teamId": "kronos",
+      "reserve": true,
+      "style": "clean",
+      "strengths": [
+        "Fast corners",
+        "Consistency"
+      ],
+      "bio": [
+        "Taught physics before a track day changed his plans.",
+        "Drives the same lap forty times and then finds a tenth."
+      ],
+      "pace": 1.05,
+      "wet": 0.1,
+      "consistency": 0.94,
+      "smoothness": 0.9,
+      "aggression": 0.3,
+      "caution": 0.92,
+      "awareness": 0.94,
+      "optimism": 0.74,
+      "defensiveBias": 0.4,
+      "draftingAffinity": 0.7
+    },
+    {
+      "id": "ramanathan",
+      "name": "Priya Ramanathan",
+      "code": "RAM",
+      "number": 86,
+      "teamId": "solara",
+      "reserve": true,
+      "style": "charger",
+      "strengths": [
+        "Starts",
+        "Overtaking"
+      ],
+      "bio": [
+        "Karting champion at twelve, impatient ever since.",
+        "Makes up places before the second corner or not at all."
+      ],
+      "pace": 0.9,
+      "wet": 0.3,
+      "consistency": 0.78,
+      "smoothness": 0.68,
+      "aggression": 0.62,
+      "caution": 0.76,
+      "awareness": 0.89,
+      "optimism": 0.88,
+      "defensiveBias": 0.48,
+      "draftingAffinity": 0.8
     }
   ]
 }

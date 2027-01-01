@@ -15,6 +15,7 @@ import { account, AT_END, atBox, byLap, due, heldWords, hold, IGNORED, intoLane,
 
 export const STEWARD_MODES = Object.freeze(["off", "warnings", "full"]);
 export const PENALTY_SEC = 5;
+const RIVALS = 21; // the largest field of a local race
 
 const PLAYER = -1;
 const LAST_WARNING = 3;       // times off the road
@@ -37,10 +38,10 @@ export class Stewards {
     this.mode = STEWARD_MODES.includes(mode) ? mode : "full";
     this.decisions = [];
     this.player = file();
-    this.rivals = Array.from({ length: 8 }, file);
+    this.rivals = Array.from({ length: RIVALS }, file);
     this._limits = null;      // what the simulation had counted before
     this._neutralSec = 0;
-    this._order = new Int8Array(8);
+    this._order = new Int8Array(RIVALS);
     this._cases = [];         // places won under yellow: { by, from, left, under }
     this._hits = [];          // hits from behind that are still being looked at
     this._race = null;

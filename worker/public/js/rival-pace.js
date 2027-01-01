@@ -130,11 +130,20 @@ export const CAST = roster.drivers;
 export function pickCast(count, playerTeamId = "valenza", out = []) {
   const gone = new Set(out ?? []), spare = CAST.filter((d) => d.reserve && !gone.has(d.id)), field = [];
   for (const d of CAST) {
-    if (d.reserve || d.teamId === playerTeamId) continue;
+    if (d.reserve || (d.row ?? 1) > 1 || d.teamId === playerTeamId) continue;
     if (!gone.has(d.id)) { field.push(d); continue; }
     const at = spare.findIndex((r) => r.teamId === d.teamId);
     const sub = spare.splice(at < 0 ? 0 : at, 1)[0];
     if (sub) field.push({ ...sub, teamId: d.teamId, number: d.number });
+  }
+  // A grid larger than the seven others of the first eight teams: the three younger teams, then the second cars
+  if (count > field.length) {
+    for (const row of [2, 3]) for (const d of CAST) {
+      if (d.row !== row || field.length >= count || (row === 2 && d.teamId === playerTeamId)) continue;
+      if (!gone.has(d.id)) { field.push(d); continue; }
+      const sub = spare.shift();
+      if (sub) field.push({ ...sub, teamId: d.teamId, number: d.number, row: d.row });
+    }
   }
   field.sort((a, b) => a.pace - b.pace);
   const n = Math.min(count, field.length);
