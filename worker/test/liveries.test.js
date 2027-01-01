@@ -15,7 +15,8 @@ import {
   LIVERY_ZONES,
   NUMERALS,
   resolveTeamLivery,
-  TEAM_LIVERIES,
+  FIELD_TEAMS,
+  YOUNG_TEAMS,
   traceGlyph,
 } from "../public/js/liveries.js";
 
@@ -42,24 +43,24 @@ function recordingDocument() {
   return { calls, document: { createElement: make } };
 }
 
-describe("The eight invented teams and their liveries", () => {
-  it("defines 8 distinct original racing teams with unique IDs, numbers, codes, sponsors, and palettes", () => {
-    expect(TEAM_LIVERIES).toHaveLength(8);
+describe("The eleven invented teams and their liveries", () => {
+  it("defines 11 distinct original racing teams with unique IDs, numbers, codes, sponsors, and palettes", () => {
+    expect(FIELD_TEAMS).toHaveLength(11);
     expect(DEFAULT_TEAM_ID).toBe("valenza");
 
-    const ids = new Set(TEAM_LIVERIES.map((t) => t.id));
-    const names = new Set(TEAM_LIVERIES.map((t) => t.name));
-    const codes = new Set(TEAM_LIVERIES.map((t) => t.code));
-    const numbers = new Set(TEAM_LIVERIES.map((t) => t.number));
-    const sponsors = new Set(TEAM_LIVERIES.map((t) => t.titleSponsor));
+    const ids = new Set(FIELD_TEAMS.map((t) => t.id));
+    const names = new Set(FIELD_TEAMS.map((t) => t.name));
+    const codes = new Set(FIELD_TEAMS.map((t) => t.code));
+    const numbers = new Set(FIELD_TEAMS.map((t) => t.number));
+    const sponsors = new Set(FIELD_TEAMS.map((t) => t.titleSponsor));
 
-    expect(ids.size).toBe(8);
-    expect(names.size).toBe(8);
-    expect(codes.size).toBe(8);
-    expect(numbers.size).toBe(8);
-    expect(sponsors.size).toBe(8);
+    expect(ids.size).toBe(11);
+    expect(names.size).toBe(11);
+    expect(codes.size).toBe(11);
+    expect(numbers.size).toBe(11);
+    expect(sponsors.size).toBe(11);
 
-    for (const t of TEAM_LIVERIES) {
+    for (const t of FIELD_TEAMS) {
       expect(t.partners.length).toBeGreaterThanOrEqual(4);
       expect(t.flakeTint).toHaveLength(3);
       expect(t.flopTint).toHaveLength(3);
@@ -68,10 +69,10 @@ describe("The eight invented teams and their liveries", () => {
   });
 
   it("gives the first team a true red: the picture's grade turns any red with more blue than green pink", () => {
-    const { r, g, b } = new Color(TEAM_LIVERIES[0].primaryHex);
+    const { r, g, b } = new Color(FIELD_TEAMS[0].primaryHex);
     expect(r).toBeGreaterThan(20 * g);
     expect(g).toBeGreaterThan(2 * b);
-    expect(TEAM_LIVERIES[0].flopTint[1]).toBeGreaterThan(TEAM_LIVERIES[0].flopTint[2]);
+    expect(FIELD_TEAMS[0].flopTint[1]).toBeGreaterThan(FIELD_TEAMS[0].flopTint[2]);
   });
 
   it("resolves teams from id strings, objects, and legacy numeric hex colors and excludes player team from rivals", () => {
@@ -82,9 +83,9 @@ describe("The eight invented teams and their liveries", () => {
     expect(resolveTeamLivery(0xf26a10).id).toBe("solara");
     expect(resolveTeamLivery(0x09583e).id).toBe("thornhill");
 
-    for (const t of TEAM_LIVERIES) {
+    for (const t of FIELD_TEAMS) {
       const rivals = getRivalTeamLiveries(t.id);
-      expect(rivals).toHaveLength(7);
+      expect(rivals).toHaveLength(YOUNG_TEAMS.includes(t) ? 8 : 7); // without the younger teams, which join larger grids (pickCast)
       expect(rivals.some((r) => r.id === t.id)).toBe(false);
     }
   });
@@ -136,7 +137,7 @@ describe("The eight invented teams and their liveries", () => {
 
   it("keeps names of real companies, teams and authorities out of the liveries and the car", () => {
     const real = /\bmagneti\b|bremba|brembo|marlin gulf|m-tech|solara papaya|brawnworks|gold special|ferrari|mclaren|sabelt|motec|pirelli|\bfia\b|f1tv|\bfom\b/i;
-    for (const t of TEAM_LIVERIES) expect(JSON.stringify(t)).not.toMatch(real);
+    for (const t of FIELD_TEAMS) expect(JSON.stringify(t)).not.toMatch(real);
     for (const file of ["liveries.js", "car.js", "driver-rig.js", "crumple.js", "destruction.js"]) {
       const text = fs.readFileSync(path.resolve(here, "../public/js", file), "utf8");
       expect(text.match(real)?.[0] ?? null, file).toBeNull();
@@ -158,14 +159,14 @@ describe("The eight invented teams and their liveries", () => {
       const l = Math.cbrt(0.4122 * c.r + 0.5363 * c.g + 0.0515 * c.b), m = Math.cbrt(0.2119 * c.r + 0.6807 * c.g + 0.1074 * c.b), s = Math.cbrt(0.0883 * c.r + 0.2817 * c.g + 0.63 * c.b);
       return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.026 * l + 0.7828 * m - 0.8087 * s];
     };
-    const seen = TEAM_LIVERIES.map((t) => lab(t.primaryHex));
+    const seen = FIELD_TEAMS.map((t) => lab(t.primaryHex));
     for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) {
-      expect(Math.hypot(...seen[i].map((v, k) => v - seen[j][k])), `${TEAM_LIVERIES[i].id} ${TEAM_LIVERIES[j].id}`).toBeGreaterThan(0.1);
+      expect(Math.hypot(...seen[i].map((v, k) => v - seen[j][k])), `${FIELD_TEAMS[i].id} ${FIELD_TEAMS[j].id}`).toBeGreaterThan(0.1);
     }
   });
 
   it("can write every name with its own alphabet and keeps printed marks apart", () => {
-    const words = TEAM_LIVERIES.flatMap((t) => [t.titleSponsor, t.secondarySponsor, t.wingSponsor, t.driverShort, String(t.number), ...t.partners]);
+    const words = FIELD_TEAMS.flatMap((t) => [t.titleSponsor, t.secondarySponsor, t.wingSponsor, t.driverShort, String(t.number), ...t.partners]);
     for (const word of words) for (const ch of word) {
       if (ch !== " ") expect(letteringWidth(ch + "I"), `${word}: ${ch}`).toBeGreaterThan(letteringWidth("I"));
       expect(word).toMatch(/^[A-Z0-9 .-]+$/);
@@ -183,7 +184,7 @@ describe("The eight invented teams and their liveries", () => {
     const { calls, document } = recordingDocument();
     vi.stubGlobal("document", document);
     try {
-      for (const t of TEAM_LIVERIES) getTeamLiveryTextures(t.id);
+      for (const t of FIELD_TEAMS) getTeamLiveryTextures(t.id);
       expect(calls.length).toBeGreaterThan(2000);
       expect(calls.some(([name]) => name === "fillText" || name === "strokeText")).toBe(false);
     } finally {
@@ -288,7 +289,7 @@ describe("The eight invented teams and their liveries", () => {
         }, ch, 0, style);
       }
     };
-    for (const team of TEAM_LIVERIES) {
+    for (const team of FIELD_TEAMS) {
       trace("ABCDEFGHIJKLMNOPQRSTUVWXYZ-", LETTERING[team.id], team.id);
       trace("0123456789", NUMERALS[team.id], team.id);
     }

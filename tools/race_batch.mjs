@@ -42,7 +42,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   const mine = author * GUIDE * share, slot = 1 + Math.round(cars / 2);
   M.setWet(wet);
   M.setWorldColliders(walls);
-  const settings = { gridSize: Math.min(8, cars + 1), laps, skillMode: mode, placementMode: "choose", chosenSlot: Math.min(8, cars + 1), seed };
+  const settings = { gridSize: Math.min(22, cars + 1), laps, skillMode: mode, placementMode: "choose", chosenSlot: Math.min(22, cars + 1), seed };
   M.setupRace(buildLocalFallbackGrid({ ...settings, wet }), settings, { wet, playerBestMs: mode === "adaptive" ? (mine + standingLossMs(track, geom, wet)) : 0, tyreLife: args.life });
   // One of the field becomes the player. His pace is his own and does not follow the level.
   const you = M.cars.slice().sort((a, b) => a.gridSlot - b.gridSlot)[slot - 1];
@@ -88,7 +88,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
     }
     if (k % 20) continue;
     for (let a = 0; a < M.cars.length; a++) for (let b = a + 1; b < M.cars.length; b++) {
-      const A = M.cars[a], B = M.cars[b], key = a * 10 + b;
+      const A = M.cars[a], B = M.cars[b], key = a * 100 + b;
       if (A.retired || B.retired || A.finished || B.finished) continue;
       const d = A.totalDist - B.totalDist, now = d > 4 ? 1 : d < -4 ? -1 : 0, was = order.get(key);
       if (now && was && now !== was) passes++;

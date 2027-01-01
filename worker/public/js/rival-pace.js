@@ -137,7 +137,7 @@ export function pickCast(count, playerTeamId = "valenza", out = []) {
     if (sub) field.push({ ...sub, teamId: d.teamId, number: d.number });
   }
   // A grid larger than the seven others of the first eight teams: the three younger teams, then the second cars
-  if (count > field.length) {
+  if (count > 7) {
     for (const row of [2, 3]) for (const d of CAST) {
       if (d.row !== row || field.length >= count || (row === 2 && d.teamId === playerTeamId)) continue;
       if (!gone.has(d.id)) { field.push(d); continue; }

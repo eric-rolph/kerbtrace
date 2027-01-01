@@ -6,7 +6,8 @@ import { GLTFLoader } from "../public/vendor/GLTFLoader.js";
 import { rearAero, rearHinge, rearRod } from "../public/js/ar01-mesh.js";
 import { buildCar } from "../public/js/car.js";
 import { teamZones } from "../public/js/car-shape.js";
-import { letteringWidth, LIVERY_ZONES, NUMERALS, TEAM_LIVERIES } from "../public/js/liveries.js";
+import { letteringWidth, LIVERY_ZONES, NUMERALS, FIELD_TEAMS, carLivery } from "../public/js/liveries.js";
+import { CAST } from "../public/js/rival-pace.js";
 import { HUB_F, HUB_R, HUB_X, TAIL_LAMP, TAILPIPE, WING_TIP } from "../public/js/car-size.js";
 import { RaceEffects } from "../public/js/effects.js";
 
@@ -87,7 +88,7 @@ describe("the rear of the car", () => {
     const car = buildCar("valenza", 1, false, true, body);
     const cover = car.getObjectByName("AR-01 / part engine_cover"), ray = new Raycaster();
     const misses = [];
-    for (const { id } of TEAM_LIVERIES) {
+    for (const { id } of FIELD_TEAMS) {
       if (id === "solara" || id === "hyperion") continue; // No partner on the fin.
       car.userData.setShape(id);
       car.updateMatrixWorld(true);
@@ -113,7 +114,7 @@ describe("the rear of the car", () => {
     const wing = car.userData.detachableParts.rear_wing, ray = new Raycaster();
     const hardware = wing.getObjectByName("AR-01 / titanium").geometry.attributes.position;
     const paint = wing.getObjectByName("AR-01 / scarlet"), clashes = [], margin = .004;
-    for (const { id, number } of TEAM_LIVERIES) {
+    for (const { id, number } of [...FIELD_TEAMS, ...CAST.filter(d => d.row === 3).map(carLivery)]) {
       car.userData.setShape(id);
       car.updateMatrixWorld(true);
       const zones = teamZones(id, LIVERY_ZONES).side;
@@ -153,7 +154,7 @@ describe("the rear of the car", () => {
     const wing = car.userData.detachableParts.rear_wing, wall = wing.getObjectByName("AR-01 / scarlet");
     const carbon = wing.getObjectByName("AR-01 / carbon").geometry.attributes.position;
     const ray = new Raycaster();
-    for (const { id } of TEAM_LIVERIES) {
+    for (const { id } of FIELD_TEAMS) {
       car.userData.setShape(id);
       car.updateMatrixWorld(true);
       for (const side of [-1, 1]) {

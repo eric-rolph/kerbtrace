@@ -383,7 +383,7 @@ export const NUMERALS = Object.freeze({
   nocturne: { w: 1.20, r: 1.6, s: 0, t: 1.4 },
   hyperion: { w: 1.75, r: 0.0, s: 0.10, t: 1.1 },
   skelwick: { w: 1.65, r: 1.6, s: 0.14, t: 1.0 },
-  tangrove: { w: 1.90, r: 0.6, s: 0.16, t: 1.0 },
+  tangrove: { w: 1.75, r: 0.6, s: 0.14, t: 0.9 },
   rosmarrow: { w: 1.45, r: 2.4, s: 0, t: 1.2 },
 });
 
