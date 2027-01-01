@@ -18,7 +18,7 @@ import { nextAuditChainHash, ROTATION_PERIOD_MS, toB64Url, type SealableLeaderbo
 const GENESIS_CHAIN_HASH = "0".repeat(64);
 const MAX_RATE_WINDOW_ROWS = 4096;
 /** Who scores in the cup on a circuit: as many as in a race of the season. */
-const CUP_PLACES = 8;
+const CUP_PLACES = 10;
 /** Everybody who shares the eighth time scores too. No more laps of one event than this are read. */
 const CUP_ROWS = 32;
 /** How many events back a rating looks for laps: two months when every circuit is one event. */

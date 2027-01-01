@@ -84,7 +84,8 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { DEFAULT_TEAM_ID, getTeamLiveryTextures, resolveTeamLivery, TEAM_LIVERIES } from "./liveries.js";
+import { outText } from "./entries.js";
+import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
 import { cleanPaint, paintTeam, randomPaint, PAINT_COLOURS, PAINT_DESIGNS, PAINT_FINISHES } from "./paint-designs.js";
@@ -1825,8 +1826,8 @@ function onAiIncident(ev) {
   _contactNrm.set(ev.normal[0], ev.normal[1], ev.normal[2]);
   if (ev.type === "ai_retired") {
     const rival = aiRace.cars[ev.index];
-    raceReplayRec.retirement(aiRace.raceElapsedMs * 0.001, rival?.lap, rival?.code || "Rival", ev.index, ev.cause === "engine");
-    if (ev.cause === "engine") return; // no crash: it only rolls out, smoking
+    raceReplayRec.retirement(aiRace.raceElapsedMs * 0.001, rival?.lap, rival?.code || "Rival", ev.index, Boolean(ev.cause));
+    if (ev.cause) return; // no crash: it only rolls out, smoking
     effects.emitImpactBurst?.(_contactPos, _contactNrm, ev.severity, 1.4);
     const d = camera.position.distanceTo(_contactPos);
     if (d < 400) audio.worldCrash?.("armco", ev.severity, _contactPos, 18);
@@ -4617,8 +4618,11 @@ function onAIRaceFinished(standings, red = false) {
       const isFl = r === fastest;
       const bestTxt = r.bestLapMs ? fmtMs(r.bestLapMs) : "—";
       const penTag = r.penaltySec > 0 ? `<span class="penTag">+${r.penaltySec} s</span>` : "";
-      const gapTxt = r.disqualified ? "DSQ" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
       tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>P${r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
+    }
+    for (const { who, why } of aiRace.absent) { // entered, but not on the grid
+      tbody += `<tr><td>—</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#${(who.colorHex >>> 0).toString(16).padStart(6, "0")};margin-right:6px"></span>${sanitizeName(who.name)}</td><td>—</td><td>—</td><td style="text-align:right">Not started, ${why}</td></tr>`;
     }
     tbody += `</tbody>`;
     tbl.innerHTML = tbody;
@@ -5739,7 +5743,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null } = {}) {
       // The shader can compile without uploading its four paint maps. Send
       // the cached sheets one car per turn, before it first comes into view.
       if (!graphicsLost) {
-        const paint = getTeamLiveryTextures(gridResp.rivals[have - 1].teamId);
+        const paint = getTeamLiveryTextures(carLivery(gridResp.rivals[have - 1]));
         for (const t of [paint.topMap, paint.sideMap, paint.topSpecMap, paint.sideSpecMap]) {
           if (t && renderer.properties.get(t).__version !== t.version) renderer.initTexture(t);
         }
@@ -6273,7 +6277,7 @@ function selectTeamLivery(teamId) {
 if ($("liverySwatches")) {
   const wrap = $("liverySwatches");
   wrap.innerHTML = "";
-  for (const t of TEAM_LIVERIES) {
+  for (const t of FIELD_TEAMS) {
     const btn = document.createElement("button");
     btn.type = "button";
     const r = ((t.primaryHex >> 16) & 255) / 255;
@@ -9487,9 +9491,9 @@ function pollGamepadUI(dtMs = 16.67) {
       if (southEdge || menuEdge) {
         startFirstRun();
       } else if (leftEdge || rightEdge) {
-        const idx = TEAM_LIVERIES.findIndex((t) => t.id === activeTeamLivery.id);
+        const idx = FIELD_TEAMS.findIndex((t) => t.id === activeTeamLivery.id);
         const dir = rightEdge ? 1 : -1;
-        const next = TEAM_LIVERIES[(Math.max(0, idx) + dir + TEAM_LIVERIES.length) % TEAM_LIVERIES.length];
+        const next = FIELD_TEAMS[(Math.max(0, idx) + dir + FIELD_TEAMS.length) % FIELD_TEAMS.length];
         if (next) selectTeamLivery(next.id);
       } else if (upEdge || downEdge) {
         cycleLight();
@@ -15076,7 +15080,7 @@ const sttrHandle = {
   },
   setLivery: (teamId) => selectTeamLivery(teamId),
   setPaint: (paint) => choosePaint(paint),
-  teamLiveries: TEAM_LIVERIES,
+  teamLiveries: FIELD_TEAMS,
   setPostFx: (v) => { postFxEnabled = !!v; },
   setTelemetryVisible: (v) => {
     const want = Boolean(v);

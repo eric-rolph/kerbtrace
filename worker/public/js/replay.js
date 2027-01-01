@@ -340,10 +340,10 @@ export function cornerSplits(graph, reference, guide) {
 }
 
 // ---- Zero-GC 30 Hz Multi-Car AI Race Replay Ring Buffer --------------------
-// Fixed ~2.07 MB Float32Array (3600 frames × 9 cars × 16 floats = 120 s @ 30 Hz).
+// Fixed ~5.3 MB Float32Array (3600 frames × 23 cars × 16 floats = 120 s @ 30 Hz).
 // Strictly separate from LAPLOG v1 Time Trial verification replays.
 const RACE_MAX_FRAMES = 3600;
-const RACE_MAX_CARS = 9;
+const RACE_MAX_CARS = 23;
 const RACE_CAR_STRIDE = 16;
 const RACE_SAMPLE_HZ = 30;
 const RACE_SAMPLE_DT = 1 / RACE_SAMPLE_HZ;

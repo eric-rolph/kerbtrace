@@ -10,7 +10,7 @@ import { CAST, pickCast, seeded, spread } from "./rival-pace.js";
 export const SEASON_KEY = "sttr-season-v1";
 export const SEASON_ROUNDS = 6;
 export const SEASON_TRIES = 3;
-export const POINTS = Object.freeze([25, 18, 15, 12, 10, 8, 6, 4]);
+export const POINTS = Object.freeze([25, 18, 15, 12, 10, 8, 6, 4, 2, 1]);
 export const FASTEST_LAP_POINT = 1;
 export const ROUND_MS = 3 * 86400 * 1000;
 
@@ -26,7 +26,7 @@ export function fastestFinisher(rows) {
 /** More points first. Level on points: more wins, then more second places, and so on. */
 export function byPoints(a, b) {
   if (a.points !== b.points) return b.points - a.points;
-  for (let p = 1; p <= 8; p++) {
+  for (let p = 1; p <= 22; p++) {
     const more = b.places.filter((q) => q === p).length - a.places.filter((q) => q === p).length;
     if (more) return more;
   }
@@ -370,7 +370,7 @@ export class Season {
     const d = this.data, rand = seeded((d.start + n) * 7919 + 17);
     const away = d.field.filter(id => Object.hasOwn(d.hurt, id));
     // Only a complete roster identifies the original player team after a livery change.
-    const regulars = CAST.filter(p => !p.reserve);
+    const regulars = CAST.filter(p => !p.reserve && (p.row ?? 1) === 1);
     const omitted = regulars.filter(p => !d.field.includes(p.id));
     const grid = away.length && regulars.length === d.field.length + 1 && omitted.length === 1
       ? pickCast(d.field.length, omitted[0].teamId, Object.keys(d.hurt)) : [];

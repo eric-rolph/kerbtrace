@@ -34,7 +34,7 @@ describe("online grid paint", () => {
     expect(lanes.isInstancedBufferAttribute).toBe(true);
     const matrix = new THREE.Matrix4();
     const yaw = new DataView(track.tris.buffer, track.tris.byteOffset + track.tris.byteLength + 4, 4).getFloat32(0, true);
-    expect(batch.count).toBe(8);
+    expect(batch.count).toBe(22);
     for (const count of [2, 4, 2]) {
       const world = new OnlineWorld(Array.from({ length: count }, seat), track);
       set(count);
@@ -67,7 +67,7 @@ describe("online grid paint", () => {
       expect(batch.instanceMatrix.version).toBe(version);
     }
     set(0);
-    expect(batch.count).toBe(8);
+    expect(batch.count).toBe(22);
     expect(batch.instanceMatrix.array).toEqual(original);
     expect(lanes.array).toEqual(offline);
     expect(line.position).toEqual(checker);
@@ -88,7 +88,7 @@ describe("online grid paint", () => {
       }
     }
     set(0);
-    expect(batch.count).toBe(8);
+    expect(batch.count).toBe(22);
   });
 
   it("rejects invalid grids without corrupting the previous paint", () => {

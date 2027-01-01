@@ -31,6 +31,16 @@ Then `node tools/race_batch.mjs` for places, passes, contacts and retirements at
 - Pack of 7: pro 0.27 passes a car and lap, 60 % company, 0.18 touches; alien 0.13 passes, 49 % company, 0.07 touches. At the fastest level the races are too quiet.
 - Cost: 7 rivals take 1.8 % of a thread as they are and 2.6 % on the full physics. 21 on the full physics take 6 %.
 
+### Larger grids (1 January 2027, rot-916939, five laps, one race each)
+
+| Rivals | Level | Passes a car and lap | Company | Touches a car and lap | Length at the flag |
+|---|---|---|---|---|---|
+| 11 | Club / Alien | 0.15 / 0.13 | 53 / 49 % | 0.07 / 0.22 | 16 s |
+| 15 | Club / Alien | 0.29 / 0.28 | 68 / 56 % | 0.08 / 0.35 | 19 s |
+| 21 | Club / Alien | 0.44 / 0.33 | 65 / 66 % | 0.31 / 0.21 | 25 s |
+
+Nobody got stuck, also with two stops each and shared pit boxes (rot-970009, eight laps). A full grid touches two to three times as often as we want: **open**. One race per row is a first look, not a finding.
+
 ## What we learned
 
 - **Rivals should drive the real physics.** Today a rival slides along a line at a planned speed, and pedals and wheel are worked out afterwards. He cannot spin a wheel, lock up or run wide for a reason, and launch, rain, tyre life and damage each need a second model. With an untuned driver of 60 lines his own plan already works on the kernel: within 0.35 m of the line for 95 % of the lap, never off the road, 2 to 3 % slower than planned (`--kernel`).
@@ -43,4 +53,5 @@ Then `node tools/race_batch.mjs` for places, passes, contacts and retirements at
 
 - Loading a circuit changes the car of **every** calculation (`useCar` in `car-data.js`). Load the circuit again before each study, or an older one leaves its car behind. This once made the fastest level look slower than the one below.
 - The first lap and laps after a stop are no flying laps. A player's empty place still counts as a car: put it far off the road.
-- More than eight cars: look for loops over all pairs of cars and for arrays with a fixed length.
+- The largest grid is `GRID_MAX` in `ai-race.js`. Arrays with a fixed length of eight, and pair numbers such as `8 * i + j`, were the only things that broke with 22.
+- Who starts, who breaks down and who is classified is in `entries.js`; its odds are estimates.
