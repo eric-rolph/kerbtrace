@@ -50,12 +50,12 @@ function takeOver(to, from) {
 }
 
 export class RivalWheels {
-  constructor(scene, capacity = 8 * 2) {
+  constructor(scene, capacity) {
     this.group = new THREE.Group();
     this.group.name = "Rival wheels";
     this.group.userData.carParts = true;
     this.group.matrixAutoUpdate = false;
-    this.capacity = capacity; // wheels of one axle
+    this.capacity = capacity; // wheels of one axle; a car beyond it would stand there without tyres
     this.cars = [];
     this.sets = [];
     this.stamp = NaN;

@@ -1099,7 +1099,7 @@ export class AIRaceManager {
         mesh.userData.tagSprite = tag;
       }
       this.scene.add(mesh);
-      if (this.scene.isScene) (this._fleetWheels ??= new RivalWheels(this.scene)).add(mesh);
+      if (this.scene.isScene) (this._fleetWheels ??= new RivalWheels(this.scene, 2 * (GRID_MAX + 2))).add(mesh);
       this._meshPool.set(key, mesh);
     }
   }
