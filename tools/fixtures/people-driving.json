@@ -1,0 +1,17 @@
+{
+  "about": "How people drive a formula car of this class: middle value, and the values that 10 % and 90 % of the cases lie below. Measured on 107 braking zones of recorded laps of several good drivers, only summaries are kept. 'between' compares two drivers on the same circuit.",
+  "hands": {
+    "brakeBuild":   { "name": "Brake: touch to 90 % of its peak", "unit": "s", "middle": 0.23, "low": 0.15, "high": 0.28 },
+    "brakePeak":    { "name": "Brake: highest pressure", "unit": "share", "middle": 0.79, "low": 0.48, "high": 0.96 },
+    "brakeRelease": { "name": "Brake: letting go", "unit": "s", "middle": 1.40, "low": 0.7, "high": 2.2 },
+    "trail":        { "name": "Brake left when half the steering is in", "unit": "share", "middle": 0.21, "low": 0.11, "high": 0.52 },
+    "coast":        { "name": "Brake off to throttle on", "unit": "s", "middle": 0.37, "low": 0.05, "high": 0.9 },
+    "gasBuild":     { "name": "Throttle: first touch to full", "unit": "s", "middle": 1.9, "low": 1.0, "high": 3.0 },
+    "wheelRate":    { "name": "Fastest turn of the steering wheel", "unit": "deg/s", "middle": 134, "low": 54, "high": 370 }
+  },
+  "between": {
+    "line":  { "name": "Two drivers' lines apart", "unit": "m", "middle": 0.45, "low": 0.3, "high": 0.6 },
+    "brake": { "name": "Two drivers' braking points apart", "unit": "m", "middle": 6, "low": 4, "high": 9 },
+    "speed": { "name": "Two drivers' speeds apart", "unit": "km/h", "middle": 6, "low": 4, "high": 8 }
+  }
+}
