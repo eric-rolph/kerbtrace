@@ -1,11 +1,11 @@
-# Serverless Time-Trial Racing
+# Kerbtrace
 
-[![CI](https://github.com/eric-rolph/serverless-time-trial-racing-game/actions/workflows/ci.yml/badge.svg)](https://github.com/eric-rolph/serverless-time-trial-racing-game/actions/workflows/ci.yml)
+[![CI](https://github.com/eric-rolph/kerbtrace/actions/workflows/ci.yml/badge.svg)](https://github.com/eric-rolph/kerbtrace/actions/workflows/ci.yml)
 [![Play Live](https://img.shields.io/badge/Play%20Live-sttr--referee.workers.dev-22e0d0?style=flat&logo=cloudflare)](https://sttr-referee.ericrolph.workers.dev)
 [![Physics](https://img.shields.io/badge/Physics-400%20Hz%20%2F%201600%20Hz%20WASM-ff3b2e?style=flat)](#architecture)
 [![Renderer](https://img.shields.io/badge/Renderer-Three.js%20PBR%20%2B%20Rust%20wgpu-1f6feb?style=flat)](#layout)
 
-Apex is an open-wheel racing sim that runs in your browser. Drive against the clock, against the ghost of any lap on the standings, against a grid of AI rivals, or in an online room of up to 8 drivers, on a circuit that changes every three days. Before a ranked lap reaches the standings, the referee replays your inputs through the same physics.
+Kerbtrace is an open-wheel racing sim that runs in your browser. Drive against the clock, against the ghost of any lap on the standings, against a grid of AI rivals, or in an online room of up to 8 drivers, on a circuit that changes every three days. Before a ranked lap reaches the standings, the referee replays your inputs through the same physics.
 
 **[▶ Play in the browser](https://sttr-referee.ericrolph.workers.dev)** · [Driving guide](docs/DRIVING-GUIDE.md) · [Development guide](docs/DEVELOPMENT.md)
 
@@ -99,7 +99,7 @@ node tools/practice.mjs --open
 
 **Online rooms.** Share the code, link or local QR. The host approves each driver. Room traffic goes through a Cloudflare Durable Object (`/api/room/<CODE>`), so drivers do not exchange IP addresses with each other. The room receives your chosen display name and 40 Hz control batches, keeps a 30-second buffer for reconnect catch-up, and expires automatically after 15 minutes (or clears from storage once empty in the lobby). Results stay off the leaderboard.
 
-**Direct duel.** Send a trusted friend a one-use link or show its QR code. The Apex service passes the connection details between browsers before the race. You can still exchange manual codes on a LAN. Browser-to-browser WebRTC can reveal your IP address to that driver. Optional Cloudflare STUN helps find a direct route. If both players opt into a [private relay](docs/RELAY.md), its operator can see their inputs. Results stay off the leaderboard. [Connection guide and limits](docs/ONLINE.md)
+**Direct duel.** Send a trusted friend a one-use link or show its QR code. The Kerbtrace service passes the connection details between browsers before the race. You can still exchange manual codes on a LAN. Browser-to-browser WebRTC can reveal your IP address to that driver. Optional Cloudflare STUN helps find a direct route. If both players opt into a [private relay](docs/RELAY.md), its operator can see their inputs. Results stay off the leaderboard. [Connection guide and limits](docs/ONLINE.md)
 
 **Race engineer.** The voice is off by default. If you turn it on, the text of each radio line goes to the server to be spoken.
 
@@ -128,7 +128,7 @@ Online rooms use a second Cloudflare SQLite Durable Object (`RaceRoom`, alongsid
 
 Every three days at 00:00 UTC, a GitHub Actions workflow designs a new circuit from the date, checks its terrain, drives a full lap on it and redeploys the Worker. If no design passes, the old circuit stays.
 
-Braking progression, heave/roll platform and road smoothness are checked against a versioned offline reference library (DYNAMICS). Read the [architecture](docs/ARCHITECTURE.md) for the details and the [development guide](docs/DEVELOPMENT.md#what-is-in-it) for a tour of each part.
+Read the [architecture](docs/ARCHITECTURE.md) for the details and the [development guide](docs/DEVELOPMENT.md#what-is-in-it) for a tour of each part.
 
 ## Honest threat model
 
@@ -143,7 +143,6 @@ Braking progression, heave/roll platform and road smoothness are checked against
 | Build the physics to WebAssembly | [Build the physics](docs/DEVELOPMENT.md#build-the-physics) |
 | Race in the native Rust client | [Run the native client](docs/DEVELOPMENT.md#run-the-native-client) |
 | Run the tests and benchmarks | [Reproduce the checks](docs/DEVELOPMENT.md#reproduce-the-checks) |
-| Compare physics against reference trials | Physics references |
 | Run sharded CPU simulation checks | [Simulation checks](docs/SIMULATION-CHECKS.md) |
 | Deploy the Worker | [Deploy](docs/DEVELOPMENT.md#deploy) |
 | Prepare for a traffic spike | [Scaling and outage tests](docs/SCALING.md) · [Check quotas](docs/QUOTAS.md) |
@@ -171,7 +170,7 @@ The deeper specifications live in `docs/`:
 | Car and setup | [FORMULA-26](docs/FORMULA-26.md), [SUSPENSION](docs/SUSPENSION.md), [DRIVETRAIN](docs/DRIVETRAIN.md), [SOFTBODY](docs/SOFTBODY.md), [FFB](docs/FFB.md), [SETUP-SENSITIVITY](docs/SETUP-SENSITIVITY.md) |
 | Circuits and characters | [TERRAIN](docs/TERRAIN.md), [CHARACTER-MOTION](docs/CHARACTER-MOTION.md) |
 | Look | [APEX](docs/APEX.md) |
-| Measurements and checks | DYNAMICS, [DYNAMICS](docs/DYNAMICS.md), [ENGINE](docs/ENGINE.md), [TRACK-TEST](docs/TRACK-TEST.md), [QUALITY](docs/QUALITY.md), [SIMULATION-CHECKS](docs/SIMULATION-CHECKS.md) |
+| Measurements and checks | [DYNAMICS](docs/DYNAMICS.md), [ENGINE](docs/ENGINE.md), [TRACK-TEST](docs/TRACK-TEST.md), [QUALITY](docs/QUALITY.md), [SIMULATION-CHECKS](docs/SIMULATION-CHECKS.md) |
 
 ## License
 

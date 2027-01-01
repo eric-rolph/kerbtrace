@@ -15,9 +15,9 @@
 //      soft, heat, flags,
 //      picture, picture_is_stand_in, sound, sound_is_stand_in )
 //
-// texture  micro roughness of the surface on the scale of the tyre lab
-//          (tyre-bench notes, row B16: 0.05 polished .. 0.45 very sharp), 0.25 =
-//          bedded-in asphalt. 0 where the ground is not a paved surface.
+// texture  micro roughness of the surface on the tyre-bench scale
+//          (0.05 polished .. 0.45 very sharp), 0.25 = bedded-in asphalt.
+//          0 where the ground is not a paved surface.
 // law      1: dry grip follows the texture, grip = 1 + 1.25 (texture - 0.25),
 //          the slope of the lab's GT slick (0.78, 1.00, 1.26 of its base grip
 //          at 0.05, 0.25, 0.45). A test holds grip to that line.

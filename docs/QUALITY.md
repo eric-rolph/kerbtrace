@@ -166,15 +166,15 @@ The car almost stopped turning after the wet front lock. In the straight-line we
 
 These are engineering reviews and proposed gates. No independent human panel has certified the driving feel.
 
-## Comparison sources
+## Validation principles
 
-sim describes how it measures track surfaces and evolves rubber and heat. A useful Apex comparison is repeatable wheel contact on the depicted surface. Any grip evolution needs a deterministic clock and recorded state for both peers and the referee. sim track technology
+Track surface evolution needs repeatable wheel contact on the depicted surface, with a deterministic clock and recorded state for both peers and the referee.
 
-The reference model road and curb shader separates the racing groove, loose rubber and surface detail. Validate that visible layers correspond to measured grip before calling the surface dynamic. external source road and curb shader
+Separate visible road layers (racing groove, loose rubber and surface detail) and validate that each layer corresponds to measured grip before calling the surface dynamic.
 
-sim's hosted AI depends on the host transmitting AI state. In Apex, each peer computes the same AI inputs to avoid server traffic. That choice requires cross-machine verification of every controller update. Hosted AI FAQ
+Each peer computes the same AI inputs deterministically to avoid server traffic. That choice requires cross-machine verification of every controller update.
 
-Wheel calibration and actual device testing are separate from numerical validation. sim setup and calibration
+Wheel calibration and actual device testing are separate from numerical validation.
 
 Footplant constraints provide a measurable way to tackle skating during movement. [Kovar, Schreiner and Gleicher, Footskate Cleanup](https://graphics.cs.wisc.edu/Papers/2002/KSG02/)
 

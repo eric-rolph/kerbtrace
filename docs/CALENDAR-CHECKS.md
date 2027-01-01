@@ -4,7 +4,7 @@ A change that avoids a familiar pair of bends today can make the next few races 
 
 Drivers at Montréal describe how similar-looking chicanes need different approaches and how the hairpin exit matters all the way down the straight. The circuit preview identifies both the hairpin and the far chicane as passing opportunities. [Driver interviews](https://www.formula1.com/it-IT/latest/article/canada-preview-quotes-montreal.5wJpT4JUPPv3bXx5DGIwsQ) · [Formula 1 circuit preview](https://www.formula1.com/en/latest/article/canada-preview-the-stats-and-info-you-need-to-know.YOjSe1xmIUUsmYM4ogEAc)
 
-The sim circuit guide describes the sequence from the hairpin into the long straight. external source explains how the fastest line and AI corridors need separate checks. We checked exit demands and traffic separately. The thresholds below are Apex study choices. We did not drive either commercial simulator. sim circuit guide · reference model track AI tutorial
+Exit demands and traffic are checked separately. The thresholds below are internal study choices.
 
 ## Decision on 29 December 2026
 

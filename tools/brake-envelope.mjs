@@ -10,8 +10,8 @@ import { STOCK } from "../worker/public/js/car-setup.js";
 import { Sim, FLAG, STATUS, COMPOUND, TICK_RATE as HZ } from "../worker/public/js/sim.js";
 import { driverWheelIndices } from "../worker/public/js/telemetry.js";
 import { flatOval } from "./car_table.mjs";
-import { runApexProbe } from "./reference/apex-probe.mjs";
-import { brakeWindow } from "./reference/windows.mjs";
+import { runApexProbe } from "./probe/apex-probe.mjs";
+import { brakeWindow } from "./probe/windows.mjs";
 
 const ENTRY = 115, EXIT = 65, RAMP = .12, BLOCK = HZ / 50;
 const clamp = x => Math.max(0, Math.min(1, x));

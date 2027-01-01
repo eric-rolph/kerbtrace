@@ -59,9 +59,7 @@ on:
       - worker/public/js/haptics.js
       - worker/public/js/cockpit-feel.js
       - worker/public/js/guide-lap.js
-      - tools/reference/**
       - tools/car_table.mjs
-      - physics/references/**
       - physics/include/**
       - physics/build_wasm.sh
       - worker/public/js/sim.js
@@ -84,7 +82,7 @@ on:
         type: choice
         required: true
         default: regression
-        options: [regression, people, assist, gloves, gloves-extra, vehicle, grid, baseline, medical, crew, brakes, club, links, duel, launch, response, audit, reference, feedback, feet, browsers, pits, balance, setup-web, grid-web, review-web, layout, all]
+        options: [regression, people, assist, gloves, gloves-extra, vehicle, grid, baseline, medical, crew, brakes, club, links, duel, launch, response, feedback, feet, browsers, pits, balance, setup-web, grid-web, review-web, layout, all]
 
 permissions:
   contents: read
@@ -113,7 +111,7 @@ jobs:
         run: |
           baseline=(medical-0 medical-1 crew brakes club links duel)
           regression=(people vehicle grid)
-          extended=(assist gloves gloves-extra audit feedback feet-0 feet-1 browsers pits launch balance setup-web grid-web review-web layout)
+          extended=(assist gloves gloves-extra feedback feet-0 feet-1 browsers pits launch balance setup-web grid-web review-web layout)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             # Classify paths on the merge commit against its first parent. No PR
             # text or filenames are ever evaluated as shell or job names.
@@ -124,7 +122,7 @@ jobs:
                 .github/workflows/simulation-checks.yml)
                   cases+=("${baseline[@]}" "${regression[@]}" "${extended[@]}") ;;
                 tools/setup-sensitivity.mjs|worker/public/js/setup-trial.js|worker/public/setup-test/balance.wasm)
-                  cases+=(balance vehicle audit) ;;
+                  cases+=(balance vehicle) ;;
                 tools/cpu-regression.mjs)
                   cases+=(people vehicle grid) ;;
                 tools/pit-traffic.mjs|assets/tracks/rot-*/track.bin|worker/public/js/ai-race.js|worker/public/js/pit-lane.js|worker/public/js/pit-strategy.js|worker/public/js/pit-traffic.js|worker/public/js/rival-pace.js)
@@ -155,8 +153,8 @@ jobs:
                   cases+=(people assist gloves gloves-extra medical-0 medical-1) ;;
                 worker/public/js/crew-figures.js|worker/public/models/crew.bin)
                   cases+=(crew people assist gloves gloves-extra medical-0 medical-1 feet-0 feet-1) ;;
-                tools/reference/*|physics/references/*|tools/car_table.mjs|physics/include/*|physics/build_wasm.sh|physics/src/*|assets/practice/ar01.wasm|worker/public/js/sim.js|worker/public/js/car-data.js|worker/public/js/car-setup.js)
-                  cases+=(audit vehicle brakes club grid links duel feedback launch balance) ;;
+                tools/car_table.mjs|physics/include/*|physics/build_wasm.sh|physics/src/*|assets/practice/ar01.wasm|worker/public/js/sim.js|worker/public/js/car-data.js|worker/public/js/car-setup.js)
+                  cases+=(vehicle brakes club grid links duel feedback launch balance) ;;
                 worker/public/js/online-pedals.js)
                   cases+=(vehicle brakes club grid browsers) ;;
                 worker/public/js/online-world.js|worker/public/js/online-field.js|worker/public/js/online-race.js|worker/public/js/online-link.js|worker/public/js/online-bots.js|worker/public/js/online-motion.js|worker/public/js/online-controls.js)
@@ -173,7 +171,7 @@ jobs:
               medical) cases=(medical-0 medical-1) ;;
               feet) cases=(feet-0 feet-1) ;;
               response) cases=(links duel launch) ;;
-              people|assist|gloves|gloves-extra|vehicle|grid|crew|brakes|club|links|duel|launch|audit|reference|feedback|browsers|pits|balance|setup-web|grid-web|review-web|layout) cases=("$SUITE") ;;
+              people|assist|gloves|gloves-extra|vehicle|grid|crew|brakes|club|links|duel|launch|feedback|browsers|pits|balance|setup-web|grid-web|review-web|layout) cases=("$SUITE") ;;
               *) echo 'Invalid simulation suite' >&2; exit 2 ;;
             esac
           fi
@@ -195,16 +193,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # Record validation can inspect the measured commit just before
-          # the ledger entry. All other jobs need only the current tree.
-          fetch-depth: ${{ (matrix.test == 'audit' || matrix.test == 'reference') && 6 || 1 }}
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           package-manager-cache: false
       - run: npm ci --prefix worker --ignore-scripts --no-audit --no-fund
-        if: matrix.test != 'audit' && matrix.test != 'reference'
       - name: Prepare the pinned Playwright client for local Chrome
         if: matrix.test == 'setup-web' || matrix.test == 'grid-web' || matrix.test == 'review-web' || matrix.test == 'layout'
         run: npm ci --prefix tools --ignore-scripts --no-audit --no-fund
@@ -265,24 +260,6 @@ jobs:
               # Each half starts with an empty pose pool.
               node tools/foot-support.mjs "$out" 16 "$((16 * ${TEST#feet-}))" | tee -a "$GITHUB_STEP_SUMMARY"
               node tools/check-support.mjs "$out" "${TEST#feet-}" | tee -a "$GITHUB_STEP_SUMMARY"
-              ;;
-            audit|reference)
-              node --test tools/reference/*.test.mjs
-              args=()
-              if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then args+=(--protect-base); fi
-              if [[ "$TEST" == reference ]]; then args+=(--require-reference); fi
-              summary="$RUNNER_TEMP/reference.md"
-              status=0
-              node tools/reference/verify.mjs "${args[@]}" --report "$summary" --out "$out" || status=$?
-              # Keep the report on failed comparisons too. No uploads or write token.
-              if [[ -s "$summary" && -s "$out" ]]; then
-                cat "$summary" >> "$GITHUB_STEP_SUMMARY"
-                jq -c . "$out"
-              else
-                echo "No comparison available. Check calibration and verifier errors." >> "$GITHUB_STEP_SUMMARY"
-                exit 1
-              fi
-              exit "$status"
               ;;
             gloves|gloves-extra)
               opts=()

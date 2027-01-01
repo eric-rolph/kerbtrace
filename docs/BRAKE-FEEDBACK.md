@@ -18,14 +18,6 @@ At 100 km/h in a straight line on a wet test surface, these quantities moved in 
 
 Moving the balance forward in this manoeuvre made the fronts lock for longer. A single straight stop cannot identify the best setup in a turn.
 
-## Local reference
-
-The historical solo sample screen retained 66,301 moving samples from 12 reference model recordings. Requiring at least 0.4 s of uninterrupted filtered brake at or above 10% yielded 29 intervals totalling 55.00 s and 2,779 sampled instants. All interval medians rounded to 25% command. The per-interval duration runs from first through last timestamp. The sample count includes both endpoints.
-
-For every retained sample the pressure channels on each axle matched left to right. The rear pair's share of the four pressure readings equalled the 45% rear balance channel. Half the sum of all four readings equalled 0.75 times the filtered pedal. Both residuals were below 0.000001. Front tyre load share ranged from 45.75% to 54.81%, with sample median 50.46%. The calculation treats the four normalized wheel channels in front pair, rear pair order. No channel here measures actual pad torque.
-
-These comparisons concern the historical reference car 2012 car, dry running and one setting. The repeated low-pedal data give no basis to transfer the bias, pressure gain or tyre limits to the AR-01. Independent heavy stops, trail braking and wet runs remain open. The archive was read without launching or altering any simulator. No recordings are distributed.
-
 ## Reproducing the observer test
 
 Use the shared queue. From the repository root run `node tools/brake-report-check.mjs results.json` with a fresh output path. The public practice kernel starts with 9fce52b4. Use `node tools/lock-warning-check.mjs` with the tools dependencies and Chrome to inspect the instrument separately.

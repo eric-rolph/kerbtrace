@@ -4,24 +4,22 @@
 
 ## What we can measure
 
-The comparison uses the installed sim control configuration, reference model’s Logitech G27 profile, another sim’s G27 paddle profile, the race files and the local telemetry review. We checked control labels and public settings. They show what a simulator exposes somewhere in its product. They cannot establish an active binding, hardware support on this PC or eligibility in a particular Formula car. Profiles span different classes. An ignition switch in a simulator does not establish that the driver of every car can restart unaided.
+The table prioritizes driver tasks across launches, braking, power management, aero, pit stops, feedback and season continuity. Each gap lists how it is verified.
 
-The table prioritizes tasks a driver might attempt. Each gap has a way to check it. No installed game had to run for this survey.
-
-| Task | Local reference evidence | What Apex can do and what remains |
-|---|---|---|
-| Stage a launch | All three expose clutch input. sim lists a second clutch and launch assist. reference model has separate automatic clutch settings. | Apex uses a low-speed auto-clutch and brake hold. Measure pressure, bite and release against shaft and rear speed before adding independent paddles. Preserve accessible starts and the separate jump-start rule. |
-| Brake while turning | Each exposes forward and rearward balance adjustment. The reference model profile includes an axis. | Apex sets bias on the grid. Live adjustment needs an input recorded at an exact tick, bounded changes, dashboard feedback and identical replay in the browser and referee. Test straight and turning locks separately. |
-| Recover from a spin | All three expose neutral and reverse. | Apex can select reverse at rest and return to first. Test rollback, a held shift, a disconnected device and a low-speed impact. Neutral and clutch work belong together. |
-| Control the rear axle | sim lists differential phases, engine braking and traction settings. another sim exposes six traction presets. | Separate input help from mechanical setup. The unranked setup test varies roll balance and coast lock. Compare rear slip, yaw and turn exit speed at matched inputs before adding another setting. |
-| Manage power | sim lists fuel mixture and boost controls. reference model exposes momentary and stepped boost. | Apex has a battery, limited recovery and electric deployment. The vehicle model includes a fixed fuel mass. A changing fuel load would need a consumption model, centre-of-mass updates, HUD, strategy and repeatable long runs. |
-| See in changing weather | sim exposes visor and wiper controls. reference model lists wipers. | The open cockpit has a visor clear action. Check clearing, wet reflections, spray, rear visibility and ability to see the next braking marker together. |
-| Operate aero | reference model has front and rear flap controls. another sim lists DRS. | Apex controls both wings. Compare commanded state, eligibility, actual travel, lift and drag on brake application, on a wet straight and in replay. |
-| Plan a stop | two reference models have distinct service requests, menu controls and limiters. | The request and limiter are separate in Apex. Test a cancelled stop, tyre change, pit queue, speeding and a release into traffic against the saved race report. |
-| Feel steering load | reference model exposes filter, minimum torque and per-car strength. Both G27 profiles offer a force feedback reset. | Compare [Apex steering](FFB.md) with a real trace from the same wheel, range and gain. Include loss of focus, reconnect, saturation and return from a practice point. Driver perception remains unverified. |
-| Repeat a mistake | sim separates saving a point and returning to it. | A Free running point now restores the car before the next turn. The time, entry, apex and exit comparisons use that same point. Try arbitrary end gates and linked corners after the single-turn workflow has driver feedback. |
-| Run a season | The 22 installed sim AI definitions include calendars, caution, start and tyre-rule fields. | The six-round Apex season can resume. Add configurable calendars, starts and tyre requirements in stages. Test interrupted rounds, ties and opponent continuity. |
-| Explain a finish | The local reference model practice results expose fuel and tyre fields. The sessions contain no actual service examples. | Apex saves wheel life, stops, interruptions, penalties and classification. Verify a full race with two services, a flag and a timing dispute independently. |
+| Task | What the sim can do and what remains |
+|---|---|
+| Stage a launch | Uses a low-speed auto-clutch and brake hold. Measure pressure, bite and release against shaft and rear speed before adding independent paddles. Preserve accessible starts and the separate jump-start rule. |
+| Brake while turning | Sets bias on the grid. Live adjustment needs an input recorded at an exact tick, bounded changes, dashboard feedback and identical replay in the browser and referee. Test straight and turning locks separately. |
+| Recover from a spin | Can select reverse at rest and return to first. Test rollback, a held shift, a disconnected device and a low-speed impact. Neutral and clutch work belong together. |
+| Control the rear axle | Separate input help from mechanical setup. The unranked setup test varies roll balance and coast lock. Compare rear slip, yaw and turn exit speed at matched inputs before adding another setting. |
+| Manage power | Has a battery, limited recovery and electric deployment. The vehicle model includes a fixed fuel mass. A changing fuel load would need a consumption model, centre-of-mass updates, HUD, strategy and repeatable long runs. |
+| See in changing weather | The open cockpit has a visor clear action. Check clearing, wet reflections, spray, rear visibility and ability to see the next braking marker together. |
+| Operate aero | Controls both wings. Compare commanded state, eligibility, actual travel, lift and drag on brake application, on a wet straight and in replay. |
+| Plan a stop | The request and limiter are separate. Test a cancelled stop, tyre change, pit queue, speeding and a release into traffic against the saved race report. |
+| Feel steering load | Compare [steering output](FFB.md) with a real trace from the same wheel, range and gain. Include loss of focus, reconnect, saturation and return from a practice point. Driver perception remains unverified. |
+| Repeat a mistake | A Free running point now restores the car before the next turn. The time, entry, apex and exit comparisons use that same point. Try arbitrary end gates and linked corners after the single-turn workflow has driver feedback. |
+| Run a season | The six-round season can resume. Add configurable calendars, starts and tyre requirements in stages. Test interrupted rounds, ties and opponent continuity. |
+| Explain a finish | Saves wheel life, stops, interruptions, penalties and classification. Verify a full race with two services, a flag and a timing dispute independently. |
 
 ## Wet starts need a separate control
 
@@ -45,7 +43,7 @@ The corresponding speeds on the straight test oval were 32.12 and 15.17 km/h. Bo
 
 ## Repeating a driver’s own approach
 
-sim’s practice documentation describes restoring a car and track and briefly blending the controls. In [Apex Free running](DRIVING-GUIDE.md#repeat-your-own-approach), the scope is a clean car on the existing course. The car is reconstructed from a private copy of applied ticks, track, setup, colliders and surface. Check the exact car hash before and after installing it. The camera, trackside world and physical wheel are outside the saved state. Steering eases in for 150 ms on digital and stick controls. The driver supplies all new pedal inputs. The physical wheel stays direct.
+In [Free running](DRIVING-GUIDE.md#repeat-your-own-approach), drivers can save a clean point and return to it on the existing course. The car is reconstructed from a private copy of applied ticks, track, setup, colliders and surface. Check the exact car hash before and after installing it. The camera, trackside world and physical wheel are outside the saved state. Steering eases in for 150 ms on digital and stick controls. The driver supplies all new pedal inputs. The physical wheel stays direct.
 
 | Scripted Club Turn 1 from tick 1,100 | Dry | Wet |
 |---|---:|---:|
