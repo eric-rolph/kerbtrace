@@ -338,7 +338,7 @@ export const FEET = Object.freeze({ release: 0.7, held: 0.10, squeeze: 0.9, touc
  * Fill `out` with the speed a driver of this `grip` dares at every sample, before the engine has its say. `feet`: how
  * quickly he lets the brake go and opens the throttle; without it both work like switches (the author's reference lap).
  */
-export function speedsFor(geom, line, grip, style = EVEN, wet = false, out = new Float64Array(geom.S), feet = null) {
+export function speedsFor(geom, line, grip, style = EVEN, wet = false, out = new Float64Array(geom.S), feet = null, brakingOnly = false) {
   const limits = performanceOf(line.carModel), { brakingAt } = limits;
   const S = geom.S, seg = line.len, k = line.kappa, side = cornerShare(grip, style);
   const brk = BRAKE * grip ** 1.5 * style.brake, ex = EXIT * grip * grip * style.exit;
@@ -351,6 +351,9 @@ export function speedsFor(geom, line, grip, style = EVEN, wet = false, out = new
     if (brakes) out[j] = v;
     if (feet) foot = brakes ? Math.min(1, foot + seg[j] / Math.max(5, v) / feet.release) : feet.held;
   }
+  // Joining a second lane after the apex, the driver already has his
+  // exit speed. Only the bends ahead can require him to slow down.
+  if (brakingOnly) return out;
   for (let i = 0, foot = 1; i < 2 * S; i++) {
     const j = i % S, n = (j + 1) % S, v0 = out[j], g = sideGrip(v0, wet, limits), use = Math.min(1, (v0 * v0 * Math.abs(k[n])) / (side * g));
     const v = Math.sqrt(v0 * v0 + 2 * seg[j] * (0.5 + ex * foot * g * (feet ? Math.sqrt(1 - use) : Math.sqrt(1 - use * use))));

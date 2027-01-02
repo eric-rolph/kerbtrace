@@ -196,10 +196,14 @@ export class RivalDriver {
     }
 
     // ---- Where to: a point of his path some way ahead, and the bend that leads there
-    const lane = wish.lane, free = lane !== lane, look = Math.max(6.5, ((CAR.model ? .415 : .33) + .05 * this.smooth) * v);
+    const wetClass = this.wet && !!CAR.model;
+    const lane = wish.lane, free = lane !== lane, look = Math.max(6.5, ((wetClass ? .475 : CAR.model ? .415 : .33) + .05 * this.smooth) * v);
     const ease = wish.quick ? 3.4 : wish.pass ? 2.8 : 1.9 + 0.5 * (1 - this.smooth), here = P.off[i] * this.onIt + this.lane * (1 - this.onIt);
     if (this.onIt > 0.999 && !free) this.lane = here, this.laneV = 0;
-    this.onIt = clamp(this.onIt + (free ? 1 : -1) * DT * (free ? 0.9 : 1.6), 0, 1);
+    // Blending back by one lane in 1.1 seconds can ask for more than a
+    // full g sideways just as the field brakes at the end of a wet straight.
+    const rate = free ? (wetClass ? .56 : .9) : (wetClass && !wish.quick ? 1.25 : 1.6);
+    this.onIt = clamp(this.onIt + (free ? 1 : -1) * DT * rate, 0, 1);
     if (!free) {
       const a = clamp(ease * ease * (lane - this.lane) - 2 * ease * this.laneV, -7, 7);
       this.laneV += a * DT; this.lane += this.laneV * DT;
@@ -297,7 +301,8 @@ export class RivalDriver {
         if (!CAR.tc && this.slip > 0.07) gas *= clamp(1 - (this.slip - 0.07) * 8, 0.2, 1);
         const full = Math.abs(v * yaw) / (grip * wish.grip * wish.grip * HOLDS[this.wet ? 1 : 0]);
         if (full > 0.95 && v > 15) gas *= clamp(1 - (full - 0.95) * 5, 0.2, 1);
-        if (loose > -0.02) gas *= clamp(1 - (loose + 0.02) * 9, 0.1, 1);
+        const lift = wetClass && gt && this.slide * yaw < 0 ? .032 : .02;
+        if (loose > -lift) gas *= clamp(1 - (loose + lift) * 9, 0.1, 1);
       }
     }
     // A front wheel that stands does not steer either: off the brake until it turns. In a bend much less of it afterwards, and a little less each time it stands again

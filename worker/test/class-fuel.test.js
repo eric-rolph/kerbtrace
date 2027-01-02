@@ -46,6 +46,7 @@ describe("GT fuel strategy", () => {
     expect(half.fueling).toBe(true);
     expect(half.fuelProgress).toBeCloseTo(.5);
     expect([...half.cornerProg]).toEqual([1, 1, 1, 1]);
+    expect(pit.filterInputs({ throttle: 1, brake: 0 }, 0)).toMatchObject({ throttle: 0, brake: 1 });
     const other = box(6, 0, false);
     other.pit.copyVisit(pit);
     expect(other.step(0).fuelProgress).toBeCloseTo(.5);

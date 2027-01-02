@@ -440,8 +440,13 @@ export function buildTrackKinematics(track) {
   return geom;
 }
 
+function laneSpeeds(geom, wet, carModel) {
+  const line = { kappa: geom.kappa, len: geom.segLen, carModel };
+  return speedsFor(geom, line, .97, undefined, wet, undefined, null, carModel >= 2);
+}
+
 function measureCircuit(track, geom, carModel) {
-  const { S, kappa, segLen } = geom;
+  const { S } = geom;
   // How a good club driver gets round: the time from any place to any other, for gaps in seconds
   for (const wet of [false, true]) {
     const line = racingLine(track, geom, wet, 1, carModel), speeds = new Float64Array(S), cum = new Float64Array(S);
@@ -453,7 +458,7 @@ function measureCircuit(track, geom, carModel) {
     }
     geom[wet ? "baseWetSpeeds" : "baseDrySpeeds"] = speeds;
     // When pinched off line there may be no room to open the next turn.
-    geom[wet ? "laneWet" : "laneDry"] = speedsFor(geom, { kappa, len: segLen, carModel }, 0.97, undefined, wet);
+    geom[wet ? "laneWet" : "laneDry"] = laneSpeeds(geom, wet, carModel);
     geom[wet ? "cumWetTime" : "cumDryTime"] = cum;
     // The author's lap, driven like a time trial from standstill
     geom[wet ? "refWetMs" : "refDryMs"] = authorMs(track, geom, wet, carModel) + standingLossMs(track, geom, wet, carModel);
@@ -940,7 +945,7 @@ export class AIRaceManager {
       minGapAheadSec: Infinity,
     };
     // The place a car is in, for everything that looks at its neighbours
-    this._env = { line: 0, idx: 0, maxLat: 4, agg: 0.5, caution: 0.8, gapLat: 2.5, toCorner: 0, turn: 0, cornerNear: false, lap1: false, kappa: 0, slipSide: 1 };
+    this._env = { line: 0, idx: 0, projected: false, maxLat: 4, agg: 0.5, caution: 0.8, gapLat: 2.5, toCorner: 0, turn: 0, cornerNear: false, lap1: false, kappa: 0, slipSide: 1 };
     // Bends added up, for the mean bend over a piece of road
     this._bends = new Float64Array(this.geom.S + 1);
     for (let i = 0; i < this.geom.S; i++) this._bends[i + 1] = this._bends[i] + this.geom.kappa[i];
@@ -968,6 +973,7 @@ export class AIRaceManager {
     this._nearestScratch = [];
     this._nearestPool = Array.from({ length: GRID_MAX }, () => ({
       id: "",
+      carModel: 0,
       dist: 0,
       pan: 0,
       doppler: 1,
@@ -1678,9 +1684,9 @@ export class AIRaceManager {
     c.paceMs = p.lapMs;
     if (c.carModel >= 2 && c.carModel !== this.carModel) {
       // When forced off line each GT has its own braking distance.
-      const maps = this._otherLines ??= [], { kappa, segLen } = this.geom;
+      const maps = this._otherLines ??= [];
       c.otherLine = maps[2 * c.carModel + Number(this.wet)] ??= {
-        lane: speedsFor(this.geom, { kappa, len: segLen, carModel: c.carModel }, .97, undefined, this.wet),
+        lane: laneSpeeds(this.geom, this.wet, c.carModel),
         straight: straightsAhead(this.geom, racingLine(this.track, this.geom, this.wet, 1, c.carModel)),
       };
     }
@@ -3881,6 +3887,7 @@ export class AIRaceManager {
       c.stoodSec = c.v < 0.3 && c.backing <= 0 && this.phase === "racing" ? c.stoodSec + dt : 0;
       if (c.backing > 0) { this._backUp(c, sample, halfW, dt); continue; }
       env.idx = sample.idx;
+      env.projected = !!c.carModel && !real;
       env.line = baseLine;
       env.maxLat = maxLat;
       env.agg = effAgg;
@@ -4062,7 +4069,12 @@ export class AIRaceManager {
       const slip = this._stepMistake(c, i, env, sample, halfW, dt);
       if (c.retired || c.spinTimer > 0) continue;
       if (slip !== 0 && !obs.hasSqueeze) {
-        if (c.slipKind === SLIP_WIDE) desiredLat = clamp(-env.slipSide * (halfW + 0.5), -(halfW + 0.7), halfW + 0.7);
+        if (c.slipKind === SLIP_WIDE) {
+          // Missing a class car's apex by a lane is enough to open the door.
+          // A target across the entire road cuts across the cars behind.
+          const wide = c.carModel ? baseLine - env.slipSide * 2.8 : -env.slipSide * (halfW + 0.5);
+          desiredLat = clamp(wide, -(halfW + 0.7), halfW + 0.7);
+        }
         else desiredLat = clamp(desiredLat - env.slipSide * 2.4, -maxLat, maxLat);
         onLine = false;
       }
@@ -4254,7 +4266,18 @@ export class AIRaceManager {
       const soft = 3.7 + prof.smoothness * 0.8, damp = soft + (6 - soft) * c.onIt;
       // He turns for the mean of the road from here to a good half second ahead: early and slowly, as people do
       const step = c.v / this.geom.avgStep, turnIn = c.v * c.v * (sample.kappa - this._bend(at - 0.1 * step, at + 0.6 * step + 0.5));
-      const laneAx = clamp(latErr * stiff + (ffV - c.vLat) * damp + turnIn, -16, 16);
+      let laneAx = clamp(latErr * stiff + (ffV - c.vLat) * damp + turnIn, -16, 16);
+      if (c.carModel && !real && !onLine && latErr * sample.kappa > 0) {
+        // The outside lane may be free but much of the lateral grip is
+        // already committed to the turn. Leave enough distance to catch
+        // the outward motion before arriving in that lane.
+        const sign = Math.sign(latErr);
+        const corner = Math.abs(sample.kappa) * c.v * c.v / Math.max(.5, 1 + sample.kappa * c.lat);
+        const spare = Math.max(.5, .9 * grip * performanceOf(c.carModel).lateralAt(c.v, this.wet) - corner);
+        const room = Math.max(0, Math.abs(latErr) - .22 * Math.max(0, sign * c.vLat));
+        const across = Math.min(3.8, Math.sqrt(2 * room * spare));
+        laneAx = sign * clamp(damp * (across - sign * c.vLat), -16, sign * laneAx);
+      }
       c.draftLevel = slipstream;
       if (real) this.field.ask(real, c, env, obs, targetV, plainV, plainMul, onLine);
       else driveRival(c, dt, this.wet, sample, demand, laneAx, grip, launch, motor);
@@ -4450,7 +4473,8 @@ export class AIRaceManager {
       const width = own ? own.halfWidth + other.halfWidth - 2 * CAR_HALF_W : 0;
       const length = own ? own.halfLength + other.halfLength - 2 * CAR_HALF_L : 0;
       const inLane = absDLat < 2.2 + width;
-      if (inLane || Math.abs(dLat + (oVLat - c.vLat) * tLook) < 2.1 + width) {
+      const future = dLat + (oVLat - c.vLat) * tLook;
+      if (inLane || Math.abs(future) < 2.1 + width || (env.projected && future * dLat < 0)) {
         const bold = c.stalkIdx === oi && c.stalkDist > 250; // he has studied this gearbox for a while
         const stands = stuck && oV < 1;
         if (stands && absDLat < 1.9 && ds < obs.standDs) obs.standDs = ds;
@@ -4462,7 +4486,14 @@ export class AIRaceManager {
         const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet, c.carModel) * (1.06 - 0.22 * env.caution);
         // Closer than that already: hold the gap, behind the player open it again
         let vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
-        if (c.carModel === 1 && c.atkOn && c.atkIdx === oi && !isPlayer && ds > room && oAx > 0)
+        if (env.projected && oi >= 0 && !stuck && ds < room + 3 && oV > 8) {
+          // Distance around the inside arc is shorter. Matching the leading
+          // car's wheel speed can still take us into its rear quarter.
+          const arc = (1 + env.kappa * c.lat) / Math.max(.5, 1 + env.kappa * oLat);
+          if (arc < 1) vSafe *= arc;
+          if (ds < room) vSafe = Math.max(0, vSafe - Math.min(3, .8 * (room - ds)));
+        }
+        if (c.carModel && c.atkOn && c.atkIdx === oi && !isPlayer && ds > room && oAx > 0)
           vSafe += .25 * Math.min(oAx, 2); // follow his acceleration through the next control interval
         // On a rolling green the rows are closer than the first-lap margin.
         // Everyone sees the same signal. Spend only the spare gap for the
@@ -4492,8 +4523,18 @@ export class AIRaceManager {
       }
     }
 
+    // A driver arriving late on the inside has yet to get his front axle
+    // past the rear wheels ahead. Without a move on, let the leader
+    // take the corner instead of diving past on the shorter arc.
+    if (env.projected && oi >= 0 && !stuck && !c.atkOn && env.cornerNear &&
+        ds > 3.2 && ds < 9 && absDLat > 1.8 && oV > 10 && env.kappa * dLat > 0) {
+      const arc = (1 + env.kappa * c.lat) / Math.max(.5, 1 + env.kappa * oLat);
+      const approach = Math.max(0, ds - 6) * .7;
+      obs.cornerCap = Math.min(obs.cornerCap, oV * arc + approach);
+    }
+
     // Beside us; nose to tail in the same lane is something else
-    const near = isPlayer ? 6.4 : RIVAL_NEAR;
+    const near = isPlayer ? 6.4 : env.projected ? 5.8 : RIVAL_NEAR;
     // A GT on our inside may draw level during the coming half second.
     // Keep the lane before turn-in, while the rear tyres are still settled.
     if (c.carModel >= 2 && oi >= 0 && c.braking > .15 && absDLat > 1.5 &&
@@ -4516,8 +4557,9 @@ export class AIRaceManager {
           if (ds > -3.2 && left < 2.5) obs.speedCap = Math.min(obs.speedCap, Math.max(0, oV - 2 - (2.5 - left) * 4));
         }
         if (c.shy > c.shyLift && ds > -3.2) obs.speedCap = Math.min(obs.speedCap, Math.max(0, oV - 3.5));
-      } else if (absDLat < env.gapLat) {
-        const safe = clamp(oLat + side * env.gapLat, -env.maxLat, env.maxLat);
+      } else if (absDLat < env.gapLat + (env.projected ? .6 : 0)) {
+        const closing = env.projected ? clamp((oVLat - c.vLat) * side * .3, 0, .8) : 0;
+        const safe = clamp(oLat + side * (env.gapLat + closing), -env.maxLat, env.maxLat);
         obs.squeezeLat = obs.hasSqueeze ? 0.5 * (obs.squeezeLat + safe) : safe;
         obs.hasSqueeze = true;
       }
@@ -4643,7 +4685,7 @@ export class AIRaceManager {
       // Under attack himself: battery on the straight, and the last one to brake
       const beside = obs.sideBlockedL || obs.sideBlockedR;
       if (!env.lap1 && beside) c.late = c.spare * (0.25 + 0.55 * c.nerve) * (this.wet ? 0.6 * obs.lateBrakeShare : 1) * (this._ghostPlayer || obs.hunterIdx !== PLAYER ? 1 : 0.6);
-      if ((beside || (obs.hunterDs < c.v * 0.5 && obs.hunterV > c.v - 0.5)) && c.profile.defensiveBias > 0.55 && env.toCorner > 60 && Math.abs(env.kappa) < 0.006 && c.energy > 0.2) c.boostOn = true;
+      if (!c.carModel && (beside || (obs.hunterDs < c.v * 0.5 && obs.hunterV > c.v - 0.5)) && c.profile.defensiveBias > 0.55 && env.toCorner > 60 && Math.abs(env.kappa) < 0.006 && c.energy > 0.2) c.boostOn = true;
       if (c.atkCool > 0 || oi === NOBODY || (oi === PLAYER && this._peaceSec > 0)) return NaN;
       // Choose the lane before loading up the front axle. Snapping across
       // a lane after the brake has bitten can pitch a short car into a spin.
@@ -4659,7 +4701,8 @@ export class AIRaceManager {
       // A cup car closing by a metre a second cannot wait for the sort
       // of run a single-seater gets on deployment. Leave the tow in time
       // to clear the rear bumper without spending the run on the brakes.
-      const run = c.carModel === 1 && closing > .65 && obs.aheadDs < 10 + 3 * closing;
+      const run = c.carModel === 1 ? closing > .65 && obs.aheadDs < 10 + 3 * closing
+        : c.carModel >= 2 && closing > 1 && obs.aheadDs < 10 + 2.5 * closing;
       if (!(run || closing > 2.2 || c.stalkDist > need * (oi === PLAYER ? stalkMul : 1))) return NaN;
       if ((c.atkLook -= dt) > 0) return NaN; // ten times a second is often enough to think about it
       c.atkLook = 0.1;
@@ -4701,9 +4744,10 @@ export class AIRaceManager {
       // Stay in the tow until it is time to get alongside for the corner, unless there is a run on him
       if ((c.atkLook -= dt) <= 0) { c.atkLook = 0.1; c.atkSees = this._reach(c, env, ds, oV); c.atkWay = this._toBrake; }
       const at = c.atkSees, run = c.carModel === 1 ? closing > .5 && ds < 9 + closing * 2.8
+        : c.carModel >= 2 ? closing > .8 && ds < 9 + closing * 2.3
         : closing > 2 && ds < 9.5 + closing * 1.1;
       // A car on the full physics needs a second and a half to get across, so he pulls out that much earlier
-      const timeAcross = this.field?.seat(c.idx) ? (c.carModel === 1 ? 2.05 : 1.6) : 1;
+      const timeAcross = this.field?.seat(c.idx) ? (c.carModel === 1 ? 2.05 : c.carModel ? 1.9 : 1.6) : 1;
       if (!run && c.atkWay > timeAcross * c.v) return oLat;
       const inside = env.turn > 0 ? -1 : 1, want = env.gapLat + (player ? 0.75 : 0.35), bold = player ? 1 + 1.6 * c.nerve : 3 + 2 * c.nerve;
       // The inside of the next corner if there is room for a car, otherwise round the outside, but only level with him
@@ -5227,7 +5271,7 @@ export class AIRaceManager {
         slot.dist = dist;
         slot.pan = pan;
         slot.doppler = doppler;
-        slot.carModel = c.carModel;
+        slot.carModel = c.carModel ?? 0;
         slot.rpm = c.rpm;
         slot.throttle = c.throttle;
         slot.speed = c.v;
@@ -5242,7 +5286,7 @@ export class AIRaceManager {
 
     if (nearest.length > 1) {
       nearest.sort((a, b) => a.dist - b.dist);
-      if (nearest.length > HEARD_MAX) nearest.length = HEARD_MAX; // as many voices as there are (rival-loops.js)
+      if (!this.carModel && nearest.length > HEARD_MAX) nearest.length = HEARD_MAX;
     }
     return this._syncOut;
   }
@@ -5504,7 +5548,7 @@ export class AIRaceManager {
       slot.brake = c.brake;
       slot.throttle = c.throttle;
       slot.brakeGlow = c.brakeGlow;
-      slot.carModel = c.carModel;
+      slot.carModel = c.carModel ?? 0;
       slot.rpm = c.rpm;
       slot.gear = c.gear;
       slot.spinTimer = c.spinTimer;

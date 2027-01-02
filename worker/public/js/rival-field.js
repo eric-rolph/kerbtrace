@@ -132,7 +132,7 @@ export class RivalField {
     w.cap = target < plain - 0.05 ? target : Infinity;
     w.lane = onLine ? NaN : c.targetLat;
     w.quick = obs.evadeDs < Infinity || obs.hasSqueeze;
-    w.pass = c.carModel === 1 && c.atkOn && !onLine;
+    w.pass = !!c.carModel && c.atkOn && !onLine;
     // Round somebody who hardly moves, away from his own line: with less than he would dare there on a free road
     if (obs.evadeDs < Infinity) { const calm = race.wet ? 0.84 : 0.92; w.mul *= calm; w.grip *= calm; }
     else if (!onLine && race.wet) {
@@ -184,10 +184,11 @@ export class RivalField {
       const room = other ? spec.halfLength + other.halfLength + .9 : 5.3;
       if (d < 16 && Math.abs(aside) < 2.5 + width) behind = true;
       if (Math.abs(aside) > 2.25 + width && Math.abs(soon) > 1.95 + width && !(d > 4.6 && Math.abs(lat - c.targetLat) < 1.8 + width)) return;
-      // A low-power car needs the tow to arrive alongside. Hold a closer
-      // gap only while both are accelerating and setting up the pass.
-      const tow = c.carModel === 1 && c.atkOn && ax > 0 && c.draftLevel > .1;
-      const spare = d - room - (tow ? .035 : .06) * c.v - (race.wet ? 1 : 0), closing = c.v - v;
+      // Hold a closer gap only while both are accelerating and setting up
+      // the pass. The heavier GT keeps a larger margin than the cup car.
+      const tow = c.carModel && c.atkOn && ax > 0 && c.draftLevel > .1;
+      const margin = !tow ? .06 : c.carModel === 1 ? .035 : .045;
+      const spare = d - room - margin * c.v - (race.wet ? 1 : 0), closing = c.v - v;
       const need = closing > 0 ? closing * closing / (2 * Math.max(1, d - room)) : 0; // m/s² to be as slow as he is on reaching him
       if (spare > 1 + 1.2 * Math.max(0, closing) && need < 6) return;
       most = Math.min(most, Math.min(tow ? 2 : 0, ax) * 0.9 - Math.max(3.2 * closing, 1.2 * need) + 2.5 * spare);

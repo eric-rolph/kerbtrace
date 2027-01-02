@@ -19,6 +19,48 @@ Then `node tools/race_batch.mjs` for places, passes, contacts and retirements at
 
 **A good race** (our own targets, estimates until people have judged them): 60 to 80 % of the time somebody within a second ahead; 0.2 to 0.5 passes a car and lap; under 0.1 touches a car and lap; one to three places between grid and flag; a field 1.5 to 2.5 s a lap long. Few passes and a high share of company is a procession; many passes and many touches is a brawl.
 
+## Check the cup and mixed GT grid
+
+Run `node tools/car_table.mjs` after rebuilding the kernel, then `node tools/car_table.mjs --check`. The first command measures all nine cars. The second compares the GT and cup tables exactly and checks the single-seater against its existing limits. Stage the same kernel in `assets/practice/ar01.wasm` before driving. A mismatch stops the solo comparison.
+
+**Solo balance, 2 January 2027 UTC.** Queue the following as separate short measurements with `--alone`. Keep the generated reports outside the checkout.
+
+```sh
+node tools/gt-balance.mjs --tracks gp,club --json ../gt-fixed.json
+node tools/gt-balance.mjs --tracks rot-916940,rot-916936 --json ../gt-rotation.json
+```
+
+Use the same Pro driver, level 72, seed 7, in every GT. Start at the same station with the dry tyre, no traffic and no forced mistakes. The driver follows each model's measured limits. Count the first flying lap after the standing lap. Reject any error, spin, excursion, broken limit or damage. The report gives both times, the model, course hash, speed extrema, distance to the slowest corner and corrections. Count opposing rear slip above 0.072 radians at over 6 m/s. Group corrections less than 0.25 s apart.
+
+Kernel `7f290437066f` completed all 28 flying laps. Among six rotations, 916940 and 916936 gave the lowest and highest absolute heading change per kilometre, 3.6 and 8.0 radians. Five corrections occurred on the faster road. The slowest four-lap sum was 1.777% above the quickest. The 0.3% balance goal remains open. Repeat on the next build with the driver unchanged.
+
+| Model | GP s | Club s | 916940 s | 916936 s | Sum s |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 92.6750 | 56.6275 | 111.6150 | 95.8450 | 356.7625 |
+| 3 | 91.7175 | 55.8425 | 110.7000 | 94.5150 | 352.7750 |
+| 4 | 91.9400 | 55.8725 | 111.0950 | 94.7375 | 353.6450 |
+| 5 | 93.4550 | 56.9050 | 112.5650 | 96.1200 | 359.0450 |
+| 6 | 92.2700 | 56.2550 | 111.3775 | 95.2950 | 355.1975 |
+| 7 | 92.8900 | 56.6075 | 112.1200 | 95.6325 | 357.2500 |
+| 8 | 92.8175 | 56.4725 | 111.8975 | 95.3975 | 356.5850 |
+
+**In traffic.** Run `node tools/race_batch.mjs --model 1 --tracks assets/tracks/club/track.bin,assets/tracks/gp/track.bin --laps 2 --seeds 1 --levels pro --cars 7 --shares 1 --real --json ../cup.json`. Use model 2 for seven GTs, then add `--wet --start rolling`. Use `--cars 21` for a full grid. The middle driver stands in for a human, targeting 107.5% of the reference time. Count a pass only when the order reverses from over four metres ahead to over four metres behind. Inspect the per-car rows for time in the tow, time within a second ahead, gear, speed, braking and turning over 250 ms, stops and litres at the flag. A spin can produce several apparent passes. Check those first.
+
+- Starting a moving rival with stationary wheels caused two spins in a wet GP. Set the grid pose, then call `SimCar.setRolling` for the rival at release or pit exit. The player drives the formation. On `ce99242a1a81`, wet Club and GP together gave four passes and no contacts, spins or excursions. At green the speeds were 59.02 and 126.78 km/h.
+- A GT can point further into a turn than its steady steering limit while the rear slides. Allow the front wheels to follow their direction of travel during the correction. Check both fast exits on 916939 and the heavy braking into the first GP turn with a closing car inside.
+- Check `worker/test/class-rivals.test.js`, `class-fuel.test.js` and `class-pit-stops.test.js` for a sorted grid, resuming live seats, red flags, forecast, crew hub positions, service order and fuel exhaustion. GT starts with 110 litres. Use 2.9 litres per 5 km driven. Time penalties come first, tyres and repairs next, then 2 litres per second to fill. Litres affect race strategy and stop time only. The cup has no fuel service.
+
+**Full physics, 2 January 2027 UTC.** Kernel `7f290437066f`, 21 drivers, seed 1, Pro, two laps. All eight runs finished without a spin, excursion, barrier strike or retirement. Each pair of numbers gives Club then GP. Time close counts samples with another car up to one second ahead.
+
+| Grid | Start | Passes | Touches | Time close | Median flying lap, s |
+|---|---|---:|---:|---:|---:|
+| Cup | Dry standing | 12 / 8 | 3 / 2 | 80% / 78% | 69.61 / 114.16 |
+| Cup | Wet rolling | 9 / 16 | 0 / 0 | 72% / 67% | 82.08 / 129.17 |
+| GT | Dry standing | 2 / 4 | 0 / 1 | 76% / 79% | 58.49 / 94.10 |
+| GT | Wet rolling | 1 / 4 | 0 / 0 | 63% / 63% | 72.35 / 110.18 |
+
+The first wet GP runs spun four cup cars and two GTs. The return to the racing line took 1.11 s, enough to demand over 1 g sideways across a 2.6 m lane. Looking further ahead and taking 1.79 s to rejoin let the drivers settle before braking. GT drivers also ease the throttle earlier as the tail slips in the wet. The cup reached 0.24 dry and 0.30 wet passes per driver per lap. GT reached 0.07 dry and 0.06 wet, short of the suggested range. Recheck after balancing, with different grids and longer races. Headless tests leave human driving and enjoyment unverified.
+
 ## Do we line up and launch fairly?
 
 Run from the repository root with the checked-in practice kernel. The batch copies the circuits into memory and turns on the launch clutch in that copy. It drives at 400 Hz. The gas, brakes and steering go through the player's car.

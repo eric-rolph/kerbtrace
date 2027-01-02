@@ -16,7 +16,7 @@ import { lineUp, placeCar, suspend } from "../public/js/race-restart.js";
 import { restartTyres } from "../public/js/race-restart-view.js";
 import { gridOf, keepRace, resumeRace, wayOn } from "../public/js/race-save.js";
 import { rivalGear } from "../public/js/rival-dynamics.js";
-import { authorMs, boostAccel, engineAccel, racingLine, solvePace, straightsAhead } from "../public/js/rival-pace.js";
+import { authorMs, boostAccel, cornerShare, cornerSpeed, engineAccel, racingLine, solvePace, speedsFor, straightsAhead } from "../public/js/rival-pace.js";
 import { FLAG, Sim } from "../public/js/sim.js";
 import { parseTrack } from "../public/js/track.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
@@ -54,6 +54,24 @@ function drive({ sim, race }, ticks) {
 }
 
 describe("class fields", () => {
+  it.each([[0, 10], [1, 21], [2, 21], [8, 21]])("reports the nearest eligible engines for model %i", (carModel, count) => {
+    const race = new AIRaceManager(track), set = { ...options, carModel, gridSize: 22 };
+    const { playerPose } = race.setupRace(buildLocalFallbackGrid(set), set);
+    const hear = () => race.syncVisuals(1 / 60, playerPose.pos, [0, 0, 0, 1], [0, 0, 0], 0).nearestAudio;
+    race.rivalAudioRange = 1000;
+    const field = new Map(race.cars.map(c => [c.profile.id, c.carModel ?? 0]));
+    const voices = hear();
+    expect(voices).toHaveLength(count);
+    expect(new Set(voices.map(v => v.id)).size).toBe(count);
+    for (const [i, v] of voices.entries()) {
+      expect(v.carModel).toBe(field.get(v.id));
+      if (i) expect(v.dist).toBeGreaterThanOrEqual(voices[i - 1].dist);
+    }
+    if (carModel >= 2) for (let m = 2; m <= 8; m++) expect(voices.filter(v => v.carModel === m)).toHaveLength(3);
+    race.rivalAudioRange = voices[4].dist;
+    expect(hear().length).toBeLessThanOrEqual(4);
+  });
+
   it("assigns the same model to each rival on either grid, with one of each GT every seven", () => {
     for (const { model } of CARS) {
       const req = { carModel: model, gridSize: 22, wet: true };
@@ -111,6 +129,33 @@ describe("class fields", () => {
     expect(car.rpm).toBe(performanceOf(1).CAR.holdRpm * .95);
   });
 
+  it("leaves braking room on the shorter inside arc and sees a lane being crossed", async () => {
+    const { race } = await grid(2);
+    const follower = race.cars[0];
+    Object.assign(follower, { s: 100, lat: 3, v: 22, vLat: 0 });
+    const env = { ...race._env, projected: true, idx: race.idxAt(100), kappa: -.045, maxLat: 5 };
+    const limit = (lat, vLat) => {
+      race._obsScratch.speedCap = Infinity;
+      race._see(follower, env, 1, 106.5, lat, 22, vLat, 0, false, 106.5);
+      return race._obsScratch.speedCap;
+    };
+    // Matching speed closes the gap because the inside driver covers
+    // fewer metres per degree of turn.
+    expect(limit(1.5, 0)).toBeLessThan(22);
+    expect(limit(0, 0)).toBe(Infinity);
+    expect(Number.isFinite(limit(0, 8))).toBe(true);
+    // With no overlap or attack, leave the apex to the leader. A driver
+    // already level may keep his lane.
+    env.cornerNear = true;
+    race._obsScratch.cornerCap = Infinity;
+    limit(0, 0);
+    expect(race._obsScratch.cornerCap).toBeLessThan(22);
+    follower.s = 106.5;
+    race._obsScratch.cornerCap = Infinity;
+    limit(0, 0);
+    expect(race._obsScratch.cornerCap).toBe(Infinity);
+  });
+
   it("keeps all seven GT models with their drivers after a qualifying sort and in the rain", () => {
     const r = new AIRaceManager(track), settings = { ...options, gridSize: 8, carModel: 2, placementMode: "qualifying" };
     const g = buildLocalFallbackGrid(settings);
@@ -127,6 +172,22 @@ describe("class fields", () => {
       if (dry[i]) expect(c.otherLine).not.toBe(dry[i]);
       expect([c.deploy, c.energy, c.wingOpen]).toEqual([0, 0, 0]);
     });
+  });
+
+  it("lets a GT carry speed into the passing lane without removing the next corner's limit", () => {
+    const r = new AIRaceManager(track);
+    for (const carModel of [1, 2, 5, 8]) {
+      r.setCar(carModel);
+      const { geom } = r, line = { carModel, kappa: geom.kappa, len: geom.segLen };
+      for (const wet of [false, true]) {
+        const lane = wet ? geom.laneWet : geom.laneDry;
+        const plan = speedsFor(geom, line, .97, undefined, wet);
+        if (carModel === 1) { expect(lane).toEqual(plan); continue; }
+        expect(lane.some((v, i) => v > plan[i] + 1)).toBe(true);
+        expect(lane.every((v, i) => v >= plan[i] &&
+          v <= cornerSpeed(line.kappa[i], cornerShare(.97), wet, carModel))).toBe(true);
+      }
+    }
   });
 
   it("restores the GT engines, controls and remaining fuel after a moving save", async () => {
@@ -169,6 +230,24 @@ describe("class fields", () => {
     race.playerFuel = 0;
     drive(gt, 1);
     expect([race.playerOut, race.playerOutReason, race.phase]).toEqual([true, "fuel", "finished"]);
+  });
+
+  it("charges the player's distance and leaves both tanks alone at a red flag", async () => {
+    const { sim, race } = await grid(4);
+    const car = sim.state();
+    // Move 20 metres per second in a straight line for half a second.
+    const state = { ...car, linVel: [12, 0, 16] };
+    for (let i = 0; i < 200; i++) race.stepPhysics(1 / 400, sim, state);
+    expect(race.playerFuel).toBeCloseTo(110 - 2.9 * 10 / 5000, 9);
+    const fuel = race.playerFuel, rival = race.cars[0];
+    rival.fuel = 11.5;
+    rival.pitFuel = 98.5;
+    expect(race.redFlag()).toBe(true);
+    expect(suspend(race)).toBe(true);
+    const start = lineUp(race);
+    expect(placeCar(race, sim, start, "H")).toBe("M");
+    expect(race.playerFuel).toBe(fuel);
+    expect([rival.fuel, rival.pitFuel]).toEqual([11.5, 0]);
   });
 
   it("uses the measured brake map for driving help and a stock guide with six gears", async () => {
