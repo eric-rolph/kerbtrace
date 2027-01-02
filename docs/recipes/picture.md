@@ -13,3 +13,14 @@
 - A picture level that only goes down ends at the bottom: let it climb back when there is time to spare.
 - Low frame rates on a developer's computer are often the other work on it. Measure alone before you look for a cause.
 - One phone may take only 13 textures in a shader. Count them before adding one.
+
+## How is a race replay cut?
+
+`worker/public/js/replay-director.js` plans the whole replay when it opens: `moments` finds the start, places won, accidents and the finish, `cutRace` chooses the pictures, `Cutter` plays them. `test/replay-director.test.js` checks the list without a picture.
+
+- A shot needs time: about 5 to 9 seconds. Cameras that hand over every 80 m give cuts of one second at racing speed, and nobody can follow that.
+- Stay on one side of the road. Go to the other side only through a neutral picture: from the air, from a car or from the drone.
+- Hold a shot until the place is won, then show it again slowly from another lens.
+- The drone follows two cars that are close, or flies through fast bends. It stays away from accidents, the start and the finish, and lands in the wet or behind a safety car.
+- From above, follow the car with the most others around it, never one that has dropped out of the crowd.
+- Brakes alone take 5 g. Only a larger loss of speed is an accident; with a lower limit every hard braking became one.

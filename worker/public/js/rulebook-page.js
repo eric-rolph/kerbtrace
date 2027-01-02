@@ -14,6 +14,9 @@ function pill(value, text, title = "") {
   return b;
 }
 
+// What a short word on a button does not say
+const MORE = { "wear matched": "Faster wear in a short race, so that tyres matter as in a full Grand Prix", "pits gp": "Use two kinds of dry tyre", "caution virtual": "Everybody slows down, no car leads the field", "caution all": "Virtual and real safety car, and red flags" };
+
 /** Stored settings of any age, with a rulebook in them. */
 export function withBook(settings) {
   const s = { ...settings };
@@ -44,7 +47,7 @@ export function wireRulebook(settings, { changed, career }) {
     pills.className = "rcPills"; pills.setAttribute("role", "group"); pills.setAttribute("aria-label", name);
     // An object puts numbers first; a number of stops belongs behind the words
     const list = Object.entries(values).sort((a, b) => Number(/^\d/.test(a[0])) - Number(/^\d/.test(b[0])));
-    pills.replaceChildren(...list.map(([value, words]) => pill(value, words)));
+    pills.replaceChildren(...list.map(([value, words]) => pill(value, words, MORE[`${key} ${value}`])));
     on(pills, (value) => { settings.book = change(settings.book, key, value); });
     row.append(label, pills);
     return row;

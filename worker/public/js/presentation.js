@@ -169,7 +169,7 @@ const SEEN_AT = 0.55; // height of the car a viewer has to see
 const LENS_ROOM = 2;
 
 /** Solids as upright boxes near a shot. Low things that belong to the road are no obstacle for a lens above them. */
-function solidsNear(colliders, x0, x1, z0, z1) {
+export function solidsNear(colliders, x0, x1, z0, z1) {
   const near = [];
   for (const c of colliders) {
     const h = c.half;
@@ -182,7 +182,7 @@ function solidsNear(colliders, x0, x1, z0, z1) {
 }
 
 /** The crowns of the trees near a shot, as boxes too: wide below, narrower at the top. trees = [{ x, y, z, H, R }] */
-function crownsNear(trees, x0, x1, z0, z1) {
+export function crownsNear(trees, x0, x1, z0, z1) {
   const near = [];
   for (const t of trees) {
     if (!(t.H > 1.2) || t.x + t.R < x0 || t.x - t.R > x1 || t.z + t.R < z0 || t.z - t.R > z1) continue;
@@ -192,7 +192,7 @@ function crownsNear(trees, x0, x1, z0, z1) {
 }
 
 /** Does one of these boxes stand between a and b? */
-function sightBlocked(boxes, ax, ay, az, bx, by, bz) {
+export function sightBlocked(boxes, ax, ay, az, bx, by, bz) {
   const ex = bx - ax, ey = by - ay, ez = bz - az;
   for (const b of boxes) {
     const dx = ax - b.x, dy = ay - b.y, dz = az - b.z;
@@ -211,7 +211,7 @@ function sightBlocked(boxes, ax, ay, az, bx, by, bz) {
 }
 
 /** Free space round a lens in metres; a rail or wall it looks over does not count. */
-function lensRoom(boxes, x, y, z) {
+export function lensRoom(boxes, x, y, z) {
   let room = Infinity;
   for (const b of boxes) {
     if (y > b.y + b.hy + 0.35 || y < b.y - b.hy - 0.35) continue;
@@ -1141,7 +1141,7 @@ export function filmPass(camera, car, shot, dtSec = null, rival = null, telemetr
   const passRush = 1.0 - THREE.MathUtils.smoothstep(distance, 5.5, 22.0);
   const aspect = camera.aspect || 16 / 9;
   const share = Math.min(aspect < 1 ? 0.56 : 0.68, (0.25 + 0.06 * side + 0.05 * passRush) * Math.max(1, 1.45 / aspect) * Math.min(1, 2.0 / aspect)) * (LENS_SHARE[archetype] ?? 1);
-  let shotHeight = (5.4 * side + 2.0 * Math.abs(cosine)) / (share * aspect);
+  let shotHeight = (5.4 * side + 2.0 * Math.abs(cosine)) / (share * aspect) * (activeShot.loose ?? 1); // loose: how much wider, for a pair or the whole field
   const [fovLo, fovHi] = LENS_RANGE[archetype] ?? LENS_RANGE.kerbside;
   if (dynamic) {
     // On the brakes the picture closes in

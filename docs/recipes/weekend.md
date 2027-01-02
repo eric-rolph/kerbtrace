@@ -30,3 +30,14 @@ Start with a new folder each time. For the full grid, expect four visible tyre i
 1 January 2027, 72cfda19 compared with 29228cd6 on rot-970009. The browser found 32 then 84 of 84, before and after the capacity correction. In five starts on the corrected field, including Skip, all 12 samples during formation, at the lights or underway had 84. This checks the submitted positions to 0.001 per matrix entry. It cannot establish whether a wheel is behind something in the picture.
 
 On the older circuit, the short test takes manual control on the way into a bend and gives it back. Previously the unseen driver kept applying more lock and gas in the background. The last row could leave the road as soon as Follow took over. Keep controls synchronized while driving manually, catch the slide first and then make up the distance. The test in `race-start.test.js` repeats the coasting interval at 21.5 s for 1.25 s. Use the original circuit bytes for this test. The launch comparison uses an upgraded copy.
+
+## Can a pit stop go wrong without ending the race?
+
+`worker/test/pit-forgiving.test.js` drives the real car through the real limiter and lets the driver make every mistake.
+
+- Who turns into the pit lane in a race wants to stop: the stop is ordered at the line.
+- The automatic limiter stops a car 1 m past the mark at the latest. A driver who brakes on his own never notices, and only he gets the perfect stop.
+- 4 to 14 m too far: once he stands with the throttle released, the crew rolls him back to the mark. The push goes through pedals and gears before the inputs are recorded, so a replay and the referee see the same car.
+- Further past: the display says so, and he comes in again.
+- No automatic brake may hold a car without an end. Behind a car that stands, reversing is always free, and four seconds of throttle let the driver go round it slowly.
+- Online rooms share one protocol, so none of this applies there yet.

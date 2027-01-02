@@ -25,6 +25,15 @@ export const GOOD_STOP_SEC = 2.45;
 const LANE_GAP_M = 6.4; // middle to middle, behind a car that stands in the lane
 const RIVAL_PIT_BRAKE = 9.5; // m/s² in AIRaceManager's normal approach to the box
 const FOLLOW_RESPONSE = 0.25; // seconds of allowance for the limiter to build brake pressure
+// A race that is driven here helps with the stop. A driver who brakes on his own never meets the first of these.
+const STOP_AIM_M = 1.7;       // past the mark: the automatic limiter stops a car there at the latest
+const POCKET_M = 4.2;         // along the lane, either side of the mark: the crew works there
+const POCKET_SIDE_M = 2.35;
+const PUSH_REACH_M = 14;      // the crew fetches a car back from here
+const PUSH_MPS = 1.2;
+const PUSH_AFTER_SEC = 0.6;   // standing with the throttle released
+const ROUND_AFTER_SEC = 4;    // on the throttle behind a car that stands, before the limiter lets him past
+const TICK_SEC = 1 / 400;
 
 // Match the single-precision damage returned by the simulation at the boundary.
 const FRONT_REPAIR_THRESHOLD = Math.fround(0.12);
@@ -235,8 +244,9 @@ export class PitLaneManager {
     onLanePassed = null,     // () out of the limit again without having stopped at the box
     penaltyAtBox = null,     // () => { sec, work }: how long he stands before the work, and whether there is any
     onPenaltyServed = null,  // ({ sec, work })
+    mustPass = null,         // () => he has come in to drive through, not to stop
   } = {}) {
-    Object.assign(this, { onLaneEntry, onLanePassed, penaltyAtBox, onPenaltyServed });
+    Object.assign(this, { onLaneEntry, onLanePassed, penaltyAtBox, onPenaltyServed, mustPass });
     this.pitLane = pitLane || null;
     this._pitLenM = measurePitLaneLength(this.pitLane);
     this.serviceEnabled = Boolean(serviceEnabled);
@@ -276,6 +286,8 @@ export class PitLaneManager {
       boxDeltaAlong: 0,
       boxDeltaZ: 0,
       distToBox: Infinity,
+      help: "",
+      missedBox: false,
       distToLimitIn: 0,
       serviceDuration: PIT_TIRE_BASE_MAX_SEC,
       serviceRemaining: 0,
@@ -381,6 +393,12 @@ export class PitLaneManager {
     this.pitVisits = 0;
     this.lastSurfaceSent = -1;
     this.setCarAhead(null);
+    this._gear = null;
+    this._behindGapM = Infinity;
+    this._through = false;
+    this.help = ""; // what holds or helps him: "push" | "behind" | "hold" | "round"
+    this._push = this._round = false;
+    this._still = this._held = this._stuck = this._taps = 0;
     this._lastStateEmitted = "track";
     this._prevInPitZone = false;
     this._prevAlong = -Infinity;
@@ -464,12 +482,26 @@ export class PitLaneManager {
     if (this.state === "servicing" || this.state === "penalty") {
       raw.throttle = 0;
       raw.brake = 1.0;
+      if (this._localPitBrake) { this.help = ""; if (this._gear === 0) this._tap(raw, "shiftUp"); } // he leaves in first
       return raw;
     }
+    this.help = "";
+    if (this._localPitBrake && this._pushBack(raw, speedMps)) return raw;
     let limit = this.limiterActive ? this.pitLane.speedLimitMps : Infinity; // 22.222 m/s (80 km/h)
     // With the automatic limiter the car also keeps its distance to one that stops ahead in the lane
     let hold = 0.72;
-    if (this.serviceEnabled && !this.manualLimiter && this.onPitAsphalt && this._aheadGapM < 60) {
+    const reversing = this._localPitBrake > 0 && this._gear === 0; // what stands ahead is no business of a car that rolls back
+    if (this._localPitBrake && this._comesToBox()) {
+      const room = this.pitLane.playerBox.along + STOP_AIM_M - this.along;
+      if (room > 0 && !reversing) {
+        const decel = this._localPitBrake, beside = Math.abs(this.zOff - this.pitLane.playerBox.zOff) > POCKET_SIDE_M;
+        const approach = Math.sqrt(2 * decel * room), safe = Math.max(beside ? 6 : 0, approach - decel * FOLLOW_RESPONSE); // he still has to steer into it
+        if (safe < limit) { limit = safe; hold = Math.min(0.45, decel / 20 + 0.10 * Math.max(0, speedMps - approach - 1)); }
+      }
+    }
+    if (!(this._aheadGapM < LANE_GAP_M + 4)) this._round = false;
+    if (this._round) { limit = Math.min(limit, 5); this.help = "round"; }
+    if (this.serviceEnabled && !this.manualLimiter && this.onPitAsphalt && this._aheadGapM < 60 && !this._round && !reversing) {
       const room = Math.max(0, this._aheadGapM - LANE_GAP_M);
       const v2 = this._aheadSpeed * this._aheadSpeed;
       const decel = this._localPitBrake;
@@ -492,6 +524,11 @@ export class PitLaneManager {
       }
       if (safe < limit) { limit = safe; hold = pressure; }
       if (room < 0.4 && this._aheadSpeed < 1 && speedMps < 2) {
+        if (decel) { // nobody waits for ever: he may steer round a car that stays
+          this.help = "hold";
+          this._held = raw.throttle > 0.3 ? this._held + TICK_SEC : 0;
+          if (this._held > ROUND_AFTER_SEC) { this._held = 0; this._round = true; return raw; }
+        }
         raw.throttle = 0;
         raw.brake = Math.max(raw.brake, 0.6);
         return raw;
@@ -509,6 +546,52 @@ export class PitLaneManager {
     return raw;
   }
 
+  /** He is on his way to his box, and the limiter is the automatic one. */
+  _comesToBox() {
+    return this.serviceEnabled && this.boxRequested && !this.servicedThisVisit && !this._through
+      && !this.manualLimiter && this.inPitZone && Boolean(this.pitLane.playerBox);
+  }
+
+  /** One press of a gear paddle after the other, for the crew. */
+  _tap(raw, paddle) {
+    raw.shiftUp = raw.shiftDown = false;
+    raw[paddle] = this._taps++ % 80 < 12;
+  }
+
+  /** Too far: the crew rolls the car back to the mark. It goes through the pedals and the gears like everything else here, so the recording holds it. */
+  _pushBack(raw, v) {
+    const box = this.pitLane.playerBox, past = box ? this.along - box.along : 0;
+    const may = this._gear !== null && this.serviceEnabled && this.inPitZone && !this.servicedThisVisit && !this._through
+      && past < PUSH_REACH_M && Math.abs(this.zOff - box.zOff) <= POCKET_SIDE_M;
+    if (!this._push) {
+      this._still = may && past > POCKET_M && v < 0.35 && raw.throttle < 0.1 ? this._still + TICK_SEC : 0;
+      if (this._still < PUSH_AFTER_SEC || this._stuck > 3) return false;
+      if (this._behindGapM < past + LANE_GAP_M) { this.help = "behind"; return false; } // somebody stands where he has to go
+      this._push = true;
+      this._stuck = this._taps = 0;
+    }
+    if (!may || raw.throttle > 0.35 || this._stuck > 3) { // he would rather drive on, or something is in the way
+      if (this._gear === 0) { raw.throttle = 0; this._tap(raw, "shiftUp"); this.help = "push"; return true; }
+      this._push = false;
+      return false;
+    }
+    this.help = "push";
+    raw.steer = 0;
+    raw.handbrake = raw.drs = raw.boost = false;
+    if (this._gear !== 0) {
+      raw.throttle = 0;
+      raw.brake = 0.3;
+      this._tap(raw, "shiftDown");
+      return true;
+    }
+    raw.shiftUp = raw.shiftDown = false;
+    const want = Math.min(PUSH_MPS, Math.sqrt(1.6 * Math.max(0, past - 0.15)));
+    raw.throttle = clamp(0.06 + 0.25 * (want - v), 0, 0.3);
+    raw.brake = past < 0.3 ? 0.6 : clamp((v - want - 0.15) * 0.5, 0, 0.5);
+    this._stuck = v < 0.1 ? this._stuck + TICK_SEC : 0;
+    return true;
+  }
+
   /** Who is ahead in the pit lane: { gapM, speed }, middle to middle, from AIRaceManager.pitCarAhead(). */
   setCarAhead(ahead) {
     this._aheadGapM = ahead?.gapM ?? Infinity;
@@ -517,8 +600,10 @@ export class PitLaneManager {
   }
 
   /** Local AI races only. Use the loaded car surface, independent of visual rain. */
-  setLocalCarAhead(ahead, wet) {
+  setLocalCarAhead(ahead, wet, gear = null, behindGapM = Infinity) {
     this.setCarAhead(ahead);
+    this._gear = gear;
+    this._behindGapM = behindGapM;
     this._localPitBrake = wet ? 5 : 8; // planned deceleration, m/s²
   }
 
@@ -562,6 +647,7 @@ export class PitLaneManager {
     if (crossedLimitIn) {
       this._speedingCheckedThisVisit = true;
       this._passing = true;
+      this._through = Boolean(this.mustPass?.());
       this.onLaneEntry?.();
       if (this.serviceEnabled && speed > pl.speedLimitMps + 2.2) {
         this.speedingPenaltyCount++;
@@ -605,6 +691,8 @@ export class PitLaneManager {
       this.unsafeReleaseHold = false;
       this.unsafeHoldElapsed = 0;
       this._speedingCheckedThisVisit = false;
+      this._through = this._push = this._round = false;
+      this._still = this._held = this._stuck = 0;
       this._noPenalty();
       this.state = "track";
     } else if (this.state === "penalty") {
@@ -656,7 +744,8 @@ export class PitLaneManager {
         this.onServiceComplete?.(this.snapshot());
       }
     } else if (proj.inPitZone) {
-      const insideStopPocket = Boolean(box) && Math.abs(dAlong) <= 4.2 && dZ <= 2.35;
+      const insideStopPocket = Boolean(box) && Math.abs(dAlong) <= POCKET_M && dZ <= POCKET_SIDE_M
+        && !(this._push && dAlong < -0.35); // first all the way back to the mark
       if (this.servicedThisVisit) {
         this.state = "released";
       } else if (insideStopPocket) {
@@ -664,16 +753,18 @@ export class PitLaneManager {
         if (stand?.sec > 0) {
           this.penaltySec = this.penaltyLeft = stand.sec;
           this.penaltyWork = stand.work;
+          this._push = false;
           this.stopPrecisionGrade = "";
           this.state = "penalty";
         } else if (this.serviceEnabled && speed < 1.35) {
           const err = Math.hypot(dAlong, dZ);
           pitRepairs(this, sim, carState);
           this.serviceCompound = raceCompound ?? (sim?.tireWear?.(2) > 0 ? this.nextCompound : null);
-          const grade = err <= 0.55 ? "pinpoint" : err <= 1.6 ? "good" : "long";
+          const grade = this._push ? "long" : err <= 0.55 ? "pinpoint" : err <= 1.6 ? "good" : "long";
           const baseTireDur = grade === "pinpoint" ? 2.20 : grade === "good" ? GOOD_STOP_SEC : PIT_TIRE_BASE_MAX_SEC;
           const dur = Math.min(PIT_SERVICE_DURATION_SEC, baseTireDur + this.repairSec);
           this.state = "servicing";
+          this._push = false;
           this.stopPrecisionGrade = grade;
           this.serviceDuration = +dur.toFixed(2);
           this.serviceRemaining = this.serviceDuration;
@@ -735,6 +826,8 @@ export class PitLaneManager {
     snap.boxDeltaAlong = box ? (box.along - this.along) : 0;
     snap.boxDeltaZ = box ? (box.zOff - this.zOff) : 0;
     snap.distToBox = this.distToBox;
+    snap.help = this.help;
+    snap.missedBox = Boolean(box) && this.inPitZone && !this.servicedThisVisit && !this._through && this.along - box.along > PUSH_REACH_M;
     snap.distToLimitIn = pl ? Math.max(0, pl.limitInAlong - this.along) : 0;
     snap.serviceDuration = this.serviceDuration;
     snap.serviceRemaining = this.serviceRemaining;

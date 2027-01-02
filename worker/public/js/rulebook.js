@@ -13,13 +13,13 @@ const freeze = (o) => Object.freeze(o);
 export const RULES = freeze({
   quali: freeze(["Qualifying", { none: "None", one: "One lap" }]), // a race weekend has its knock-out
   order: freeze(["Grid", { random: "Mixed", reversed: "Slowest first", choose: "My choice" }]), // only without qualifying
-  start: freeze(["Start", { standing: "Standing", formation: "Formation lap", short: "Rolling", rolling: "Rolling, full lap" }]),
-  wear: freeze(["Tyre wear", { off: "Off", matched: "For the distance", real: "Real" }]),
-  pits: freeze(["Pit stops", { free: "Free", gp: "Two compounds", 1: "1 stop", 2: "2 stops", 3: "3 stops" }]),
+  start: freeze(["Start", { standing: "Standing", formation: "Formation", short: "Rolling", rolling: "Rolling lap" }]),
+  wear: freeze(["Tyre wear", { off: "Off", matched: "Scaled", real: "Real" }]),
+  pits: freeze(["Pit stops", { free: "Free", gp: "2 compounds", 1: "1 stop", 2: "2 stops", 3: "3 stops" }]),
   damage: freeze(["Damage", { off: "Off", light: "Light", real: "Real" }]),
   failures: freeze(["Breakdowns", { off: "Off", on: "On" }]),
   stewards: freeze(["Penalties", { off: "Off", warnings: "Warnings", full: "On" }]),
-  caution: freeze(["Safety car", { off: "Off", virtual: "Virtual only", all: "All, and red flags" }]),
+  caution: freeze(["Safety car", { off: "Off", virtual: "Virtual", all: "Full" }]),
 });
 /** The styles. Everything that is not a number is a word of RULES. */
 export const STYLES = freeze({
