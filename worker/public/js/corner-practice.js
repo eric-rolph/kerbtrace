@@ -1,5 +1,6 @@
 import { Sim, STATUS, TICK_RATE } from "./sim.js";
 import { guidePace, speedPlan } from "./guide-lap.js";
+import { offeredCar } from "./lap-car.js";
 import { buildWorldColliders } from "./world-colliders.js";
 
 function arrival(progress, target) {
@@ -44,7 +45,7 @@ const BLOCK = 16384;
 
 function cacheFor(recording, bytes, colliders) {
   const { wet, setup, ticks } = recording;
-  const key = [Sim.module, bytes, colliders, wet, ticks, setup?.wing, setup?.bias, setup?.gearing];
+  const key = [Sim.module, bytes, colliders, wet, recording.carModel, ticks, setup?.wing, setup?.bias, setup?.gearing];
   let cache = cornerCaches.get(recording);
   if (!cache || key.some((v, i) => v !== cache.key[i])) {
     cache = { key, bytes: 0, entries: new Map(), initialized: null };
@@ -108,6 +109,8 @@ export function primeCornerRetry(exercise) {
 // memory or step the source replay tape.
 export async function prepareCorner(track, exercise, signal, progress, worldColliders = null) {
   const { recording, start } = exercise;
+  const { carModel = 0 } = recording;
+  if (!offeredCar(carModel)) throw new Error("Practice car unavailable");
   for (const gate of exercise.gates) gate.actual = null;
   exercise.brakes = new TurnBrakes();
   signal.throwIfAborted();
@@ -124,6 +127,10 @@ export async function prepareCorner(track, exercise, signal, progress, worldColl
     if (needed > 0) sim.e.memory.grow(Math.ceil(needed / 65536));
     const dst = new Uint8Array(sim.e.memory.buffer);
     for (const { at, data } of cached.blocks) dst.set(data, at);
+    // The snapshot is past the starting line. Verify the restored selection
+    // without trying to change the car in the middle of a lap.
+    if ((sim.e.sim_car?.() ?? 0) !== carModel) throw new Error("Practice car changed");
+    sim.carModel = carModel;
     sim._trackPtr = cached.trackPtr;
     sim._trackCap = cached.trackCap;
     sim._colliderPtr = cached.colliderPtr;
@@ -133,10 +140,10 @@ export async function prepareCorner(track, exercise, signal, progress, worldColl
     return sim;
   }
   if (start > 0) cache.initialized ??= usedBlocks(sim.e.memory.buffer);
-  sim.loadTrack(track.bytes, recording.wet);
+  sim.loadTrack(track.bytes, recording.wet, carModel);
   const colliders = Array.isArray(worldColliders) ? worldColliders : buildWorldColliders(track);
   if (colliders.length) sim.registerColliders?.(colliders);
-  if (recording.setup) sim.setSetup(recording.setup);
+  if (!carModel && recording.setup) sim.setSetup(recording.setup);
   const ticks = recording.ticks;
   let slice = performance.now();
   for (let i = 0; i < start; ++i) {
@@ -199,9 +206,9 @@ export function stationMetres(guide, progress) {
 
 // Use the demonstration driver's braking and lateral acceleration budgets.
 // This is an optional readout. It never supplies controls to the live car.
-export function cornerPlan(track, guide, wet) {
-  const { lateral, braking } = guidePace(wet);
-  const speeds = speedPlan(track, lateral, braking);
+export function cornerPlan(track, guide, wet, carModel = 0) {
+  const { lateral, braking } = guidePace(wet, carModel);
+  const speeds = carModel ? speedPlan(track, lateral, braking, wet, undefined, carModel) : speedPlan(track, lateral, braking);
   const turns = guide.turns.map((turn, i) => ({
     number: i + 1, right: turn.direction > 0, apex: guide.distance[turn.peakIdx],
     target: speeds[turn.peakIdx],

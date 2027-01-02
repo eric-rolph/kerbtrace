@@ -1,6 +1,6 @@
 // Shared by local driving and the 400 Hz private race and replay interpreters.
 // Only the driver supplies the demand. The car supplies the grip and slip.
-import { lateralAt, steeringAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { rearRoom } from "./pedal-guard.js";
 
 const bounded = (x, limit) => Math.max(-limit, Math.min(limit, x));
@@ -28,7 +28,7 @@ export class Stability {
     // the tail moving right, requiring right (negative) countersteer.
     const rearTrig = ((wet ? 0.052 : 0.063) + rearRoom(speed)) * (0.65 + 0.35 * minGrip);
     const frontTrig = (wet ? 0.102 : 0.123) * (0.65 + 0.35 * frontGrip);
-    const maxLatA = lateralAt(speed, wet) * (0.65 + 0.35 * minGrip);
+    const maxLatA = performanceOf(tel.carModel).lateralAt(speed, wet) * (0.65 + 0.35 * minGrip);
     const maxSteadyYaw = maxLatA / Math.max(speed, 6);
     const slide = Math.abs(rearSlip);
     const slipCounter = -Math.sign(rearSlip) * Math.min(0.65, Math.max(0, slide - rearTrig) * 2.55);
@@ -60,7 +60,7 @@ export class Stability {
 // personal settings are needed in the shared race.
 export const MAX_STICK_GAIN = 2.6;
 export const stickCurve = mag => 0.62 * mag + 0.38 * mag * mag;
-export const stickLimit = (speed, wet, soft) => Math.min(1, steeringAt(speed, wet) * (soft ? 1.15 : 1.02));
+export const stickLimit = (speed, wet, soft, carModel = 0) => Math.min(1, performanceOf(carModel).steeringAt(speed, wet) * (soft ? 1.15 : 1.02));
 
 export function advanceStick(state, target, lock, capped, speed, rearSlip, dt, steps = 1) {
   const slip = Math.abs(rearSlip);
@@ -106,7 +106,7 @@ export class OnlineSteering {
   }
 
   apply(intent, tel, dt, wet, soft) {
-    const lock = stickLimit(tel.speed, wet, soft);
+    const lock = stickLimit(tel.speed, wet, soft, tel.carModel);
     const target = bounded(intent / 32767 * MAX_STICK_GAIN * lock, 1);
     let steer = advanceStick(this, target, lock, true, tel.speed, tel.rearSlip, dt);
     this.padSteerActive = true;

@@ -23,6 +23,7 @@ import {
 // @ts-expect-error -- the game is plain JavaScript
 import { packLog } from "../public/js/lap-store.js";
 import { WORLD_LAYOUT_VERSION } from "../public/js/world-colliders.js";
+import { carInEvent, carInLog, carSuffix, offeredCar } from "../public/js/lap-car.js";
 import {
   AURA2_NEURONS_PER_CHAR,
   getEngineerTtsStatus,
@@ -85,7 +86,7 @@ import {
   type LapLog,
   type SubmitHeader,
 } from "./protocol";
-import { replayLap } from "./replay";
+import { canReplayCar, replayLap } from "./replay";
 import {
   finalizeClaimedSession,
   issueSessionToken,
@@ -303,8 +304,16 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
   const simHashHex = hex64(fnv1a64(simBytes));
   const boards = new BoardSnapshots({ track: trackHashHex, sim: simHashHex });
 
-  // A change of physics or of what stands beside the road creates a new competition even on the same circuit.
-  const eventKey = (track: string) => `${track}-${simHashHex}-w${WORLD_LAYOUT_VERSION}`;
+  // Each model has its own records, even within a mixed field. The key
+  // of the single-seater is also the base event advertised by the assets.
+  const eventKey = (track: string, model = 0) => `${track}-${simHashHex}-w${WORLD_LAYOUT_VERSION}${carSuffix(model)}`;
+  const carRoutes = new Set(["/api/session", "/api/replay", "/api/leaderboard", "/api/place", "/api/cup", "/api/driver", "/api/integrity"]);
+  const supported = new Map<number, boolean>([[0, true]]);
+  function supports(model: unknown): model is number {
+    if (!offeredCar(model)) return false;
+    if (!supported.has(model)) supported.set(model, canReplayCar(simModule, trackBytes, model));
+    return supported.get(model)!;
+  }
 
   // Per-isolate sliding-window fallback rate limiter (used when REFEREE_LEDGER DO is unbound).
   const localBuckets = new Map<string, number[]>();
@@ -571,6 +580,9 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
         detail: `log=${hex64(log.trackHash)} active=${trackHashHex}`,
       });
     }
+    if (!supports(log.carModel)) {
+      return done({ type: "result", status: "rejected", reason: "log_malformed", detail: "car_unavailable" });
+    }
 
     // 1. Ed25519 Signature over raw LAPLOG --------------------------------------
     let pubkey: Uint8Array;
@@ -615,7 +627,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
         ticksToMs(Math.max(log.tickCount, log.claimedLapTicks)),
         Date.now(),
         env.LEADERBOARD,
-        { pubkeyPrefix: pubkeyHex.slice(0, 16), ipSubnetHash: ipHash, maxAgeMs: LATE_LAP_MS },
+        { pubkeyPrefix: pubkeyHex.slice(0, 16), ipSubnetHash: ipHash, maxAgeMs: LATE_LAP_MS, carModel: log.carModel },
       );
       if (sv.tampered) {
         return done({
@@ -844,7 +856,8 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
       combinedFlags.add("no_session_proof");
     }
 
-    const evKey = eventKey(trackHashHex);
+    const evKey = eventKey(trackHashHex, log.carModel);
+    const carFields = log.carModel ? { carModel: log.carModel, eventKey: evKey } : {};
 
     // Exact bit-for-bit cross-driver LAPLOG deduplication (catches stolen logs even on straight test tracks).
     const dupCheck = ledger
@@ -913,7 +926,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
         }),
         { expirationTtl: CLAIM_TTL_S },
       );
-      return settle({ type: "result", status: "pending", lapTimeMs: ticksToMs(log.claimedLapTicks) });
+      return settle({ type: "result", status: "pending", ...carFields, lapTimeMs: ticksToMs(log.claimedLapTicks) });
     }
 
     // 3+4. Headless replay through the exact canonical WASM physics binary -------
@@ -979,6 +992,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
       const unclaimedMsg: Record<string, unknown> = {
         type: "result",
         status: "unclaimed",
+        ...(log.carModel ? { carModel: log.carModel } : {}),
         lapTimeMs: stagedRes.active.ms,
         projectedRank: stagedRes.projectedRank,
         qualifies: stagedRes.qualifies,
@@ -1011,7 +1025,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
     let rank: number;
     let among: { total?: number; slower?: number } = {};
     if (ledger) {
-      const res = await ledger.recordLap(evKey, sealedEntry, Date.now(), (await loadHouseLaps(env)).referenceMs);
+      const res = await ledger.recordLap(evKey, sealedEntry, Date.now(), log.carModel ? null : house.referenceMs);
       improved = res.improved;
       rank = res.rank;
       among = { total: res.total, slower: res.slower };
@@ -1035,6 +1049,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
     const acceptedMsg: Record<string, unknown> = {
       type: "result",
       status: "accepted",
+      ...carFields,
       lapTimeMs: ticksToMs(lapTicks),
       rank,
       ...among,
@@ -1081,11 +1096,12 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
       );
     }
 
-    const activeEvKey = eventKey(trackHashHex);
-    const reqEventKey = typeof body.eventKey === "string" ? body.eventKey : activeEvKey;
-    if (reqEventKey !== activeEvKey) {
+    const reqEventKey = body.eventKey === undefined ? eventKey(trackHashHex) : body.eventKey;
+    const carModel = carInEvent(reqEventKey);
+    if (!supports(carModel) || reqEventKey !== eventKey(trackHashHex, carModel)) {
       return json({ error: "event_mismatch", detail: "track_or_sim_rotated" }, 409);
     }
+    const activeEvKey = eventKey(trackHashHex, carModel);
 
     const claimId = typeof body.claimId === "string" ? body.claimId : "";
     const claimMac = typeof body.claimMac === "string" ? body.claimMac : "";
@@ -1155,7 +1171,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
     const stored = ledger
       ? await ledger.getUnclaimed(activeEvKey, pubkeyHex, nowMs)
       : await getUnclaimedKV(env.LEADERBOARD, activeEvKey, pubkeyHex, nowMs);
-    if (!stored) {
+    if (!stored || stored.eventKey !== activeEvKey) {
       return json({ error: "no_unclaimed_lap" }, 404);
     }
     if (stored.claimId !== claimId) {
@@ -1220,7 +1236,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
         claimId,
         sealedEntry,
         nowMs,
-        referenceMs: (await loadHouseLaps(env)).referenceMs,
+        referenceMs: carModel ? null : (await loadHouseLaps(env)).referenceMs,
       });
       if (!prom.ok) {
         return json({ error: prom.reason ?? "claim_failed" }, 409);
@@ -1260,6 +1276,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
     return json(
       {
         status: "claimed",
+        ...(carModel ? { carModel, eventKey: activeEvKey } : {}),
         improved,
         rank,
         ...among,
@@ -1321,6 +1338,18 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
         });
       }
 
+      // Car ids on the wire are canonical decimal model numbers. Omission
+      // is the original car. A pinned replay can also carry it in the event.
+      const cars = carRoutes.has(url.pathname) ? url.searchParams.getAll("car") : [];
+      const pins = url.pathname === "/api/replay" ? url.searchParams.getAll("event") : [];
+      if (pins.length > 1) return json({ error: "event_mismatch" }, 409, { "cache-control": "no-store" });
+      const pinned = pins[0];
+      const carModel = cars.length ? Number(cars[0]) : pinned ? carInEvent(pinned) : 0;
+      if (cars.length > 1 || (cars.length && String(carModel) !== cars[0]) || !supports(carModel) ||
+          (url.searchParams.has("car") && (url.pathname === "/api/submit" || url.pathname === "/api/claim-name"))) {
+        return json({ error: "car_unavailable" }, 400, { "cache-control": "no-store" });
+      }
+      const carFields = carModel ? { carModel } : {};
       switch (url.pathname) {
         case "/":
           return json({
@@ -1359,6 +1388,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           const { token, payload } = await issueSessionToken(secret, trackHashHex, simHashHex, Date.now(), {
             pubkeyPrefix,
             ipSubnetHash: ipHash,
+            carModel,
           });
           return json(
             {
@@ -1367,7 +1397,8 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
               issuedAtMs: payload.iat,
               track: payload.track,
               sim: payload.sim,
-              event: eventKey(trackHashHex),
+              event: eventKey(trackHashHex, carModel),
+              ...carFields,
               rotation: currentRotationInfo(),
             },
             200,
@@ -1422,12 +1453,18 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (!/^[0-9a-f]{16}$/.test(t) || !/^[0-9a-f]{16}$/.test(player)) {
             return json({ error: "bad track/player id" }, 400);
           }
-          const event = eventKey(t), requested = url.searchParams.get("event");
+          const event = eventKey(t, carModel), requested = url.searchParams.get("event");
           if (requested !== null && requested !== event) {
             return json({ error: "event_mismatch" }, 409, { "cache-control": "no-store" });
           }
           const bytes = await env.LEADERBOARD.get(`log:${event}:${player}`, "arrayBuffer");
           if (!bytes) return json({ error: "no replay stored" }, 404);
+          try {
+            const view = new DataView(bytes);
+            if (carInLog(view) !== carModel || hex64(view.getBigUint64(8, true)) !== t) throw new Error("Different lap");
+          } catch {
+            return json({ error: "event_mismatch" }, 409, { "cache-control": "no-store" });
+          }
           // A personal best replaces the driver's log separately from the board.
           // Compare the verified finish tick before packing or caching a specific lap.
           const ms = url.searchParams.get("ms");
@@ -1463,7 +1500,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (track !== trackHashHex) return json({
             error: "track_mismatch", live: { track: trackHashHex, sim: simHashHex }, rotation: currentRotationInfo(),
           }, 409, { "cache-control": "no-store" });
-          const evKey = eventKey(track), page = Number(url.searchParams.get("page") ?? 1);
+          const evKey = eventKey(track, carModel), page = Number(url.searchParams.get("page") ?? 1);
           if (!Number.isInteger(page) || page < 1 || page > MAX_BOARD_PAGES) return json({ error: "bad page" }, 400);
           const board = await boards.read(url.origin, track, evKey, async () => {
             const ledger = createLedgerClient(env.REFEREE_LEDGER);
@@ -1491,17 +1528,17 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
             headers.etag = etag;
             if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
           }
-          return new Response(request.method === "HEAD" ? null : JSON.stringify(board), { headers });
+          return new Response(request.method === "HEAD" ? null : JSON.stringify({ ...board, ...carFields }), { headers });
         }
 
         // Somebody's own place, for a driver who is not on the page of the standings that is open
         case "/api/place": {
           if (request.method !== "GET") return json({ error: "GET only" }, 405);
-          const player = url.searchParams.get("player") ?? "", evKey = eventKey(trackHashHex);
+          const player = url.searchParams.get("player") ?? "", evKey = eventKey(trackHashHex, carModel);
           if (!/^[0-9a-f]{16}$/.test(player)) return json({ error: "bad player" }, 400);
           const ledger = createLedgerClient(env.REFEREE_LEDGER);
           if (!ledger) return json({ error: "standings_unavailable" }, 503, { "cache-control": "no-store" });
-          return json({ event: evKey, ...(await ledger.placeOf(evKey, player)) }, 200, { "cache-control": "private, max-age=30" });
+          return json({ event: evKey, ...carFields, ...(await ledger.placeOf(evKey, player)) }, 200, { "cache-control": "private, max-age=30" });
         }
 
         // Real drivers over the six circuits of a season. Shared by everybody, so it is a little behind.
@@ -1509,9 +1546,9 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (request.method !== "GET") return json({ error: "GET only" }, 405);
           const ledger = createLedgerClient(env.REFEREE_LEDGER), period = currentRotationInfo().epoch, cup = Math.floor(period / CUP_ROUNDS);
           if (!ledger) return json({ error: "standings_unavailable" }, 503, { "cache-control": "no-store" });
-          const value = await sharedJson(`${url.origin}/_apex/cup/${period}.json`, CUP_FRESH_S, async () => {
+          const value = await sharedJson(`${url.origin}/_apex/cup/${period}${carSuffix(carModel)}.json`, CUP_FRESH_S, async () => {
             const secret = await resolveSessionSecret(env.LEADERBOARD, env.SESSION_SECRET, ledger);
-            const { events } = await ledger.cupEvents((cup - 1) * CUP_ROUNDS, period);
+            const { events } = await ledger.cupEvents((cup - 1) * CUP_ROUNDS, period, carModel);
             const rounds = [];
             for (const e of events) {
               const top = (await sealedOnly(secret, e.eventKey, e.top)).map(({ pubkey, name, ms }) => ({ player: pubkey.slice(0, 16), name, ms }));
@@ -1519,13 +1556,13 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
             }
             const now = rounds.filter((r) => r.period >= cup * CUP_ROUNDS);
             const players = [...new Set(now.flatMap((r) => r.top.map((t) => t.player)))].slice(0, 96);
-            const { results } = await ledger.driverResults(players, await currentReference(env));
+            const { results } = await ledger.driverResults(players, carModel ? null : await currentReference(env), carModel);
             const divisions: Record<string, number> = {};
             for (const p of players) {
               const { division } = ratingOf(results[p] ?? []);
               if (division) divisions[p] = division;
             }
-            return { cup, period, rounds: now, last: rounds.filter((r) => r.period < cup * CUP_ROUNDS), divisions };
+            return { cup, period, ...carFields, rounds: now, last: rounds.filter((r) => r.period < cup * CUP_ROUNDS), divisions };
           });
           return json(value, 200, { "cache-control": "public, max-age=60" });
         }
@@ -1537,8 +1574,8 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (!/^[0-9a-f]{16}$/.test(player)) return json({ error: "bad player" }, 400);
           const ledger = createLedgerClient(env.REFEREE_LEDGER);
           if (!ledger) return json({ error: "standings_unavailable" }, 503, { "cache-control": "no-store" });
-          const { results } = await ledger.driverResults([player], await currentReference(env));
-          return json({ results: (results[player] ?? []).map(({ eventKey: event, period, ms, reference }) => ({ track: event.slice(0, 16), period, ms, reference })) },
+          const { results } = await ledger.driverResults([player], carModel ? null : await currentReference(env), carModel);
+          return json({ ...carFields, results: (results[player] ?? []).map(({ eventKey: event, period, ms, reference }) => ({ track: event.slice(0, 16), period, ms, reference })) },
             200, { "cache-control": "private, max-age=30" });
         }
 
@@ -1698,6 +1735,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           } catch {
             return json({ error: "invalid_json" }, 400);
           }
+          if (payload?.carModel !== undefined && !supports(payload.carModel)) return json({ error: "car_unavailable" }, 400);
           const res = await generateAIGrid(payload ?? {}, { ai: env.AI, kv: env.LEADERBOARD, ledger });
           return json(res, 200, { "cache-control": "no-store" });
         }
@@ -1745,7 +1783,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (!/^[0-9a-f]{16}$/.test(track)) return json({ error: "bad track hash" }, 400);
           const ledger = createLedgerClient(env.REFEREE_LEDGER);
           const secret = await resolveSessionSecret(env.LEADERBOARD, env.SESSION_SECRET, ledger);
-          const evKey = eventKey(track);
+          const evKey = eventKey(track, carModel);
           const { entries } = await loadVerifiedStandings(env, ledger, secret, evKey, 100);
           const digest = await computeLeaderboardDigest(evKey, entries);
           const sealedCount = entries.filter((e) => typeof e.mac === "string" && e.mac.length > 0).length;
@@ -1757,6 +1795,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
               track,
               sim: simHashHex,
               event: evKey,
+              ...carFields,
               rotation: currentRotationInfo(),
               entryCount: entries.length,
               sealedCount,

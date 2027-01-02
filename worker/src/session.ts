@@ -7,6 +7,7 @@
 
 import type { LedgerClient, SessionClaim } from "./ledger";
 import { WORLD_LAYOUT_VERSION } from "../public/js/world-colliders.js";
+import { offeredCar } from "../public/js/lap-car.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -51,6 +52,7 @@ export interface SessionTokenPayload {
   track: string;
   sim: string;
   layout: number;
+  carModel?: number;
   iat: number; // server UTC epoch ms when issued
   /** Optional 16-hex prefix of driver's Ed25519 pubkey binding the session to one keypair. */
   pk?: string;
@@ -59,6 +61,7 @@ export interface SessionTokenPayload {
 }
 
 export interface SessionBindOptions {
+  carModel?: number;
   pubkeyPrefix?: string;
   ipSubnetHash?: string;
   /** Oldest token to accept, 6 hours unless said otherwise. */
@@ -188,6 +191,10 @@ export async function issueSessionToken(
     layout: WORLD_LAYOUT_VERSION,
     iat: Math.floor(nowMs),
   };
+  if (bind?.carModel !== undefined && bind.carModel !== 0) {
+    if (!offeredCar(bind.carModel)) throw new RangeError("Car unavailable");
+    payload.carModel = bind.carModel;
+  }
   if (bind?.pubkeyPrefix && /^[0-9a-f]{16}$/i.test(bind.pubkeyPrefix)) {
     payload.pk = bind.pubkeyPrefix.toLowerCase();
   }
@@ -263,7 +270,9 @@ export async function verifySessionToken(
   }
   // Legacy tokens omitted the layout, so even matching track and kernel bytes
   // cannot establish which barriers were present when this lap began.
-  if (payload.track !== expectedTrack || payload.sim !== expectedSim || payload.layout !== WORLD_LAYOUT_VERSION) {
+  const car = payload.carModel === undefined ? 0 : payload.carModel;
+  if (payload.track !== expectedTrack || payload.sim !== expectedSim || payload.layout !== WORLD_LAYOUT_VERSION ||
+      !offeredCar(car) || car !== (bind?.carModel === undefined ? 0 : bind.carModel)) {
     return { ok: false, tampered: true, reason: "session_event_mismatch", flags: ["telemetry_tampered"] };
   }
   if (payload.pk && bind?.pubkeyPrefix && payload.pk.toLowerCase() !== bind.pubkeyPrefix.toLowerCase()) {

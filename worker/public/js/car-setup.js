@@ -56,10 +56,10 @@ export function readSetup3(view, offset) {
   return setup;
 }
 
-/** Bytes of setup in a log of this version, -1 for a version nobody reads. */
-export const setupBytes = version => (version === 1 ? 0 : version === 2 ? 4 : version === 3 ? 12 : -1);
+/** Bytes between ticks and hash. Version 4 carries the model in place of a setup. */
+export const setupBytes = version => (version === 1 ? 0 : version === 2 || version === 4 ? 4 : version === 3 ? 12 : -1);
 
-/** The setup that ends at `tail`, null in a version 1 log. Throws when it is invalid. */
+/** The setup that ends at `tail`, null for stock v1 and v4. Throws when it is invalid. */
 export function readLogSetup(view, version, tail) {
   return version === 3 ? readSetup3(view, tail - 12) : version === 2 ? readSetup(view, tail - 4) : null;
 }
@@ -76,6 +76,7 @@ export const controlFlag = (which, down = false) => ((which & 15) << 8) | (down 
 
 /** May a tick of a log of this version carry these flags? */
 export function flagsValid(flags, version) {
+  if (version === 4) return (flags & ~0x0007) === 0; // handbrake and shifts only
   if (version !== 3) return (flags & ~0x001f) === 0;
   const which = (flags >> 8) & 15;
   return (flags & ~0x1f1f) === 0 && which <= 7 && (which !== 0 || (flags & 0x1000) === 0);

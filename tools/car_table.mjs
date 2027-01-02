@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Measures the car in the built physics kernel and writes the result to
-// worker/public/js/car-data.js and trackgen/ar01-dry.json, keeping the
+// worker/public/js/{car-data,class-data}.js and trackgen/ar01-dry.json, keeping the
 // race, driver aids, engine sound and circuit scoring on the same car.
 //
 //   node tools/car_table.mjs [--wasm physics/out/sim.wasm] [--check]
@@ -10,13 +10,15 @@
 // Run without --check after every kernel change.
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FLAG, Sim } from "../worker/public/js/sim.js";
+import { CARS, carOf } from "../worker/public/js/car-classes.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = resolve(ROOT, "worker/public/js/car-data.js");
+const CLASS_OUT = resolve(ROOT, "worker/public/js/class-data.js");
 const TRACK_CAR = resolve(ROOT, "trackgen/ar01-dry.json");
 const G = 9.81, HZ = 400, STEP = 5; // the tables have one entry every 5 m/s
 const LOCK_DEG = 30;                // steering lock at the wheels
@@ -68,10 +70,11 @@ const slip = (s, a, b) => [s.wheels[a].slipRatio, s.wheels[b].slipRatio];
 
 /** Drives one car on the oval: automatic gears, warm tyres, standing start. */
 export class TestDriver {
-  static async create(module, { wet = false, compound = 1 } = {}) {
+  static async create(module, { wet = false, compound = 1, model = 0 } = {}) {
     const d = new TestDriver();
     d.sim = await Sim.instantiate(module);
-    d.sim.loadTrack(pad, wet);
+    d.sim.loadTrack(pad, wet, model);
+    d.spec = carOf(model);
     d.sim.setCompound(compound);
     for (let i = 0; i < HZ; i++) d.sim.step(0, 0, 65535, 0);
     d.sim.pitRepair();
@@ -82,8 +85,8 @@ export class TestDriver {
   step(steer, throttle, brake, flags = 0) {
     if (--this.wait <= 0) {
       const rpm = this.sim.rpm(), gear = this.sim.gear();
-      if (rpm > SHIFT_UP_RPM && gear < 8) { flags |= FLAG.SHIFT_UP; this.wait = 60; }
-      else if (rpm < SHIFT_DOWN_RPM && gear > 1) { flags |= FLAG.SHIFT_DOWN; this.wait = 70; }
+      if (rpm > this.spec.shiftUpRpm && gear < this.spec.gears) { flags |= FLAG.SHIFT_UP; this.wait = 60; }
+      else if (rpm < this.spec.shiftDownRpm && gear > 1) { flags |= FLAG.SHIFT_DOWN; this.wait = 70; }
     }
     this.sim.step(Math.round(Math.max(-1, Math.min(1, steer)) * 32767), axis(throttle), axis(brake), flags);
     this.s = this.sim.state();
@@ -103,6 +106,7 @@ export class TestDriver {
 
   /** One tick of the best braking a careful foot manages. */
   brakeHard() {
+    if (this.spec.abs) return this.step(0, 0, this.pedal = 1);
     const locked = Math.min(...slip(this.s, 0, 1), ...slip(this.s, 2, 3));
     // The foot follows the slip at which the tyres stop best, and gives way early
     // when it grows: a wet tyre lets go sooner.
@@ -141,31 +145,33 @@ function curve(driver, drive, from, to, pedal = null) {
   return at;
 }
 
-export async function standingStart(module, flags = 0) {
-  const d = await TestDriver.create(module), times = {};
+export async function standingStart(module, flags = 0, model = 0, wet = false) {
+  const d = await TestDriver.create(module, { model, wet }), times = {};
+  let gas = 1;
   const table = curve(d, x => {
-    x.step(0, 1, 0, flags);
+    if (model && !x.spec.tc) gas = Math.max(.2, Math.min(1, gas + (Math.max(...slip(x.s, 2, 3)) > .1 ? -.02 : .006)));
+    x.step(0, gas, 0, flags);
     for (const kmh of [100, 200, 250]) if (x.s.speed * 3.6 >= kmh) times[kmh] ??= x.ticks;
   }, 0, 200);
   return { table, topSpeed: d.s.speed, times };
 }
 
-export async function stopFrom(module, speed, wet = false) {
-  const d = await TestDriver.create(module, { wet });
+export async function stopFrom(module, speed, wet = false, model = 0) {
+  const d = await TestDriver.create(module, { wet, model });
   if (!d.reach(speed)) return null;
   const z = d.s.pos[2], pedal = [], table = curve(d, x => x.brakeHard(), speed, 0.5, pedal);
   return { table, pedal, metres: d.s.pos[2] - z };
 }
 
-async function coastDown(module, speed) {
-  const d = await TestDriver.create(module);
+async function coastDown(module, speed, model = 0) {
+  const d = await TestDriver.create(module, { model });
   d.reach(speed);
   return curve(d, x => x.step(0, 0, 0), speed, 6);
 }
 
 /** Turns the wheel slowly at a held speed until the grip peaks. */
-export async function cornerAt(module, speed, wet = false, compound = 1) {
-  const d = await TestDriver.create(module, { wet, compound });
+export async function cornerAt(module, speed, wet = false, compound = 1, model = 0) {
+  const d = await TestDriver.create(module, { wet, compound, model });
   d.reach(speed);
   const heading = [];
   let steer = 0, gas = 0.3, before = d.s.speed, best = { lateral: 0, steer: 0, speed };
@@ -291,6 +297,82 @@ export async function measure(wasmPath, year = 0) {
   };
 }
 
+// Dimensions and drag are fixed inputs of each car. Use its actual tuning
+// entry, including the mass of the fuel on the grid.
+function dimensions(spec) {
+  const dir = resolve(ROOT, "physics/src");
+  const source = readdirSync(dir).filter(f => f.endsWith(".inc")).map(f => readFileSync(resolve(dir, f), "utf8")).join("\n");
+  const block = source.split("[SIM_CAR_" + spec.id.toUpperCase() + "]")[1]?.split("[SIM_CAR_")[0];
+  if (!block) throw new Error("Missing tuning for " + spec.id);
+  const field = key => {
+    const n = parseFloat(block.split("." + key + " =")[1]);
+    if (!Number.isFinite(n)) throw new Error(spec.id + " has no " + key);
+    return n;
+  };
+  const ratios = block.match(/\.gear_ratios\s*=\s*\{([^}]+)\}/)[1].split(",").map(parseFloat);
+  if (field("gears") !== spec.gears || spec.ratios.some((v, i) => v !== ratios[i + 1]) || field("wheel_radius") !== spec.wheelRadius)
+    throw new Error("Update the transmission in car-classes.js for " + spec.id);
+  return { massKg: field("mass"), drag: field("drag_coef"), wheelbase: 2 * field("wheelbase_half"),
+    ride: +((field("ride_front") + field("ride_rear")) / 2 - field("hardpoint_y")).toFixed(6),
+    holdRpm: Math.round(field("clutch_hold_omega") * 30 / Math.PI),
+    halfWidth: field("half_extent_x"), halfLength: field("half_extent_z") };
+}
+
+// A Cup car does not reach the starting speed of the single-seater's brake
+// test. Sample complete bins only and hold the last one up to its own limit.
+async function classTable(module, spec) {
+  const { model } = spec, out = dimensions(spec);
+  const dry = await standingStart(module, 0, model);
+  const count = Math.floor(dry.topSpeed / STEP) + 2;
+  const grid = table => table.flatMap((n, i) => [[i * STEP, n]]);
+  out.topSpeed = +dry.topSpeed.toFixed(2);
+  out.zeroTo100 = dry.times[100] / HZ;
+  out.coast = fixed(onGrid(grid(await coastDown(module, dry.topSpeed - 2, model)), count));
+  for (const wet of [false, true]) {
+    const run = wet ? await standingStart(module, 0, model, true) : dry;
+    const pull = grid(run.table), stops = [], pedal = [], brake = [], corners = [];
+    pull.push([run.topSpeed, 0]);
+    for (const gap of [2, 2.8, 3.6, 4.4]) {
+      const stop = await stopFrom(module, run.topSpeed - gap, wet, model);
+      if (stop) stops.push(stop);
+    }
+    if (!stops.length) throw new Error("Missing brake run for " + spec.id);
+    for (let i = 1; i < count; i++) {
+      const valid = stops.filter(s => s.table[i] > 0);
+      if (valid.length < 2) break;
+      brake.push([i * STEP, valid.length / valid.reduce((total, s) => total + 1 / s.table[i], 0)]);
+      pedal.push([i * STEP, valid.reduce((total, s) => total + s.pedal[i], 0) / valid.length]);
+    }
+    for (let v = 10; v < run.topSpeed - 2; v += STEP) corners.push(await cornerAt(module, v, wet, 1, model));
+    let lock = 1;
+    out[wet ? "wet" : "dry"] = {
+      accel: fixed(onGrid(pull, count)),
+      braking: fixed(onGrid(brake, count)),
+      pedal: fixed(onGrid(pedal, count), 3),
+      lateral: fixed(onGrid(corners.map(c => [c.speed, c.lateral]), count)),
+      steering: fixed(onGrid(corners.map(c => [c.speed, c.steer]), count).map((v, i) => (lock = Math.min(lock, i < 2 ? 1 : v))), 3),
+    };
+  }
+  return out;
+}
+
+export async function classSource(wasm) {
+  const module = new WebAssembly.Module(readFileSync(wasm));
+  pad = OVAL_2026;
+  const sim = await Sim.instantiate(module);
+  sim.loadTrack(pad);
+  const tables = {};
+  for (const spec of CARS.slice(1)) {
+    if (!sim.e.sim_set_car(spec.model)) break;
+    const table = await classTable(module, spec);
+    tables[spec.model] = table;
+    console.log(spec.id, table.topSpeed, "m/s,", table.zeroTo100, "s to 100 km/h");
+  }
+  const source = JSON.stringify(tables, null, 2).replace(/\[[\d.,\s-]+\]/g, list => list.replace(/\s+/g, "").replaceAll(",", ", "));
+  return "// Generated by tools/car_table.mjs. Speeds in steps of 5 m/s.\n" +
+    'export const CLASS_KERNEL = "' + sha(wasm) + '";\nexport const CLASS_DATA = ' + source + ";\n";
+}
+
 // Circuit selection uses the dry, unassisted car of 2026. Keep the generator
 // usable with Python alone, without parsing JavaScript at runtime.
 function trackSource(kernel, step, vmax, accel, brake, lateral) {
@@ -410,6 +492,7 @@ export function worstError(m, data) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), at = args.indexOf("--wasm");
   const wasm = at >= 0 ? resolve(args[at + 1]) : resolve(ROOT, "physics/out/sim.wasm");
+  const classes = await classSource(wasm);
   const m = await measure(wasm), next = await measure(wasm, 2026);
   if (args.includes("--check")) {
     const data = await import(pathToFileURL(OUT)), worst = Math.max((data.useCar(0), worstError(m, data)), (data.useCar(2026), worstError(next, data)));
@@ -417,8 +500,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const dry = trackSource(data.KERNEL, data.SPEED_STEP, data.CAR.topSpeed, data.ACCEL, data.BRAKING.dry, data.LATERAL.dry);
     const inSync = readFileSync(TRACK_CAR, "utf8").replaceAll("\r\n", "\n") === dry;
     if (!inSync) console.error("Circuit scoring uses a different car. Regenerate both tables with tools/car_table.mjs.");
-    process.exit(data.KERNEL === m.kernel && worst <= 0.02 && inSync ? 0 : 1);
+    const matchingClasses = readFileSync(CLASS_OUT, "utf8").replaceAll("\r\n", "\n") === classes;
+    if (!matchingClasses) console.error("Regenerate the class tables with tools/car_table.mjs.");
+    process.exit(data.KERNEL === m.kernel && worst <= 0.02 && inSync && matchingClasses ? 0 : 1);
   }
+  writeFileSync(CLASS_OUT, classes, "utf8");
   writeFileSync(OUT, source(m, next), "utf8");
   writeFileSync(TRACK_CAR, trackSource(next.kernel, STEP, next.topSpeed, next.accel, next.braking.dry, next.lateral.dry), "utf8");
   console.log(source(m, next));

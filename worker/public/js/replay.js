@@ -155,7 +155,8 @@ export class WorldLog {
 }
 
 export class ReplayTape {
-  constructor(lapTicks, ticks, frames = null, world = null) {
+  constructor(lapTicks, ticks, frames = null, world = null, carModel = 0) {
+    this.carModel = carModel;
     this.world = new WorldLog(world);
     this.lapTicks = lapTicks;
     this.ticks = ticks;
@@ -189,7 +190,7 @@ export class ReplayTape {
     for (let o = 0; o < SNAPSHOT; o += 4) {
       dst.setUint32(o, src.getUint32(base + o, false), false);
     }
-    Sim.readFrame(dst, target);
+    Sim.readFrame(dst, target, this.carModel);
   }
 
   /** The car's state at the sample before `tick`. */
@@ -735,7 +736,8 @@ export class GhostPath {
     for (let k = 0; k < 4; k++) view.setInt16(at + 12 + 2 * k, Math.round((state.quat?.[k] ?? (k === 3 ? 1 : 0)) * 32767), true);
   }
 
-  constructor(buffer, lapTicks) {
+  constructor(buffer, lapTicks, carModel = 0) {
+    this.carModel = carModel;
     this.view = new DataView(buffer);
     this.lapTicks = lapTicks;
     this.last = buffer.byteLength / PATH_ROW - 1;
@@ -762,6 +764,7 @@ export class GhostPath {
     for (let k = 0; k < 4; k++) out.quat[k] /= Math.sqrt(len) || 1;
     out.speed = Math.sqrt(far) * TICK_RATE / span;
     out.tick = t;
+    out.carModel = this.carModel;
     return out;
   }
 }

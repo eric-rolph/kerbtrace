@@ -228,3 +228,20 @@ Readers keep support for stock v1 logs. See [the wire format](CONTRACTS.md).
 without trusting a client-supplied time. Tick offsets and stock logs survive.
 New kernel bytes create a separate event. Regenerate the reference laps
 and medals with the matching kernel and track before serving the new build.
+
+## ADR-016 — Bind the car to the lap
+
+**Context.** The same inputs on the same road can produce different lap
+times in different cars. Reloading a track in a warm kernel can leave the
+previous car on the grid.
+
+**Decision.** Keep LAPLOG versions 1–3 for the single-seater. Version 4 signs
+one fixed model number along with the ticks and finish. The roadster and GTs
+use sealed setups. Bind a ranked start to the model and verify the selection
+on the actual grid. Use a separate event key for each nonzero model. See
+[the wire format and event keys](CONTRACTS.md#3-input-log-format-laplog-v1-through-v4-little-endian).
+
+**Consequences.** Drivers can race mixed GT fields locally while timed laps
+compare like cars. A model must be available in both the release catalogue
+and the kernel to enter. A new model needs its own reference laps for
+ratings. Old recordings and event keys retain their original meaning.

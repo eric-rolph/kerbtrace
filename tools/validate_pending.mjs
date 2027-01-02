@@ -7,6 +7,7 @@
 // Env: CLOUDFLARE_API_TOKEN (required), CF_ACCOUNT_ID, KV_NAMESPACE_ID, WORKER_URL
 
 import { flagsValid, readLogSetup, setupBytes, setupUsesControls } from "../worker/public/js/car-setup.js";
+import { carInEvent, carInLog, carSuffix, offeredCar, selectLapCar } from "../worker/public/js/lap-car.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildWorldColliders, fnv1a64, packWorldColliders, WORLD_LAYOUT_VERSION } from "../worker/public/js/world-colliders.js";
@@ -297,7 +298,9 @@ function parseLapLogStrict(log, expectedTrackHashHex) {
     if ((f & ~TICK_FLAG_MASK) !== 0) usesControls = true;
   }
 
-  let setup;
+  let setup, carModel;
+  try { carModel = carInLog(dv); }
+  catch { throw new ValidationError("invalid car model"); }
   if (version >= 2) {
     try { setup = readLogSetup(dv, version, tail); }
     catch { throw new ValidationError("invalid car setup"); }
@@ -308,7 +311,7 @@ function parseLapLogStrict(log, expectedTrackHashHex) {
   if (claimed < 1 || claimed !== tickCount) { // the same rule as the Worker: a standing start, nothing before it
     throw new ValidationError(`claimed lap ticks out of range (${claimed}/${tickCount})`);
   }
-  return { tickCount, steer, throttle, brake, finalHash, claimed, setup, version, tail, usesControls };
+  return { tickCount, steer, throttle, brake, finalHash, claimed, setup, version, tail, usesControls, carModel };
 }
 
 function instantiateSim(module) {
@@ -404,14 +407,14 @@ export async function sweepPending(opts = {}) {
   const simHashHex = simResp.headers.get("x-sim-hash");
   // The binaries are remote, but this checkout supplies the solid objects.
   // Refuse a rolling deployment before even listing submissions.
-  const eventKey = `${trackHashHex}-${simHashHex}-w${WORLD_LAYOUT_VERSION}`;
+  const baseEvent = `${trackHashHex}-${simHashHex}-w${WORLD_LAYOUT_VERSION}`;
   if (
     !trackResp.ok ||
     !simResp.ok ||
     !trackHashHex ||
     !simHashHex ||
-    trackResp.headers.get("x-event-hash") !== eventKey ||
-    simResp.headers.get("x-event-hash") !== eventKey
+    trackResp.headers.get("x-event-hash") !== baseEvent ||
+    simResp.headers.get("x-event-hash") !== baseEvent
   ) {
     throw new Error("Referee assets unavailable or changed during download. Retry before reading the queue.");
   }
@@ -453,23 +456,28 @@ export async function sweepPending(opts = {}) {
   // Eagerly check ABI before touching queue.
   getWarmSim();
 
-  // Load existing leaderboard entries for replay-clone checks (preferring KV metadata).
-  const knownEntries = [];
-  const lbKeys = await kvList(`lb:${eventKey}:`);
-  for (const k of lbKeys) {
-    if (k.metadata && typeof k.metadata === "object" && typeof k.metadata.pubkey === "string") {
-      knownEntries.push(k.metadata);
-    } else {
-      const r = await kvGet(k.name);
-      if (r !== null) {
-        try {
-          const parsed = await r.json();
-          if (parsed && typeof parsed.pubkey === "string") knownEntries.push(parsed);
-        } catch {
-          // Ignore corrupt legacy leaderboard row.
+  // Look up each model's board once, including accepted laps from this batch.
+  const boards = new Map();
+  async function entriesFor(eventKey) {
+    if (boards.has(eventKey)) return boards.get(eventKey);
+    const entries = [];
+    for (const k of await kvList(`lb:${eventKey}:`)) {
+      if (k.metadata && typeof k.metadata.pubkey === "string") {
+        entries.push(k.metadata);
+      } else {
+        const r = await kvGet(k.name);
+        if (r !== null) {
+          try {
+            const parsed = await r.json();
+            if (parsed && typeof parsed.pubkey === "string") entries.push(parsed);
+          } catch {
+            // Ignore corrupt legacy leaderboard row.
+          }
         }
       }
     }
+    boards.set(eventKey, entries);
+    return entries;
   }
 
   // The laps the game brings along for this circuit. Without the file laps are judged as before.
@@ -503,7 +511,8 @@ export async function sweepPending(opts = {}) {
       if (!entry || typeof entry !== "object") {
         throw new ValidationError("invalid pending entry");
       }
-      if (entry.event !== eventKey) {
+      const eventKey = entry.event, model = carInEvent(eventKey);
+      if (!offeredCar(model) || eventKey !== baseEvent + carSuffix(model)) {
         // A ValidationError deletes the row. A different referee may still
         // be draining its queue, and legacy rows have no proven layout.
         throw new Error("submission belongs to another or unknown event");
@@ -514,6 +523,7 @@ export async function sweepPending(opts = {}) {
 
       const log = b64decodeStrict(entry.logB64, "logB64");
       const parsed = parseLapLogStrict(log, trackHashHex);
+      if (parsed.carModel !== model) throw new ValidationError("car does not match event");
       const pubkey = b64decodeStrict(entry.pubkey, "pubkey");
       const sig = b64decodeStrict(entry.sig, "sig");
       if (pubkey.length !== 32 || sig.length !== 64) {
@@ -529,6 +539,7 @@ export async function sweepPending(opts = {}) {
       const combinedFlags = new Set(
         Array.isArray(entry.flags) ? entry.flags.filter((f) => typeof f === "string") : [],
       );
+      const knownEntries = await entriesFor(eventKey);
       const cloneMatch = findReplayClone(fp, pubkeyHex, knownEntries);
       if (cloneMatch?.severe || isHouseLap(fp, house)) {
         throw new ValidationError("replay_clone");
@@ -550,6 +561,10 @@ export async function sweepPending(opts = {}) {
       if (sim.sim_load_track(trackPtr, trackBytes.length) !== 0) {
         warm = null;
         throw new Error("track load failed");
+      }
+      if (!selectLapCar(sim, model)) {
+        warm = null;
+        throw new Error("car unavailable in the deployed physics");
       }
       if (colliderCount > 0 && sim.sim_register_colliders) {
         if (sim.sim_register_colliders(colliderPtr, colliderCount) < 0) {

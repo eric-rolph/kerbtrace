@@ -8,6 +8,7 @@ import { medalTimes, medalOf, nextGoal, goalLine, ghostPlan, drawBoard, pageOf, 
 import { Career, ACHIEVEMENTS, packOutline } from "./career.js";
 import { firstSteps, device, keyLine, coarse } from "./first-steps.js";
 import { challenge } from "./challenge.js";
+import { carSuffix } from "./lap-car.js";
 import { driverPage } from "./driver-page.js";
 import { briefing } from "./briefing.js";
 
@@ -111,9 +112,9 @@ export function loadingCircuit(track, hash) {
 }
 
 
-export function describeTrack(track, hash, practice) {
+export function describeTrack(track, hash, practice, carModel = 0) {
   const { guide, route } = placeOfTrack(track, hash);
-  career.sim = Sim.build ?? "";
+  career.sim = (Sim.build ?? "") + carSuffix(carModel);
   loadingCircuit(track, hash);
   resultView.circuit(route, guide, track);
   driverPage.connect(career, place);
@@ -845,7 +846,7 @@ export function debrief(lapMs, record, sectors, prior, rivalSectorTicks = null, 
   if (against) strip.dataset.than = `Difference to ${against}`;
   const share = $("shareLap");
   share.hidden = Boolean(app?.own); // nobody else has a circuit from a file
-  share.onclick = () => challenge.share({ ms: lapMs, name: ($("name").value || "").trim(), medal, circuit: place, key: screens.data.ownKey });
+  share.onclick = () => challenge.share({ ms: lapMs, name: ($("name").value || "").trim(), medal, circuit: place, key: screens.data.ownKey, carModel: app?.carModel });
 }
 
 // ---------------------------------------------------------------- one place for the game to call
@@ -919,7 +920,7 @@ export const screens = {
     if (!career.data.g && place.id && (entries.length || house)) {
       career.adopt(circuitEntry(house?.author ?? null), bestMs, medalOf(bestMs, medalTimes(house, entries[0]?.ms)));
     }
-    challenge.arrive({ hash: place.id, entries, find: app?.raceChallenge, race: (entry, rank) => { picked = true; app?.race?.(entry, rank); }, archive: app?.archive });
+    challenge.arrive({ hash: place.id, entries, find: app?.raceChallenge, race: (entry, rank) => { picked = true; app?.race?.(entry, rank); }, archive: app?.archive, carModel: app?.carModel });
   },
   /** The ghost for the next run, as chosen in Setup. A lap picked by hand stays until it is given back. */
   armGhost() {

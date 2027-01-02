@@ -1,3 +1,5 @@
+import { carInEvent } from "./lap-car.js";
+
 // The circuit changes every three days, also while the page is open. This says so in time, once for each step:
 // "lastDay" (under a day left), "closing" (under three hours), "tooLate" (a lap started now would not arrive), and
 // "changed" when the referee already checks another circuit or another car. Laps started after that are not ranked.
@@ -35,7 +37,7 @@ export class RotationWatch {
     if (Number.isFinite(answer?.issuedAtMs)) this._ahead = answer.issuedAtMs - this._now();
     if (Number.isFinite(answer?.rotation?.nextRotationMs) && !this.changed) this.endsAt = answer.rotation.nextRotationMs;
     // The board and session both identify the layout at the top level.
-    const changedEvent = this.event && /^[0-9a-f]{16}-[0-9a-f]{16}-w\d+$/.test(answer?.event) && answer.event !== this.event;
+    const changedEvent = this.event && carInEvent(answer?.event) !== null && answer.event !== this.event;
     if (/^[0-9a-f]{16}$/.test(live?.track) && (changedEvent || live.track !== this.track || (live.sim && this.sim && live.sim !== this.sim))) {
       this.over();
     }

@@ -1,4 +1,4 @@
-// Binding contracts from docs/CONTRACTS.md — LAPLOG v1 to v3 (§3), quantization (§2).
+// Binding contracts from docs/CONTRACTS.md — LAPLOG v1 to v4 (§3), quantization (§2).
 import {
   CLAIM_NAME_DOMAIN_TAG,
   sanitizeDriverName,
@@ -6,6 +6,7 @@ import {
 } from "./integrity";
 
 import { CONTROL_MASK, flagsValid, readLogSetup, setupBytes, setupUsesControls, type CarSetup, type CarSetup3 } from "../public/js/car-setup.js";
+import { carInLog } from "../public/js/lap-car.js";
 
 export const TICK_RATE = 400;
 export const MAX_TICKS = 72_000; // 3 minutes
@@ -21,6 +22,8 @@ export const TICK_FLAG_MASK_V3 = TICK_FLAG_MASK | CONTROL_MASK;
 
 export interface LapLog {
   version: number;
+  /** Version 4 names a stock car. Versions 1–3 always mean the single-seater. */
+  carModel?: number;
   setup?: CarSetup | CarSetup3;
   /** Version 3 only: a control off stock in the setup, or a command in any tick. Needs a track with live controls. */
   usesControls?: boolean;
@@ -66,8 +69,11 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
   if (buf.byteLength !== expected)
     throw new LogFormatError(`length ${buf.byteLength} != expected ${expected}`);
 
-  let setup: CarSetup | CarSetup3 | undefined;
-  if (version >= 2) {
+  let setup: CarSetup | CarSetup3 | undefined, carModel = 0;
+  if (version === 4) {
+    try { carModel = carInLog(dv); }
+    catch { throw new LogFormatError("invalid car model"); }
+  } else if (version >= 2) {
     try { setup = readLogSetup(dv, version, tail) ?? undefined; }
     catch { throw new LogFormatError("invalid car setup"); }
   }
@@ -88,6 +94,7 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
   }
   return {
     version,
+    carModel,
     tickRate,
     trackHash,
     tickCount,

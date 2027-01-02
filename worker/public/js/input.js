@@ -26,7 +26,9 @@ import {
 import { DEFAULT_LEVEL, DEVICES, LEVEL_AIDS, LevelButtons, LEVELS, LevelStore, limitAids, nearestLevel, offerHelp, SpinWatch } from "./assist-levels.js";
 import { Bindings, BindingsPanel } from "./bindings.js";
 import { Stability, stickCurve, stickLimit, advanceStick, MAX_STICK_GAIN } from "./stick-steering.js";
-import { CAR, steeringAt } from "./car-data.js";
+import { CAR } from "./car-data.js";
+import { carOf } from "./car-classes.js";
+import { performanceOf } from "./car-performance.js";
 import { brakeReference, QueuedKeyBrake } from "./brake-reference.js";
 import { autoDeploy, FEATURE_CAR2 } from "./guide-lap.js";
 import { BrakeHelp } from "./brake-help.js";
@@ -40,14 +42,15 @@ const STEER_KEY = "sttr-steer-settings";
 export const RIM_LOCK_DEG = CAR.steeringLockDeg * 11.4;
 const CLASSIC_LOCK_DEG = CAR.steeringLockDeg * 13;
 
-export function wheelLockDeg(settings) {
-  if (!settings.range) return RIM_LOCK_DEG;
-  return Math.min(settings.range / 2, settings.classicLock ? CLASSIC_LOCK_DEG : RIM_LOCK_DEG);
+export function wheelLockDeg(settings, carModel = 0) {
+  const lock = carModel ? carOf(carModel).rimLock : RIM_LOCK_DEG;
+  if (!settings.range) return lock;
+  return Math.min(settings.range / 2, !carModel && settings.classicLock ? CLASSIC_LOCK_DEG : lock);
 }
 
-function rimDemand(axis, settings) {
+function rimDemand(axis, settings, carModel) {
   if (axis === null) return null;
-  const scale = settings.range ? settings.range / (2 * wheelLockDeg(settings)) : settings.sensitivity;
+  const scale = settings.range ? settings.range / (2 * wheelLockDeg(settings, carModel)) : settings.sensitivity;
   return axis * scale * (settings.invert ? -1 : 1);
 }
 
@@ -627,6 +630,8 @@ export class Input {
    *  back to the window.__sttr debug handle when never called. */
   attachSim(sim) {
     this.simHandle = sim;
+    this.spec = sim?.carModel ? carOf(sim.carModel) : null;
+    this.ratios = this.spec ? [this.spec.ratios[0], ...this.spec.ratios] : GEAR_RATIOS;
   }
 
   // Use the setup locked for this run, including a recorded corner entry.
@@ -827,21 +832,24 @@ export class Input {
     // Smoothly blend downshift RPM threshold across light trail-braking [0.05, 0.35]
     // so the gearbox drops cleanly into the right corner-entry gear before the apex.
     const trailT = brk <= 0.05 ? 0 : Math.min(1, (brk - 0.05) / 0.30);
-    const downRpm = AUTO_DOWN_RPM + (AUTO_DOWN_BRAKE_RPM - AUTO_DOWN_RPM) * trailT;
+    const spec = this.spec, ratios = this.ratios ?? GEAR_RATIOS;
+    const downRpm = spec
+      ? spec.shiftDownRpm + (spec.limit * .71 - spec.shiftDownRpm) * trailT
+      : AUTO_DOWN_RPM + (AUTO_DOWN_BRAKE_RPM - AUTO_DOWN_RPM) * trailT;
     // Inhibit premature upshift while rear wheels are actively spinning (> 16% slip)
     const rearSpinning = Number.isFinite(rearLon) && rearLon > 0.16;
-    const wantUp = gear < CAR.gears.length && rpm >= AUTO_UP_RPM && !rearSpinning;
+    const wantUp = gear < (spec?.gears ?? CAR.gears.length) && rpm >= (spec?.shiftUpRpm ?? AUTO_UP_RPM) && !rearSpinning;
     // Guard against trail-braking wheel-slip fooling the downshift matcher into a
     // mechanical over-rev: floor the matched RPM check with vehicle ground speed.
     const groundRpm = Number.isFinite(speed) && speed > 1.0
-      ? (speed / CAR.wheelRadius) * GEAR_RATIOS[gear] * (this.finalDrive ?? 1) * 9.5492966
+      ? (speed / (spec?.wheelRadius ?? CAR.wheelRadius)) * ratios[gear] * (this.finalDrive ?? 1) * 9.5492966
       : 0;
     const downCheckRpm = Math.max(rpm, groundRpm);
     const wantDown =
       !wantUp &&
-      gear > (speed > AUTO_FIRST_MPS ? 2 : 1) &&
+      gear > (speed > (spec ? spec.limit * .78 * spec.wheelRadius / (9.5492966 * ratios[1]) : AUTO_FIRST_MPS) ? 2 : 1) &&
       downCheckRpm <= downRpm &&
-      (downCheckRpm * GEAR_RATIOS[gear - 1]) / GEAR_RATIOS[gear] <= AUTO_MATCH_LIMIT_RPM;
+      (downCheckRpm * ratios[gear - 1]) / ratios[gear] <= (spec ? spec.limit - 160 : AUTO_MATCH_LIMIT_RPM);
 
     if (wantUp) {
       this.autoUpHoldT = (this.autoUpHoldT || 0) + dtSec;
@@ -996,7 +1004,7 @@ export class Input {
   // The local damper and end stop use this frame's physical travel.
   onlineRimSteer() {
     if (!this.onlineControls || !this.rimActive || !this._framePadsReady || this.kbAssist.keyboardOnly) return null;
-    return rimDemand(this.readChannel("steer", true, this._pads), this.steerSettings);
+    return rimDemand(this.readChannel("steer", true, this._pads), this.steerSettings, this.spec?.model);
   }
 
   /** `help`: the most driving help the host of a room allows, "own", "normal" or "pro" (online-rules.js). Nothing of
@@ -1286,7 +1294,7 @@ export class Input {
   speedSteerCap(speedMps) {
     const { enabled, speedSteer } = this._keyAids;
     if (!enabled || !(speedSteer || this._touch.buttons)) return 1;
-    return Math.min(1, steeringAt(Math.max(0, finite(speedMps)), !!this.sim()?.wet));
+    return Math.min(1, performanceOf(this.spec?.model).steeringAt(Math.max(0, finite(speedMps)), !!this.sim()?.wet));
   }
 
   /** Speed-sensitive steering authority for standard analog thumbsticks:
@@ -1305,7 +1313,7 @@ export class Input {
     if (aids?.enabled && aids.speedSteer) {
       // Full stick is a touch more than the tyres can use: the driver feels
       // the limit, and the finer part of the travel lies below it.
-      return stickCurve(mag) * stickLimit(Math.max(0, finite(speedMps)), !!this.sim()?.wet, aids.soft);
+      return stickCurve(mag) * stickLimit(Math.max(0, finite(speedMps)), !!this.sim()?.wet, aids.soft, this.spec?.model);
     }
     const speedNorm = Math.max(0, Math.min(1, (speedMps - 12) / 58));
     const low = 0.72 * mag + 0.28 * mag * mag;
@@ -1332,7 +1340,11 @@ export class Input {
 
     const tel = this.readLiveTelemetry(simState);
     const wet = !!this.sim()?.wet;
-    const { enabled, stability, traction, abs, soft } = this._keyAids, { response } = this.kbAssist;
+    const { enabled, stability, soft } = this._keyAids, { response } = this.kbAssist;
+    // The GT controller modulates wheel torque itself. Double regulation
+    // hides its bite and delays throttle pickup on corner exit.
+    const traction = this._keyAids.traction && !this.spec?.tc;
+    const abs = this._keyAids.abs && !this.spec?.abs;
     const use = this.cornerUse = cornerUse(tel, wet);
     const fine = b.pressed(keys, "fine");
     this.kFine = fine;
@@ -1382,7 +1394,7 @@ export class Input {
     // straight, less as the downforce goes. In a corner that locks a wheel: tap it.
     // Online commits several 25 ms commands ahead. A load dip seen now can
     // be over by the time that brake is applied, so start from its speed table.
-    const best = !direct && brHeld && !(enabled && abs)
+    const best = !direct && brHeld && !(enabled && abs) && !this.spec?.abs
       ? brakeReference(tel.speed, wet, this.brakeBias, this._deferPedals ? null : this.sim(), this.sim()?.brakeFront?.() ?? 0)
       : 1;
     const press = !brPressed ? 0 : direct ? (fine ? this.kbAssist.fineBrake : 1)
@@ -1514,7 +1526,7 @@ export class Input {
     const pushed = -ax || 0;
     const scale = s.sensitivity * (s.invert ? -1 : 1);
     const capped = helped && aids.speedSteer;
-    const lock = capped ? stickLimit(speed, wet, aids.soft) : this.padSpeedSteerScale(speed);
+    const lock = capped ? stickLimit(speed, wet, aids.soft, this.spec?.model) : this.padSpeedSteerScale(speed);
     const intent = Math.sign(pushed) * scale * stickCurve(Math.abs(pushed));
     const target = capped
       ? bounded(Math.sign(pushed) * scale * (stickCurve(Math.abs(pushed)) * lock), 1)
@@ -1568,13 +1580,13 @@ export class Input {
       }
       return;
     }
-    if (helped && aids.traction && !handbrake) this.stickGas = guard.limitGas(gas, tel, wet, dt, use, rearHeat(this.sim()), aids.soft ? LOOSE : TIGHT);
+    if (helped && aids.traction && !this.spec?.tc && !handbrake) this.stickGas = guard.limitGas(gas, tel, wet, dt, use, rearHeat(this.sim()), aids.soft ? LOOSE : TIGHT);
     else {
       this.stickGas = gas;
       guard.gas = gas;
       guard.gasShare = 1;
     }
-    if (helped && aids.abs && speed > 2.5) {
+    if (helped && aids.abs && !this.spec?.abs && speed > 2.5) {
       this.stickBrake = guard.limitBrake(brake, tel, wet, dt, use, aids.soft ? LOOSE : TIGHT);
       this.brakeFeedback=guard.feedback;
     }
@@ -1659,7 +1671,7 @@ export class Input {
         const rigConnected =
           rawSteer !== null || rawThrottle !== null || rawBrake !== null || rawHb !== null;
         if (rigConnected) {
-          const unclampedRigSteer = rimDemand(rawSteer, s);
+          const unclampedRigSteer = rimDemand(rawSteer, s, this.spec?.model);
           const rigSteer = unclampedRigSteer !== null
             ? Math.max(-1, Math.min(1, unclampedRigSteer))
             : null;
@@ -1722,12 +1734,12 @@ export class Input {
               if (!telRead) { this.readLiveTelemetry(simState); telRead = true; }
               const tel = this._liveOut, wet = !!this.sim()?.wet, use = this.cornerUse = cornerUse(tel, wet);
               const help = this._helpBrake(wheel, simState, rigBrake ?? 0);
-              if (wheel.traction && rigThrottle !== null && !out.handbrake) {
+              if (wheel.traction && !this.spec?.tc && rigThrottle !== null && !out.handbrake) {
                 const demand = Math.min(rigThrottle, help.gas);
                 if (this._deferPedals) { out.throttle = demand; out.onlineAids |= TC; }
                 else out.throttle = this.guard.limitGas(demand, tel, wet, dtSec, use, rearHeat(this.sim()), wheel.soft ? LOOSE : TIGHT);
               }
-              if (wheel.abs && rigBrake !== null && (this._deferPedals || tel.speed > 2.5)) {
+              if (wheel.abs && !this.spec?.abs && rigBrake !== null && (this._deferPedals || tel.speed > 2.5)) {
                 const demand = Math.max(rigBrake, help.brake);
                 if (this._deferPedals) { out.brake = demand; out.onlineAids |= ABS; }
                 else {
@@ -1870,6 +1882,7 @@ export class Input {
    *  that nobody has to hold two buttons on a straight. The battery pushes while
    *  its button is held. On Easy both also work by themselves. */
   _wingAndBattery(out, pads, speed, rearSpin) {
+    if (this.spec) { out.boost = out.drs = this.drsOn = this.drsHeld = false; return; }
     const b = this.bindings, touch = this._touch;
     let wing = b.pressed(this.keys, "drs") || touch.drs, push = b.pressed(this.keys, "boost") || touch.boost;
     const std = pads.length ? this._findStandardPad(pads) : null;

@@ -1,6 +1,6 @@
 // Shared pedal controller. No DOM, device polling or wall clock. Each
 // driver owns a separate pressure and slip history.
-import { lateralAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 
 const bounded = (x, limit) => Math.max(-limit, Math.min(limit, x));
 const finite = v => Number.isFinite(v) ? v : 0;
@@ -74,7 +74,7 @@ export function soundAxleLock(lock, sr0, sr1, low0, low1) {
 export function cornerUse(tel, wet) {
   const speed = finite(tel.speed);
   if (!(speed > 4)) return 0;
-  const now = unit(Math.abs(finite(tel.yawRate)) * speed / lateralAt(speed, wet));
+  const now = unit(Math.abs(finite(tel.yawRate)) * speed / performanceOf(tel.carModel).lateralAt(speed, wet));
   return now;
 }
 
@@ -216,6 +216,7 @@ export class PedalGuard {
    *  thermal tire grip directly from either the caller's SimStateV1 or wasm linear
    *  memory (never flips Sim._stateBufs). */
   read(sim, simState, out) {
+    out.carModel = simState?.carModel ?? sim?.carModel ?? 0;
     const e = sim?.e;
     // Resolve optional exact tire loads (N) and thermal grip multipliers [0.88..1.00]
     // identically whether simState is supplied or read directly from wasm memory.

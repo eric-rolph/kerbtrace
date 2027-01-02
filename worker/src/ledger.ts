@@ -14,6 +14,7 @@
 // Zero external imports — compatible with Cloudflare Workers runtime AND Node/Vitest.
 
 import { nextAuditChainHash, ROTATION_PERIOD_MS, toB64Url, type SealableLeaderboardEntry } from "./integrity";
+import { carSuffix, offeredCar } from "../public/js/lap-car.js";
 
 const GENESIS_CHAIN_HASH = "0".repeat(64);
 const MAX_RATE_WINDOW_ROWS = 4096;
@@ -23,6 +24,11 @@ const CUP_PLACES = 10;
 const CUP_ROWS = 32;
 /** How many events back a rating looks for laps: two months when every circuit is one event. */
 const RATED_EVENTS = 24;
+// Filter before LIMIT so a busy field cannot push other cars out of their
+// own history. Legacy event keys have no suffix and need no migration.
+const modelFilter = (model: number) => model === 0
+  ? { op: "NOT GLOB", mask: "*-w*-c*" }
+  : { op: "GLOB", mask: "*-w*" + carSuffix(model) };
 /** A check that has given no answer after this long has died with its connection or its isolate. */
 export const CHECK_ABANDONED_MS = 30_000;
 /** A lap that ends the referee every time must not be tried for ever. */
@@ -88,9 +94,9 @@ export interface LedgerClient {
    *  Equal times share the `rank`; `position` is the row in the standings, which tells the page. */
   placeOf(eventKey: string, player: string): Promise<{ total: number; place: (Standing & { ms: number; position: number }) | null }>;
   /** The fastest verified laps of every event from period `from` to period `to`. */
-  cupEvents(from: number, to: number): Promise<{ events: CupEvent[] }>;
+  cupEvents(from: number, to: number, carModel?: number): Promise<{ events: CupEvent[] }>;
   /** Verified laps of up to 96 drivers, by the first 16 digits of their keys, on the newest circuits. */
-  driverResults(players: string[], current?: Reference | null): Promise<{ results: Record<string, DriverResult[]> }>;
+  driverResults(players: string[], current?: Reference | null, carModel?: number): Promise<{ results: Record<string, DriverResult[]> }>;
   auditChain(eventKey: string, limit?: number): Promise<{ count: number; head: string; verified: boolean }>;
   reserveAiBudget(day: string, costNeurons: number, softCap: number): Promise<{ allowed: boolean; usedNeurons: number; calls: number }>;
   getAiBudget(day: string): Promise<{ usedNeurons: number; calls: number }>;
@@ -878,11 +884,15 @@ export class RefereeLedger {
       case "/cup-events": {
         const from = Math.floor(Number(body.from)), to = Math.floor(Number(body.to));
         if (!(to >= from) || to - from > 11) return jsonResp({ error: "invalid periods" }, 400);
+        const car = body.carModel === undefined ? 0 : body.carModel;
+        if (!offeredCar(car)) return jsonResp({ error: "invalid car" }, 400);
+        const { op, mask } = modelFilter(car);
         const events = this.sql
           .exec<{ event_key: string; period: number }>(
-            "SELECT event_key, period FROM events WHERE period BETWEEN ? AND ? ORDER BY period DESC LIMIT 48",
+            `SELECT event_key, period FROM events WHERE period BETWEEN ? AND ? AND event_key ${op} ? ORDER BY period DESC LIMIT 48`,
             from,
             to,
+            mask,
           )
           .toArray()
           .map((e) => ({
@@ -908,11 +918,15 @@ export class RefereeLedger {
       case "/driver-results": {
         const players = Array.isArray(body.players) ? body.players.slice(0, 96).map(String) : [];
         if (!players.every((p) => /^[0-9a-f]{16}$/.test(p))) return jsonResp({ error: "invalid player" }, 400);
+        const car = body.carModel === undefined ? 0 : body.carModel;
+        if (!offeredCar(car)) return jsonResp({ error: "invalid car" }, 400);
+        const { op, mask } = modelFilter(car);
         const current = body.current as Reference | null;
         if (current?.eventKey) this.noteReference(String(current.eventKey), current.ms);
         const events = this.sql
           .exec<{ event_key: string; period: number; reference_ms: number | null }>(
-            "SELECT event_key, period, reference_ms FROM events ORDER BY period DESC LIMIT ?",
+            `SELECT event_key, period, reference_ms FROM events WHERE event_key ${op} ? ORDER BY period DESC LIMIT ?`,
+            mask,
             RATED_EVENTS,
           )
           .toArray();
@@ -1079,11 +1093,11 @@ export function createLedgerClient(ns?: DurableObjectNamespace): VerdictLedger |
     placeOf(eventKey, player) {
       return call("/place", { eventKey, player });
     },
-    cupEvents(from, to) {
-      return call("/cup-events", { from, to });
+    cupEvents(from, to, carModel = 0) {
+      return call("/cup-events", { from, to, carModel });
     },
-    driverResults(players, current = null) {
-      return call("/driver-results", { players, current });
+    driverResults(players, current = null, carModel = 0) {
+      return call("/driver-results", { players, current, carModel });
     },
     auditChain(eventKey, limit = 200) {
       return call("/audit", { eventKey, limit });

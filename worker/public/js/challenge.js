@@ -1,19 +1,25 @@
 // A lap as a link: whoever opens it can race that lap. Names come from strangers and are only ever text.
 import { fmtMs } from "./lap.js";
+import { availableCars, carOf } from "./car-classes.js";
+import { offeredCar, sameLapCar } from "./lap-car.js";
 
 const $ = (id) => document.getElementById(id);
 const HEX16 = /^[0-9a-f]{16}$/;
 
-/** { track, vs } from an address, or null. Anything that is not exactly a challenge is ignored. */
+/** A challenge without a car predates selection and means the single-seater. */
 export function readChallenge(location) {
   const q = new URLSearchParams(location?.search ?? "");
   const track = (q.get("t") ?? "").toLowerCase(), vs = (q.get("vs") ?? "").toLowerCase();
-  if (!HEX16.test(track)) return null;
-  return { track, vs: HEX16.test(vs) ? vs : null };
+  const ids = q.getAll("car");
+  const carModel = ids.length ? availableCars.find(car => car.id === ids[0])?.model : 0;
+  if (!HEX16.test(track) || ids.length > 1 || carModel === undefined) return null;
+  return { track, vs: HEX16.test(vs) ? vs : null, ...(carModel ? { carModel } : {}) };
 }
-export function challengeLink(origin, track, key = null) {
+export function challengeLink(origin, track, key = null, carModel = 0) {
+  if (!offeredCar(carModel)) throw new RangeError("Unknown car");
   const q = new URLSearchParams({ t: track });
   if (key) q.set("vs", String(key).slice(0, 16));
+  if (carModel) q.set("car", carOf(carModel).id);
   return `${origin}/?${q}`;
 }
 /** What the card says: { text, go: label or null, entry, rank }. */
@@ -63,9 +69,9 @@ export const challenge = {
   asked: undefined, shown: false,
   read(location) { return readChallenge(location); },
   /** Standings are in: show the card once if the address asks for it. */
-  arrive({ hash, entries, race, archive = null, find = null }) {
+  arrive({ hash, entries, race, archive = null, find = null, carModel = 0 }) {
     if (this.asked === undefined) this.asked = readChallenge(globalThis.location);
-    if (!this.asked || this.shown || document.body.classList.contains("racing")) return;
+    if (!this.asked || this.shown || !sameLapCar(this.asked.carModel, carModel) || document.body.classList.contains("racing")) return;
     const card = challengeCard(this.asked, { hash, entries, archived: Boolean(archive?.has?.(this.asked.track)) });
     const lookUp = find && this.asked.vs && !card.old && !card.entry;
     if (lookUp) {
@@ -78,7 +84,7 @@ export const challenge = {
     $("challengeCard").hidden = false;
     const close = () => {
       $("challengeCard").hidden = true;
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(null, "", location.pathname + (carModel ? "?car=" + carOf(carModel).id : ""));
     };
     $("challengeClose").onclick = close;
     $("challengeGo").onclick = () => {
@@ -89,12 +95,14 @@ export const challenge = {
       $("trialTab").click(); $("drive").click();
     };
   },
-  async share({ ms, name, medal = null, circuit, key = null }) {
+  async share({ ms, name, medal = null, circuit, key = null, carModel = 0 }) {
     const dialog = $("shareDialog"), canvas = $("shareCanvas"), note = $("shareNote");
     if (!key) try { key = await (await import("./lap.js")).myPubkeyHex?.(); } catch { key = null; }
     await document.fonts?.ready;
+    const link = challengeLink(location.origin, circuit.id, key, carModel);
+    if (carModel) circuit = { ...circuit, name: circuit.name + " · " + carOf(carModel).name };
     drawCard(canvas.getContext("2d"), { ms, name: name || "", medal, circuit });
-    const text = challengeText({ ms, circuit: circuit.name }), link = challengeLink(location.origin, circuit.id, key);
+    const text = challengeText({ ms, circuit: circuit.name });
     $("shareText").textContent = text;
     $("shareLink").value = link;
     note.textContent = "";
