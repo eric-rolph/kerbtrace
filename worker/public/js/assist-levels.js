@@ -25,6 +25,12 @@ export function nearestLevel(aids) {
   return aids.traction && aids.abs && aids.stability && aids.brakes && !aids.soft ? "easy" : "normal";
 }
 
+/** The help a driver has when a room allows no more than `most`. Less than that stays as he has it. */
+export function limitAids(aids, most, keys = false) {
+  if (most === "pro") return { ...aids, traction: false, abs: false, stability: false, soft: false, deploy: false, brakes: false, speedSteer: keys }; // a key has no in-between
+  return most === "normal" ? { ...aids, soft: true, deploy: false, brakes: false } : aids;
+}
+
 /** Which step was chosen for which device. A device without an entry has the
  *  player's own switches. `store` = { get(key), set(key, text) }. */
 export class LevelStore {

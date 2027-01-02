@@ -279,13 +279,9 @@ describe("the referee of a room with rules", () => {
     expect(o.last("new", "lobby")).toMatchObject({ revision: 7, laps: 1 });
     o.core.handleLeave("old", true); o.join("old2", "new", { v: undefined });
     o.send("new", { t: "rules", rules: sport });
-    expect(o.last("new", "notice").msg).toMatch(/older page/);
     expect(o.core.rules).toBe("");
     const snap = o.core.exportSnapshot();
     expect(snap).not.toHaveProperty("rules"); // a room without rules is stored as before
-    o.core.handleLeave("old2", true);
-    o.send("new", { t: "rules", rules: sport }); // alone with a current page
-    expect(o.last("new", "lobby")).toMatchObject({ revision: 9, rules: sport });
     const bad = hall();
     bad.create("x", { rules: "nonsense" });
     expect(bad.last("x", "err").msg).toMatch(/Unknown race rules/);

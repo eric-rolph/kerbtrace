@@ -1,10 +1,18 @@
 import { ROOM_CODE_RE } from "./online-room-protocol.js";
+import { decodeRules, encodeRules } from "./online-rules.js";
 
 export const INVITE_ORIGIN = "https://sttr-referee.ericrolph.workers.dev";
 
-export function roomLink(code, origin = location.origin) {
+/** `rules`: of the room, so that the link can show them before anybody asks to join. */
+export function roomLink(code, origin = location.origin, rules = null) {
   if (origin !== INVITE_ORIGIN || typeof code !== "string" || !ROOM_CODE_RE.test(code)) return "";
-  return INVITE_ORIGIN + "/?room=" + code;
+  return INVITE_ORIGIN + "/?room=" + code + (rules ? "&rules=" + encodeRules(rules) : "");
+}
+
+// What the room had when the link was made. Only to be shown: the room itself says what counts.
+export function rulesFromSearch(search) {
+  const texts = new URLSearchParams(search).getAll("rules");
+  return texts.length === 1 ? decodeRules(texts[0]) : null;
 }
 
 // Read only a single locator. Opening the link never sends a join request.

@@ -1,5 +1,6 @@
 import { it, expect, vi } from "vitest";
-import { INVITE_ORIGIN, roomFromSearch, roomLink, inviteActions } from "../public/js/invite-share.js";
+import { INVITE_ORIGIN, roomFromSearch, roomLink, rulesFromSearch, inviteActions } from "../public/js/invite-share.js";
+import { encodeRules, roomRules } from "../public/js/online-rules.js";
 import { drawInvite } from "../public/js/invite-qr.js";
 
 it("creates a clean room locator on the canonical game origin", () => {
@@ -13,6 +14,14 @@ it("creates a clean room locator on the canonical game origin", () => {
   expect(roomFromSearch("?layout=gp")).toBeNull();
   for (const query of ["?room=A", "?room=RAſ222", "?room=", "?room=RAC222&room=RAC333", "?room=RAC222%23other"])
     expect(roomFromSearch(query)).toBe("");
+});
+
+it("carries the rules of the room for the preview and ignores anything else in their place", () => {
+  const rules = roomRules({ style: "gp", laps: 10, damage: "light" }), link = roomLink("RAC222", INVITE_ORIGIN, rules), { search } = new URL(link);
+  expect(link).toBe(INVITE_ORIGIN + "/?room=RAC222&rules=" + encodeRules(rules));
+  expect(roomFromSearch(search)).toBe("RAC222");
+  expect(rulesFromSearch(search)).toEqual(rules);
+  for (const bad of ["", "?rules=", "?rules=<b>", search + "&rules=" + encodeRules(rules), search + "0"]) expect(rulesFromSearch(bad)).toBeNull();
 });
 
 it("leaves at least four white modules on every side at a whole-pixel scale", () => {

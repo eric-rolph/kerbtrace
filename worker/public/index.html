@@ -719,6 +719,11 @@
 <dialog id="onlineRoom" class="panel" aria-labelledby="onlineTitle">
   <div class="netTitle"><h2 id="onlineTitle">Online race</h2><span id="onlineBadge">Unranked</span></div>
   <p class="netTrack"><svg class="icon"><use href="#flag"/></svg><strong id="onlineTrack"></strong> · <span id="onlineDistance">1 lap</span> · Stock AR-01</p>
+  <section id="onlineRuleShow" aria-labelledby="onlineRuleTitle" hidden>
+    <h3 id="onlineRuleTitle"></h3>
+    <ul id="onlineRuleList"></ul>
+    <small id="onlineRuleHint"></small>
+  </section>
   <div id="onlinePair">
     <details id="onlineMulti" open>
       <summary>Room (up to 8 drivers)</summary>
@@ -797,6 +802,16 @@
       <canvas id="onlineRoomQR" class="netQR" role="img" aria-label="Scan to open the room. The host approves each driver." hidden></canvas>
     </div>
     <div id="onlineRequests" aria-live="polite" hidden></div>
+    <section id="onlineRuleBox" aria-label="Rules of this room" hidden>
+      <div class="rcRow"><span class="rcLbl">Rules</span><div class="rcPills" id="onlineStyle"></div></div>
+      <div class="rcRow"><span class="rcLbl">Length</span><div class="rcPills" id="onlineLength"></div></div>
+      <details id="onlineRuleMore">
+        <summary>Adjust rules <span id="onlineRuleName"></span></summary>
+        <div id="onlineRuleRows"></div>
+        <button type="button" id="onlineRuleReset" class="rcLink" hidden>Back to the style as it is</button>
+      </details>
+      <small id="onlineRuleNote" role="status"></small>
+    </section>
     <div id="onlineHostBar" hidden>
       <button type="button" id="onlineLapsToggle">1 lap</button>
       <button type="button" id="onlineStartNow" class="primary">Start now</button>

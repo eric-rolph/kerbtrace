@@ -3111,6 +3111,25 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 #onlineHostBar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px }
 #onlineHostBar[hidden] { display:none }
 #onlineHostBar #onlineLapsToggle { padding:8px 14px; font-size:14px }
+#onlineLapsToggle[hidden] { display:none } #onlineHostBar:has(> #onlineLapsToggle[hidden]) { justify-content:flex-end }
+/* The rules of a room: the questions for its host, the answers for everybody else. */
+#onlineRuleBox { display:flex; flex-direction:column; gap:7px; margin:0 0 10px; padding:10px 12px; border:var(--rule); border-radius:6px; background:#ffffff08 }
+#onlineRuleBox[hidden], #onlineRuleShow[hidden] { display:none }
+#onlineRuleBox .rcLbl { width:88px; font-size:13px }
+#onlineRuleBox .rcPills { min-width:0; flex-wrap:wrap }
+#onlineRuleBox .rcPills button { min-height:36px; flex:1 1 auto; font-size:13px; padding:5px 6px }
+#onlineRuleRows { display:flex; flex-direction:column; gap:7px }
+#onlineRuleMore summary { display:flex; align-items:center; gap:8px; min-height:36px; cursor:pointer; font-weight:600; font-size:14px }
+#onlineRuleName { margin-left:auto; font:600 13px/1.2 var(--mono); color:var(--accent); text-align:right }
+#onlineRuleReset { margin-top:8px; min-height:36px }
+#onlineRoom #onlineRuleBox small { margin:0; font-size:13px }
+#onlineRuleShow { margin:0 0 10px; padding:10px 12px; border-left:4px solid var(--accent); background:#ffffff0a }
+#onlineRuleShow h3 { margin:0 0 6px; font-size:19px; line-height:1.15 }
+#onlineRuleList { display:flex; flex-wrap:wrap; gap:3px 16px; margin:0; padding:0; list-style:none; font-size:14px; color:var(--muted) }
+#onlineRuleList b { color:#fff; font-weight:600 }
+#onlineRuleList .changed b { color:var(--accent) }
+#onlineRoom #onlineRuleShow small { margin:6px 0 0; font-size:13px }
+@media (max-width:520px) { #onlineRuleBox .rcRow { flex-wrap:wrap; gap:3px } #onlineRuleBox .rcLbl { width:100% } #onlineRuleBox .rcPills button { min-height:42px } }
 #onlineSeats { display:flex; flex-direction:column; gap:5px; margin:8px 0 }
 #onlineSeats[hidden] { display:none }
 .netSeatRow { display:flex; align-items:center; gap:9px; padding:7px 12px; border-radius:5px; background:#ffffff0c; border-left:4px solid var(--seat-color, var(--accent)); font-size:15px }

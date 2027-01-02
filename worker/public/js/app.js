@@ -69,6 +69,8 @@ import { RaceTiming, timingProgress, newRaceGate } from "./race-timing.js";
 import { drawRival } from "./online-motion.js";
 import { fleet, hideFleet, OnlineField, gridLabel } from "./online-field.js";
 import { replayReview } from "./online-review.js";
+import { driveAgain } from "./online-room-tape.js";
+import { ROOM_REVISION } from "./online-format.js";
 import { inspector } from "./online-inspector.js";
 import { testSetup, balanceName, testSuffix, recordTestLap, loadTestCar, applyTestBalance, keepTest } from "./setup-trial.js";
 import { STOCK, validSetup } from "./car-setup.js";
@@ -6388,6 +6390,13 @@ online = onlineRoom({
     options.signal.throwIfAborted();
     if (!openRaceReplay(tape)) throw Error("This race cannot be opened.");
   },
+  async check(log, options) {
+    await warmUp();
+    const sims = await onlineSims(log.cars);
+    return driveAgain(log, new OnlineWorld(sims, track, ROOM_REVISION, ambience.userData.pitLane, log.block), options);
+  },
+  here: () => ({ lapMs: aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet),
+    life: hasTyreLife(sim), pits: !!ambience.userData.pitLane?.playerBox }),
   event: eventKey, archive, replayOnly: !!pastCircuit,
   pausePractice: showGridPause,
   observeHardware: () => input.observeOnlineHardware(),
@@ -6421,10 +6430,10 @@ online = onlineRoom({
     await resetRun({ countdownMs: 3200 });
     if (online.race !== r || r.phase === "void") throw Error("Race cancelled.");
     const lane = r.isMulti ? ambience.userData.pitLane : null;
-    const world = new OnlineWorld(confirmedSims ?? sims, track, r.revision, lane);
+    const world = new OnlineWorld(confirmedSims ?? sims, track, r.revision, lane, r.block);
     let fieldWorld = world;
     if (confirmedSims) {
-      const predictWorld = new OnlineWorld(sims, track, r.revision, lane);
+      const predictWorld = new OnlineWorld(sims, track, r.revision, lane, r.block);
       const Rollback = r.isMulti ? OnlineMultiRollback : OnlineRollback;
       r.rollback = new Rollback(world, predictWorld, r.seat);
       fieldWorld = predictWorld;
@@ -6449,7 +6458,7 @@ online = onlineRoom({
       netField?.sync(r.rollback.prevStates, r.rollback.currStates);
     }
     if (r.isMulti && r.names?.length) netField?.setNames(r.names);
-    input.setOnlineDriving(true);
+    input.setOnlineDriving(true, r.rules?.help);
     document.body.classList.add("onlineRace");
     document.body.classList.toggle("practiceGrid", !!r.practice);
     countdownMs = countdownTotalMs = Math.max(1, r.remaining);

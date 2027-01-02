@@ -620,7 +620,7 @@ export function createRoomCore({
       if (now() >= req.until) rejectRequest(peer, "The join request expired. Try again.");
       else if (!msg.allow) rejectRequest(peer, "The host declined your request.");
       else if (seats.length >= MAX_ROOM_DRIVERS) rejectRequest(peer, "Room is full.");
-      else seatDriver(peer, req.name, req.v);
+      else seatDriver(peer, req.name);
       showRequests();
       return true;
     }
@@ -650,7 +650,7 @@ export function createRoomCore({
       revision = laps === 3 ? MULTI_THREE_LAP_REVISION : MULTI_REVISION;
       rules = block = "";
       if (msg.rules !== undefined) setRules(msg.rules);
-      return seatDriver(peerId, msg.name, rules ? ROOM_REVISION : msg.v);
+      return seatDriver(peerId, msg.name);
     }
     if (!seats[hostSeat]?.connected || now() >= inviteUntil)
       return rejectRequest(peerId, "Room closed or invite expired. Ask the host for a new link.");
@@ -662,13 +662,13 @@ export function createRoomCore({
     if (rules && msg.v !== ROOM_REVISION) return rejectRequest(peerId, "This room has its own rules. Reload the page to join.");
     if (seats.length + requests.size >= MAX_ROOM_DRIVERS) return rejectRequest(peerId, "Room is full.");
     const until = Math.min(now() + REQUEST_TIMEOUT_MS, inviteUntil);
-    queueRequest(peerId, { id: crypto.randomUUID(), name: sanitizeDriverLabel(msg.name), v: msg.v, until });
+    queueRequest(peerId, { id: crypto.randomUUID(), name: sanitizeDriverLabel(msg.name), until });
     sendText(peerId, { t: "waiting", ...ruleFields() });
     showRequests();
     return true;
   }
 
-  function seatDriver(peerId, label, v) {
+  function seatDriver(peerId, label) {
     const seat = seats.length;
     const token = randomRejoinToken();
     const name = sanitizeDriverLabel(label, "Driver " + (seat + 1));
@@ -685,8 +685,7 @@ export function createRoomCore({
       staleRun: 0,
       freshRun: 0,
       retired: false,
-      v: v === ROOM_REVISION ? v : 0, // what this page can read
-      last: null,
+      last: null, // place in the race before, in a room with rules
     };
     seats.push(entry);
     peers.set(peerId, entry);
@@ -812,12 +811,9 @@ export function createRoomCore({
       return true;
     }
 
-    if (msg.t === "rules" && phase === "lobby" && s.seat === hostSeat) {
+    // A room made by an older page has no rules, and pages in it that could not read them
+    if (msg.t === "rules" && rules && phase === "lobby" && s.seat === hostSeat) {
       if (msg.rules === rules || !decodeRules(msg.rules)) return;
-      if (seats.some(seat => seat.v !== ROOM_REVISION)) {
-        sendText(peerId, { t: "notice", msg: "Somebody here has an older page. Everybody has to reload before you can choose rules." });
-        return;
-      }
       setRules(msg.rules);
       for (const seat of seats) seat.ready = false;
       broadcastText(lobbySnapshot());
@@ -954,7 +950,7 @@ export function createRoomCore({
       ...(rules ? { rules, block } : {}),
       hostSeat,
       inviteUntil,
-      requests: Array.from(requests, ([peerId, { id, name, until, v }]) => ({ peerId, id, name, until, ...(v ? { v } : {}) })),
+      requests: Array.from(requests, ([peerId, { id, name, until }]) => ({ peerId, id, name, until })),
       zeroMs,
       nextGroup,
       maxGroups,
@@ -976,7 +972,7 @@ export function createRoomCore({
         staleRun: s.staleRun,
         freshRun: s.freshRun,
         retired: s.retired,
-        ...(s.v ? { v: s.v, last: s.last } : {}),
+        ...(rules ? { last: s.last } : {}),
       })),
       history,
       pending: [...pending].map(([g, bucket]) => [g, [...bucket]]),
@@ -1021,7 +1017,6 @@ export function createRoomCore({
       staleRun: Number.isInteger(s.staleRun) ? s.staleRun : 0,
       freshRun: Number.isInteger(s.freshRun) ? s.freshRun : 0,
       retired: !!s.retired,
-      v: s.v === ROOM_REVISION ? s.v : 0,
       last: Number.isInteger(s.last) ? s.last : null,
     }));
     peers.clear();
@@ -1056,10 +1051,10 @@ export function createRoomCore({
     inviteUntil = Number.isFinite(snap.inviteUntil) ? snap.inviteUntil : 0;
     if (phase === "lobby") {
       const sameHost = seats[hostSeat]?.connected;
-      for (const { peerId, id, name, until, v } of snap.requests ?? []) {
+      for (const { peerId, id, name, until } of snap.requests ?? []) {
         if (livePeerIds && !livePeerIds.has(peerId)) continue;
         if (!sameHost || now() >= until || until > inviteUntil) rejectRequest(peerId, "The join request expired.");
-        else queueRequest(peerId, { id, name, until, v });
+        else queueRequest(peerId, { id, name, until });
       }
       if (connectedCount() < seats.length) compactLobby();
       if (snap.requests?.length) showRequests();
