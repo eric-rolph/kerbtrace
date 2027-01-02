@@ -3,6 +3,7 @@
 //   node tools/fleet-shots.mjs <folder> [--kinds craneFlatbed,ambulance] [--views left,front,...] [--crane rest,work,low,far] [--size 1400x900] [--night]
 // The same builder, material and joints as in the game (Vehicle of rescue.js), only the light is a studio. Needs Chrome: run it through the shared queue.
 import { vehicleSpec } from "../worker/public/js/rescue-models.js";
+import "../worker/public/js/class-cars.js";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -27,7 +28,7 @@ const page = await browser.newPage({ viewport: { width, height } });
 page.on("pageerror", (e) => console.log("PAGE ERROR", e.stack?.slice(0, 600))); page.on("console", (m) => m.type() === "error" && !/404/.test(m.text()) && console.log(m.text().slice(0, 1500)));
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.evaluate(async ({ width, height, night }) => {
-  const THREE = await import("/vendor/three.module.js"), R = await import("/js/rescue.js");
+  const THREE = await import("/vendor/three.module.js"), R = await import("/js/rescue.js"); await import("/js/class-cars.js");
   const gl = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true, preserveDrawingBuffer: true });
   gl.setSize(width, height); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = night ? 0.35 : 0.62; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), sky = new THREE.Scene(); scene.background = new THREE.Color(0xa9b2ba);
@@ -49,7 +50,7 @@ await page.evaluate(async ({ width, height, night }) => {
 await page.waitForTimeout(2500); // the atlas
 
 const CRANE = { rest: {}, ride: { main: 0.42, jib: -0.42 }, work: { yaw: 1.35, main: 1.0, jib: -1.35, ext: 1.0, legs: 1 }, low: { yaw: 1.5, main: 1.55, jib: -2.35, ext: 0.3, legs: 1 }, far: { yaw: -1.2, main: 0.62, jib: -0.95, ext: 3.4, legs: 1 } };
-const SIZE = { firePickup: [5.5, 1.9], medicalCar: [4.9, 1.7], ambulance: [6, 2.6], rescueTruck: [6.8, 2.8], craneFlatbed: [8.6, 2.9], telehandler: [4.9, 2.1], courseCar: [4.9, 1.5], marshalBuggy: [3, 1.9] };
+const SIZE = { firePickup: [5.5, 1.9], medicalCar: [4.9, 1.7], ambulance: [6, 2.6], rescueTruck: [6.8, 2.8], craneFlatbed: [8.6, 2.9], telehandler: [4.9, 2.1], courseCar: [4.9, 1.5], marshalBuggy: [3, 1.9], roadster: [3.94, 1.23] };
 /** Cameras by name; L length, H height. */
 const VIEWS = {
   left: (L, H) => ({ from: [L * 1.75, H * 0.6, 0], at: [0, H * 0.48, 0] }), right: (L, H) => ({ from: [-L * 1.75, H * 0.6, 0], at: [0, H * 0.48, 0] }),
@@ -58,7 +59,7 @@ const VIEWS = {
   // the tyres: face and tread of the front one turned out, the tread of the rear one from behind, and the inner walls from the other side of the lorry
   tyre: (L, H, S) => ({ from: [S.track / 2 + 1.05, S.wheelR + 0.30, S.axF + 1.45], at: [S.track / 2, S.wheelR, S.axF], fov: 30, steer: -0.35 }), tyreRear: (L, H, S) => ({ from: [S.track / 2 + 0.75, S.wheelR + 0.05, S.axR - 1.75], at: [S.track / 2, S.wheelR, S.axR], fov: 28 }), tyreInner: (L, H, S) => ({ from: [S.track / 2 - 1.5, 0.16, S.axF + 1.5], at: [S.track / 2, S.wheelR * 0.8, S.axF], fov: 30, steer: 0.30 }),
 };
-const CLOSE = { craneFlatbed: {
+const CLOSE = { roadster: { inside: { from: [-0.05, 1.02, -0.62], at: [0.28, 0.80, 0.50], fov: 62 }, seat: { from: [2.1, 1.35, 0.5], at: [0.25, 0.75, -0.25], fov: 24 }, nose: { from: [1.6, 1.3, 3.6], at: [0, 0.55, 1.2], fov: 34 } }, craneFlatbed: {
   axle: { from: [2.6, 0.42, 4.9], at: [0.75, 0.52, 3.05], fov: 26 }, axleBehind: { from: [0.15, 0.22, 0.9], at: [-0.25, 0.48, 3.05], fov: 42 }, axleFront: { from: [1.2, 0.20, 5.6], at: [-0.1, 0.45, 3.05], fov: 30 }, axleRear: { from: [1.5, 0.24, -4.6], at: [0, 0.45, -1.5], fov: 30 }, wheelTurned: { from: [3.1, 0.7, 4.4], at: [0.95, 0.5, 3.05], fov: 24, steer: 0.55 },
   shoulder: { from: [2.1, 3.0, 0.2], at: [0, 2.3, 1.75], fov: 28 }, elbow: { from: [1.7, 3.1, -1.5], at: [0, 2.5, -0.3], fov: 28 }, column: { from: [2.5, 1.9, 2.1], at: [0.1, 1.75, 1.95], fov: 28 }, behind: { from: [-2.0, 2.9, 0.2], at: [0, 2.2, 1.8], fov: 30 },
   stand: { from: [3.0, 1.5, 2.6], at: [1.1, 1.05, 2.2], fov: 24 }, hook: { from: [1.3, 2.3, -3.9], at: [0, 2.2, -2.8], fov: 26 }, deck: { from: [2.6, 3.2, -6.0], at: [0, 1.0, -1.8], fov: 34 }, face: { from: [1.7, 1.7, 7.4], at: [0, 1.25, 4.2], fov: 28 }, cab: { from: [3.4, 1.9, 4.3], at: [0.9, 1.5, 3.3], fov: 28 },

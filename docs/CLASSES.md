@@ -63,6 +63,8 @@ Done so far (2 January 2027): steps 1 and 4, lock and traction control without t
 
 `gt-build.js` builds the bodies with the tools of the rescue vehicles (`fleet-kit.js`, `fleet-body.js`, `fleet-tyres.js`): doors, glass, cage, seat, wing, splitter, diffuser, lamps. Seven GT shapes that one can tell apart by their outline alone; one roadster with many liveries. First person: the cockpit of each class, with the wheel, the display and the hands that exist already.
 
+The roadster's body is there as a first draft (`worker/public/js/class-cars.js`, kind `roadster`, about 20,000 triangles): `node tools/fleet-shots.mjs <folder> --kinds roadster --views front,left,back,nose,inside,seat`. Still rough: the seal at the upper corners of the windscreen, the ends of the splitter, a driver in the seat, damage.
+
 ## Order of work
 
 1. List of cars in the kernel, car 0 unchanged. 2. Roadster: handling, then model. 3. Lock and traction control. 4. GT handling for the seven cars, then the balance: same driver, all circuits, within 0.3 %. 5. The seven models. 6. Choice of class in the game, rivals, online, campaign.

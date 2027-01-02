@@ -26,6 +26,8 @@ export const TYRES = Object.freeze({
   drive: { depth: 0.017, cols: [...mirrored({ o: [0.016, 0.175], n: 26, fill: 0.80, skew: 0.22 }), ...mirrored({ o: [0.210, 0.430], n: 26, fill: 0.70, skew: 0, at: 0.3, wrap: 0.050 })], bars: 26, ring: 0.82 },
   /** Marshals' buggy: knobs far apart that dig into grass and clean themselves. */
   knobbly: { depth: 0.017, cols: [...mirrored({ o: [0.035, 0.170], n: 18, fill: 0.44, skew: 0.18 }), ...mirrored({ o: [0.215, 0.330], n: 18, fill: 0.40, skew: -0.1, at: 0.45 }), ...mirrored({ o: [0.345, 0.440], n: 18, fill: 0.46, skew: 0, at: 0.05, wrap: 0.060 })], bars: 18 },
+  /** Racing cars on a dry road: no grooves at all, only the fine line where the halves of the mould met. */
+  slick: { depth: 0.0012, ribs: [[-0.436, -0.004], [0.004, 0.436]], ring: 0.70 },
   /** Telehandler: the long slanted lugs of a tractor, each half a pitch ahead of the one across from it. */
   tractor: { depth: 0.036, cols: mirrored({ o: [-0.035, 0.445], n: 15, fill: 0.29, skew: 0.70, wrap: 0.075 }), ring: 0.84 },
 });
