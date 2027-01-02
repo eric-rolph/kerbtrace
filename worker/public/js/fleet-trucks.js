@@ -9,6 +9,7 @@ import { SUIT, aerial, arrows, bars, archFlare, battenburg, beaconPot, bumper, c
 import { apron, arch, cabin, lampBox, doorIron, glazing, grille, grip, headLamp, lid, lining, mirrorPod, rocker, shell, spline, tailStack, upper } from "./fleet-body.js";
 import { craneArm, craneStand, outriggers } from "./fleet-crane.js";
 import { lorryChassis, runningGear } from "./fleet-chassis.js";
+import { join, oil, pipe, port } from "./fleet-lines.js";
 import "./fleet-build.js"; // shares its paints
 
 const sides = (fn) => { fn("L", -1, 1); fn("R", 1, -1); };
@@ -286,18 +287,19 @@ export function craneFlatbed(M, S) {
 // ---------------------------------------------------------------- 6. telehandler
 /** Two cylinders lift the boom, one on each side of it, one tilts the head; the hoses on its back go on in an arc to the head. It drives with the boom down and does not move it. */
 function boomHydraulics(M, S, by, bz, hz) {
-  const cylinder = (a, b, r, share) => M.along(a, b, (l) => {
+  const cylinder = (a, b, r, share, side = 1) => { let q = null; M.along(a, b, (l) => {
     M.smooth().cyl(0, 0, 0, r * 1.05, r * 2.0, "x", C.ink, 14, { ch: 0.006 }); M.cyl(0, 0, l * share / 2, r, l * share, "z", C.ink, 16, { ch: 0.008 }); M.cyl(0, 0, l * share - 0.01, r * 1.14, 0.045, "z", C.steel, 16, { ch: 0.006 });
-    M.cyl(0, 0, l * (share + 1) / 2, r * 0.58, l * (1 - share), "z", C.chrome, 14); M.cyl(0, 0, l, r * 0.95, r * 1.9, "x", C.steel, 14, { ch: 0.006 }); M.flat();
-    M.fine(() => { M.smooth(); for (const e of [0.10, share * l - 0.06]) M.cyl(0, r + 0.010, e, 0.013, 0.028, "y", C.steel, 8); M.tube([[0, r + 0.022, 0.10], [0, r + 0.024, share * l * 0.5], [0, r + 0.022, share * l - 0.06]], 0.0065, C.steel, 6); M.flat(); });
-  });
+    M.cyl(0, 0, l * (share + 1) / 2, r * 0.58, l * (1 - share), "z", C.chrome, 14); M.cyl(0, 0, l, r * 0.95, r * 1.9, "x", C.steel, 14, { ch: 0.006 }); M.flat(); q = oil(M, l * share, r, r + 0.05, side, 0.009);
+  }); return q; };
   both((s) => {
-    const x = s * 0.208, a = [x, by - 0.16, bz + 0.62], b = [x, by + 0.015, bz + 2.05]; cylinder(a, b, 0.047, 0.58);
+    const x = s * 0.208, a = [x, by - 0.16, bz + 0.62], b = [x, by + 0.015, bz + 2.05], q = cylinder(a, b, 0.047, 0.58);
     for (const p of [a, b]) { M.smooth().cyl(p[0], p[1], p[2], 0.024, 0.16, "x", C.steel, 12, { ch: 0.005 }); M.flat(); } M.box(s * 0.155, by + 0.01, bz + 2.05, 0.03, 0.17, 0.20, C.plantYellow, { ch: 0.008 }); M.box(x, by - 0.235, bz + 0.62, 0.13, 0.10, 0.15, C.plantYellow, { ch: 0.012 });
-    M.hose([[x, by - 0.06, bz + 0.74], [x - s * 0.01, by + 0.02, bz + 0.66], [x - s * 0.035, by + 0.02, bz + 0.46], [s * 0.20, by - 0.12, bz + 0.34]], 0.010, C.hydHose, [0, 0], 6);
+    q.forEach((w, k) => join(M, port(M, [s * 0.285, by - 0.02 - k * 0.055, bz + 0.149], [0, 0, 1], null, 0.009), w, [[s * 0.25, by - 0.02 - k * 0.055, bz + 0.34]], { r: 0.009 })); // out of the bracket that carries the boom
   });
-  cylinder([0, by - 0.175, hz - 0.72], [0, by - 0.36, hz - 0.14], 0.038, 0.56); M.box(0, by - 0.15, hz - 0.72, 0.10, 0.06, 0.12, C.steel, { ch: 0.01 });
-  for (const x of [0.04, 0.08, -0.04]) M.hose([[x, by + 0.185, bz + 2.9], [x, by + 0.205, bz + 3.02], [x * 1.1, by + 0.275, bz + 3.14], [x * 1.1, by + 0.265, bz + 3.27], [x, by + 0.19, bz + 3.36], [x, by + 0.105, bz + 3.385]], 0.0125, C.hydHose, [0, 0], 6);
+  const lug = [0, by - 0.25, hz - 0.72], w = cylinder(lug, [0, by - 0.40, hz - 0.14], 0.038, 0.56, -1); M.box(0, by - 0.205, hz - 0.72, 0.09, 0.13, 0.10, C.steel, { ch: 0.01 });
+  w.forEach((q, k) => { const x = k ? 0.085 : -0.085; join(M, port(M, [x, by - 0.170, hz - 1.02], [0, -1, 0], [0, 0, 1], 0.009), q, [[x, by - 0.275, hz - 0.86]], { r: 0.009, lead: 0.04 }); });
+  // the lines on the back of the boom end in a block; from there three hoses go over to the head
+  M.box(0.02, by + 0.19, bz + 2.87, 0.17, 0.046, 0.042, C.steel, { ch: 0.005 }); for (const x of [0.04, 0.08, -0.04]) join(M, port(M, [x, by + 0.198, bz + 2.89], [0, 0.45, 1], null, 0.0115), port(M, [x * 1.1, by + 0.109, hz - 0.07], [0, 1, 0], null, 0.0115), [[x * 1.03, by + 0.300, bz + 3.07], [x * 1.08, by + 0.300, bz + 3.25]], { r: 0.0115, lead: 0.05 });
   // steering on both axles, the shaft between them, a mushroom on the air intake
   for (const z of [S.axF - 0.16, S.axR + 0.16]) { M.smooth().cyl(0, 0.50, z, 0.042, 0.52, "x", C.ink, 12, { ch: 0.008 }); both((s) => { M.cyl(s * 0.36, 0.50, z, 0.022, 0.22, "x", C.chrome, 10); M.tube([[s * 0.46, 0.50, z], [s * 0.60, 0.49, z]], 0.018, C.steel, 7); M.cyl(s * 0.61, 0.49, z, 0.030, 0.07, "y", C.cast, 10, { ch: 0.01 }); }); }
   M.along([0, 0.43, S.axR + 0.12], [0, 0.43, S.axF - 0.12], (l) => M.cyl(0, 0, l / 2, 0.036, l, "z", C.steel, 10)); M.cyl(-0.80, 1.24, 0.38, 0.032, 0.14, "y", C.ink, 10); M.cyl(-0.80, 1.345, 0.38, 0.082, 0.085, "y", C.ink, 14, { r2: 0.060, ch: 0.014 }); M.flat();
@@ -324,7 +326,7 @@ export function telehandler(M, S) {
   both((s) => { M.box(s * 0.60, 0.78, -1.90, 0.20, 0.12, 0.05, C.ink, { ch: 0.01 }); M.decals(1, () => M.sheet([s * 0.60, 0.78, -1.9265], [-1, 0, 0], [0, 1, 0], 0.18, 0.10, C.tail, "tailH")); M.box(s * 0.30, 0.80, 1.69, 0.18, 0.12, 0.07, C.ink, { ch: 0.012 }); M.decals(1, () => M.sheet([s * 0.30, 0.80, 1.7265], [1, 0, 0], [0, 1, 0], 0.165, 0.105, C.head, "headB", { flip: s < 0 })); M.box(s * 0.30, 1.16, B.pivot[2], 0.09, 0.42, 0.30, C.plantYellow, { ch: 0.02 }); });
   beaconPot(M, cx, 1.88, cz - 0.42, AMBER, 2, 0.065, 0.13); doorMirror(M, 0.90, 1.52, cz + 0.74, 0.9, C.plastic, { one: true });
   const [, by, bz] = B.pivot, hz = B.head[2];
-  M.on_(9, () => { M.flat().box(0, by, bz + B.outer / 2 - 0.1, 0.28, 0.34, B.outer + 0.2, C.plantYellow, { ch: 0.03 }); if (f) { for (const s of [1, -1]) { M.box(s * 0.141, by, bz + 1.4, 0.012, 0.19, 2.2, C.plantYellow, { ch: 0.004 }); M.decals(1, () => M.sheet([s * 0.1485, by, bz + 1.5], [0, 0, -s], [0, 1, 0], 1.1, 0.13, C.letterInk)); M.decals(2, () => M.words([s * 0.150, by - 0.042, bz + 1.5], [0, 0, -s], [0, 1, 0], "RECOVERY", 0.085, { ...C.letterWhite, r: 0.80, g: 0.55, b: 0.03 })); } M.smooth(); for (const x of [0.04, 0.08, -0.04]) M.tube([[x, by + 0.19, bz + 0.1], [x, by + 0.195, bz + 1.6], [x, by + 0.185, bz + 2.9]], 0.014, C.cable, 6); M.flat(); M.box(0, by + 0.19, bz + 1.4, 0.24, 0.05, 0.08, C.ink, { ch: 0.01 }); M.box(0, by, bz + 2.98, 0.31, 0.37, 0.07, C.ink, { ch: 0.02 }); } M.smooth().cyl(0, by, bz, 0.10, 0.74, "x", C.steel, 14, { ch: 0.01 }); M.flat(); });
+  M.on_(9, () => { M.flat().box(0, by, bz + B.outer / 2 - 0.1, 0.28, 0.34, B.outer + 0.2, C.plantYellow, { ch: 0.03 }); if (f) { for (const s of [1, -1]) { M.box(s * 0.141, by, bz + 1.4, 0.012, 0.19, 2.2, C.plantYellow, { ch: 0.004 }); M.decals(1, () => M.sheet([s * 0.1485, by, bz + 1.5], [0, 0, -s], [0, 1, 0], 1.1, 0.13, C.letterInk)); M.decals(2, () => M.words([s * 0.150, by - 0.042, bz + 1.5], [0, 0, -s], [0, 1, 0], "RECOVERY", 0.085, { ...C.letterWhite, r: 0.80, g: 0.55, b: 0.03 })); } for (const x of [0.04, 0.08, -0.04]) pipe(M, [[x, by + 0.186, bz + 0.135], [x, by + 0.184, bz + 1.5], [x, by + 0.186, bz + 2.855]], 0.0125); M.box(0.02, by + 0.187, bz + 0.12, 0.17, 0.050, 0.060, C.steel, { ch: 0.006 }); M.box(0, by + 0.19, bz + 1.4, 0.24, 0.05, 0.08, C.ink, { ch: 0.01 }); M.box(0, by, bz + 2.98, 0.31, 0.37, 0.07, C.ink, { ch: 0.02 }); } M.smooth().cyl(0, by, bz, 0.10, 0.74, "x", C.steel, 14, { ch: 0.01 }); M.flat(); });
   if (f) boomHydraulics(M, S, by, bz, hz);
   M.on_(10, () => { M.flat().box(0, by, bz + B.outer / 2 + 0.22, 0.21, 0.26, B.outer, C.aluDull, { ch: 0.02 }); M.box(0, by - 0.20, hz - 0.06, 0.26, 0.62, 0.24, C.ink, { ch: 0.03 }); if (f) { M.smooth().cyl(0, by - 0.02, hz - 0.06, 0.05, 0.30, "x", C.steel, 10, { ch: 0.006 }); M.cyl(0, by - 0.42, hz - 0.06, 0.05, 0.30, "x", C.steel, 10, { ch: 0.006 }); M.flat(); } });
   M.on_(11, () => { M.box(0, by - 0.50, hz + 0.10, 0.98, 0.12, 0.09, C.ink, { ch: 0.01 }); M.box(0, by - 0.12, hz + 0.10, 0.98, 0.08, 0.07, C.ink, { ch: 0.01 }); both((s) => { for (const x of [0.46, 0.16]) M.box(s * x, by - 0.30, hz + 0.10, 0.05, 0.46, 0.06, C.ink); M.box(s * 0.30, by - 0.38, hz + 0.16, 0.11, 0.42, 0.05, C.steel); M.box(s * 0.30, by - 0.575, hz + 0.68, 0.11, 0.045, 1.08, C.steel, { tz: 0.96 }); }); });

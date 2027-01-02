@@ -58,10 +58,10 @@ const VIEWS = {
   // the tyres: face and tread of the front one turned out, the tread of the rear one from behind, and the inner walls from the other side of the lorry
   tyre: (L, H, S) => ({ from: [S.track / 2 + 1.05, S.wheelR + 0.30, S.axF + 1.45], at: [S.track / 2, S.wheelR, S.axF], fov: 30, steer: -0.35 }), tyreRear: (L, H, S) => ({ from: [S.track / 2 + 0.75, S.wheelR + 0.05, S.axR - 1.75], at: [S.track / 2, S.wheelR, S.axR], fov: 28 }), tyreInner: (L, H, S) => ({ from: [S.track / 2 - 1.5, 0.16, S.axF + 1.5], at: [S.track / 2, S.wheelR * 0.8, S.axF], fov: 30, steer: 0.30 }),
 };
-const CLOSE = { craneFlatbed: {
+const CLOSE = { telehandler: { boom: { from: [-1.9, 2.3, 0.9], at: [0, 1.25, 0.2], fov: 30 }, head: { from: [1.7, 2.2, 2.6], at: [0, 1.25, 1.5], fov: 28 }, lift: { from: [-0.9, 2.2, -2.3], at: [-0.15, 1.15, -1.0], fov: 30 }, tilt: { from: [0.9, 0.55, 2.4], at: [0, 1.0, 1.25], fov: 30 } }, craneFlatbed: {
   axle: { from: [2.6, 0.42, 4.9], at: [0.75, 0.52, 3.05], fov: 26 }, axleBehind: { from: [0.15, 0.22, 0.9], at: [-0.25, 0.48, 3.05], fov: 42 }, axleFront: { from: [1.2, 0.20, 5.6], at: [-0.1, 0.45, 3.05], fov: 30 }, axleRear: { from: [1.5, 0.24, -4.6], at: [0, 0.45, -1.5], fov: 30 }, wheelTurned: { from: [3.1, 0.7, 4.4], at: [0.95, 0.5, 3.05], fov: 24, steer: 0.55 },
   shoulder: { from: [2.1, 3.0, 0.2], at: [0, 2.3, 1.75], fov: 28 }, elbow: { from: [1.7, 3.1, -1.5], at: [0, 2.5, -0.3], fov: 28 }, column: { from: [2.5, 1.9, 2.1], at: [0.1, 1.75, 1.95], fov: 28 }, behind: { from: [-2.0, 2.9, 0.2], at: [0, 2.2, 1.8], fov: 30 },
-  stand: { from: [3.0, 1.5, 2.6], at: [1.1, 1.05, 2.2], fov: 24 }, hook: { from: [1.3, 2.3, -3.9], at: [0, 2.2, -2.8], fov: 26 }, deck: { from: [2.6, 3.2, -6.0], at: [0, 1.0, -1.8], fov: 34 }, face: { from: [1.7, 1.7, 7.4], at: [0, 1.25, 4.2], fov: 28 }, cab: { from: [3.4, 1.9, 4.3], at: [0.9, 1.5, 3.3], fov: 28 },
+  standLow: { from: [2.5, 0.75, 1.5], at: [1.05, 0.78, 2.25], fov: 24 }, stand: { from: [3.0, 1.5, 2.6], at: [1.1, 1.05, 2.2], fov: 24 }, hook: { from: [1.3, 2.3, -3.9], at: [0, 2.2, -2.8], fov: 26 }, deck: { from: [2.6, 3.2, -6.0], at: [0, 1.0, -1.8], fov: 34 }, face: { from: [1.7, 1.7, 7.4], at: [0, 1.25, 4.2], fov: 28 }, cab: { from: [3.4, 1.9, 4.3], at: [0.9, 1.5, 3.3], fov: 28 },
 } };
 const kinds = arg("kinds", Object.keys(SIZE).join(",")).split(","), views = arg("views", "left,front,back,under").split(","), poses = arg("crane", "rest").split(",");
 for (const kind of kinds) for (const view of views) for (const pose of kind === "craneFlatbed" ? poses : ["rest"]) {

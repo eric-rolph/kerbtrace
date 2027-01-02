@@ -114,7 +114,7 @@ function expectQuiet(r) {
  * 31 December allows up to twice as many near by). Since 2 January their axles, springs, brakes and the treads of their tyres are there as well (about 3,000 triangles for a wheel, near by only). The crane truck has more: its hydraulics, axles and chassis are all there to be looked at, there is only one of it, and
  * it is the one vehicle the camera stays beside for minutes. From afar the small things are left out, and then nobody may cost more than he did before.
  */
-const TRIANGLES = { firePickup: 33000, medicalCar: 34000, ambulance: 32000, rescueTruck: 37500, craneFlatbed: 68000, telehandler: 19500, courseCar: 25500, marshalBuggy: 17000 };
+const TRIANGLES = { firePickup: 33000, medicalCar: 34000, ambulance: 32000, rescueTruck: 37500, craneFlatbed: 78500, telehandler: 23500, courseCar: 25500, marshalBuggy: 17000 };
 const AFAR = { firePickup: 18300, medicalCar: 15500, ambulance: 16700, rescueTruck: 20300, craneFlatbed: 26000, telehandler: 12300, courseCar: 13700, marshalBuggy: 8300 };
 describe("vehicles", () => {
   it("leaves the ambulance doorway clear when the rear doors swing open", () => {

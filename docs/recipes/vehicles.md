@@ -9,6 +9,7 @@ All of them are built in code when the game starts: no model files. `fleet-kit.j
 ## Parts that move
 
 - A part hangs on one bone. A hose that crosses a joint hangs on two: `M.hose(points, radius, paint, [boneA, boneB])` shares it out along its length, with a bone in between that turns half as far. Never build a hose from straight pieces on one bone.
+- Hoses and pipes begin and end in a fitting: `port()` sets a boss into the skin of a part, if need be with an elbow, `join()` lays the hose from one port to the next, in line with both, `pipe()` is a steel line between two blocks, `oil()` gives a cylinder its two ports (`fleet-lines.js`). Never end a line at a point you have estimated.
 - A cylinder lies between two pins. Barrel and rod each have a bone that points at the other pin (`crane-links.js`); `reach()` says how long it is. Barrel and rod together must be longer than the longest distance, each of them shorter than the shortest (`crane-links.test.js`).
 - The boom of the telehandler does not move in the game, so its cylinders are fixed.
 
@@ -24,4 +25,4 @@ The wheel is solid for the test that looks for boots inside the vehicles. Before
 
 ## Cost
 
-Small things go inside `M.fine(() => ...)`: they are left out some way off. `M.far` is the version for the distance and leaves out everything that does not change the outline. The limits are in `worker/test/rescue.test.js`. The crane truck may have 68,000 triangles near by; there is one of it, and the camera stays beside it for minutes.
+Small things go inside `M.fine(() => ...)`: they are left out some way off. `M.far` is the version for the distance and leaves out everything that does not change the outline. The limits are in `worker/test/rescue.test.js`. The crane truck may have 78,500 triangles near by; there is one of it, and the camera stays beside it for minutes.
