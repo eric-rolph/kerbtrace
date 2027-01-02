@@ -615,11 +615,11 @@ export function carryRow(d, h, head, foot, dt) {
   if (!r.carry) {
     const x = along(s, lead.a.x, lead.a.z);
     const from = turn < 0 ? Math.max(0, i - 3) : i;
-    r.carry = { x, time: .8 + Math.abs(x - to) / .96, first: flight(lead.a, r, from),
+    r.carry = { x, corner: 2 + length / .58, time: .8 + Math.abs(x - to) / .96, first: flight(lead.a, r, from),
       last: flight(tail.a, r, from) };
   }
   const b = r.carry;
-  const corner = 2 + length / .58;
+  const corner = b.corner;
   const t = h.t - b.time, bend = Math.PI * .5 * ease(t / corner);
   const after = Math.max(0, t - corner), advance = .71 * after * ease(after / 1.1);
   const across = b.x + (to - b.x) * ease(h.t / b.time);

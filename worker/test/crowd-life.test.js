@@ -7,7 +7,7 @@ import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
 import { Solids, _test as K } from "../public/js/casualties.js";
-import { gloveContacts, shoulderAt } from "../public/js/crew-space.js";
+import { CH, gloveContacts, shoulderAt } from "../public/js/crew-space.js";
 import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
@@ -918,6 +918,8 @@ describe("CrowdLife access to occupied tiers", () => {
     const pads = new Set(), left = new Float64Array(9), right = new Float64Array(9);
     let load = 0, touch = 0, fingers = 0, height = 0, stacking = Infinity;
     let forward = Infinity, grip = 0, stairs = 0, crossing = 0;
+    let grasp = 0, check = 0, spread = 0, held = 0;
+    const inverse = new THREE.Matrix4(), roll = new THREE.Matrix4(), palm = new THREE.Vector3();
     let kit = -1, covered = 0, withdrawal = 0, walking = 0, retained = true;
     const shoulder = new THREE.Vector3(), wristAt = new THREE.Vector3();
     const target = new THREE.Vector3(), front = new THREE.Vector3();
@@ -951,6 +953,24 @@ describe("CrowdLife access to occupied tiers", () => {
             wristAt.fromArray(f, j);
             grip = Math.max(grip, wristAt.distanceTo(target.fromArray(a.railGrip, g)));
             forward = Math.min(forward, wristAt.sub(shoulder).dot(front));
+            if (!h.row.carry) continue;
+            // Wrist error alone misses the glove opening beside the tube.
+            // Measure the curl centre in the physical stretcher frame.
+            const bed = cl._props[h.bed], hand = side > 0 ? a.leftHand : a.rightHand;
+            inverse.fromArray(cl._propArr[bed.kind], bed.idx * 16).invert();
+            palm.set(-side * .035, -.059, 0)
+              .applyMatrix4(roll.makeRotationZ(side * hand[1]))
+              .applyMatrix4(roll.makeRotationY(-side * hand[0]));
+            palm.y += .055;
+            const { x, y, z } = palm;
+            for (let k = 0; k < 3; k++) palm.setComponent(k, f[j+k] +
+              x * f[j-9+k] + y * f[j-6+k] + z * f[j-3+k]);
+            palm.applyMatrix4(inverse);
+            const face = Math.cos(a.yaw - h.yaw) < 0 ? -1 : 1;
+            grasp = Math.max(grasp, Math.hypot(palm.x - side * face * .27, palm.y + .02));
+            spread = Math.max(spread, Math.abs(a.fin[side > 0 ? CH.LA : CH.RA]));
+            check = Math.max(check, Math.abs(a.fin[CH.HY]));
+            if (hand[2] > 1.23 && hand[3] > 1.32) held++;
           }
           if (a.tread.flight) stairs++;
           if (h.row.lift > .99) crossing++;
@@ -1001,6 +1021,10 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(crossing).toBeGreaterThan(50);
     expect(forward).toBeGreaterThan(.03);
     expect(grip).toBeLessThan(.022);
+    expect(grasp).toBeLessThan(.013);
+    expect(spread).toBeLessThan(1.32);
+    expect(check).toBeGreaterThan(.76);
+    expect(held).toBeGreaterThan(2 * stairs);
     expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
     expect(h.on).toBe(false);
     cl.reset(); cl.dispose();

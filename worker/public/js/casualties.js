@@ -2740,15 +2740,25 @@ export class Casualties {
     if (h.phase === CARRY && (w.job === BEARER || w.job === MEDIC2)) { // _stretcher moves them
       w.P.set(CARRYING);
       if (h.row?.carry) {
-        // Check the partner and the tread before backing onto the next
-        // step. Keep the shoulders square to the handles during the turn.
-        const path = a.tread.flight;
-        const backing = path && Math.cos(a.yaw - path.yaw) < 0;
-        const lift = h.row.lift;
-        const check = .5 - .5 * Math.cos(h.t * 1.91 + (w.job === MEDIC2 ? .3 : 2.4));
-        w.P[SB] = .081 - .109 * lift;
-        w.P[HP] = .14 + (backing ? .32 : .19) * check - .14 * lift;
-        w.P[HY] = (backing ? .84 : .16) * check * h.row.exit;
+        const r = h.row, b = r.carry, path = a.tread.flight, lift = r.lift;
+        const lead = !!h.back === (w.job === MEDIC2), first = r.turn > 0 ? lead : !lead;
+        const t = h.t - b.time, along = (t - .23) / b.corner;
+        // The one backing up checks the aisle before the pivot, then
+        // turns back toward the partner as the last rail clears.
+        const corner = ease((t + (lead ? 1.41 : .76)) / .84) * (1 - ease((along - (lead ? .22 : .53)) / .29));
+        const sign = r.exit * (lead ? 1 : -1) * Math.sign(r.s.rx * r.s.fz - r.s.rz * r.s.fx);
+        const signal = ease((along - .68) / .12) * (1 - ease((along - .82) / .13));
+        const stride = path ? Math.sin(Math.PI * (path.step + path.first)) : 0;
+        const check = path ? ease(path.step / 1.6) * (1 - ease((path.step - path.n + 1.32) / 2.32)) : 0;
+        const landing = path ? ease((path.step - path.n + 3.8) / 1.44) * (1 - ease((path.step - path.n) / 1.04)) : 0;
+        const glance = path && path.n > 7 ? ease((path.step - .43 * path.n) / 1.2) *
+          (1 - ease((path.step - .43 * path.n - 2.41) / 1.4)) : 0;
+        const over = first ? .65 * glance + .92 * landing : -.23 * check;
+        w.P[SB] = .073 - .098 * lift + (first ? -.037 : .052) * check;
+        w.P[SR] = .018 * stride - .018 * sign * corner;
+        w.P[SY] = sign * (.078 * corner + .084 * over);
+        w.P[HP] = .15 - .12 * lift + .16 * signal + (first ? .14 : -.31) * check + .09 * corner + .16 * glance;
+        w.P[HY] = sign * ((lead ? .94 : .53) * corner + over) + .064 * stride;
       }
       this._grip(w, h); this._show(w, dt, 12, true); return;
     }
