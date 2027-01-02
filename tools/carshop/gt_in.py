@@ -62,7 +62,7 @@ def cage(C, S, zd, zb, flr):
     f = S.body
     def inn(x, y, z, gap=.050): # the widest place inside the skin at this height
         P = np.array([[x, y, z]], float)
-        for _ in range(40): d = f(P)[0] + gap; P[0, 0] -= max(d, 0) * 1.0
+        for _ in range(40): d = f(P)[0] + gap; P[0, 0] = max(.35, P[0, 0] - min(max(d, 0), .05))
         return float(P[0, 0])
     def under(x, z, gap=.046):
         P = np.array([[x, 1.35, z]], float)

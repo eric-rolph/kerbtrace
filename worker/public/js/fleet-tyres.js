@@ -42,7 +42,7 @@ export function tyre(M, cx, s, r, z, w, rim, kind, n = 32) {
   const bed = [-0.44, 0, 0.44]; lathe(bed.map((o) => [crown(o) - T.depth - (o ? 0 : 0.002), o]), floor);
   for (const e of [1, -1]) {
     const h = (q) => mix(rim, edge, q), R = T.ring ?? 0.8, P = [[crown(0.44) - T.depth, 0.44, 1], [edge - 0.012, 0.466, 0.97], [h(R), 0.4925, 0.80], [h(R - 0.025), 0.487, 0.75], [h(0.50), 0.497, 0.53], ...(e > 0 ? [[h(0.16), 0.477, 0.20], [h(0.10), 0.490, 0.12], [h(0.03), 0.480, 0.04]] : []), [rim + 0.003, 0.436, 0]].map(([a, o, v]) => [a, o * e, v]), vs = P.map((q) => q[2]);
-    lathe(e > 0 ? P : P.slice().reverse(), wall, (i, t) => [t * 2, V(vs[e > 0 ? i : vs.length - 1 - i])]);
+    lathe(e > 0 ? P : P.slice().reverse(), wall, kind === "slick" ? null : (i, t) => [t * 2, V(vs[e > 0 ? i : vs.length - 1 - i])]);
   }
   M.flat();
   // a face that looks away from `from`, whichever way its corners were given

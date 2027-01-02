@@ -243,6 +243,7 @@ class Car:
     """Collects parts: a mesh, its paint by name, the bone it hangs on. small: left out from some way off. see: whether it keeps light from others."""
     def __init__(s): s.parts = []
     def add(s, m, paint, bone=0, small=False, see=True, lr=False):
+        if len(m) and not np.isfinite(m.V).all(): raise ValueError('a part without a place: ' + paint)
         for q in ([m, m.mirror()] if lr else [m]):
             if len(q): s.parts.append((q.tidy(), paint, bone, small, see))
         return s

@@ -68,7 +68,8 @@ def openings(C, S, g, q):
         for p, v in [(whole, v)] if not v[0] else [(cut(whole, lambda P: P[:, 0] * s)[0], (-s, 0, 0)) for s in (1, -1)]:
             if kind == "mesh": hexes(C, S, k, d, v); C.add(back(p, d + .07, v), "dark"); C.add(flange(p, r=.0005, deep=d + .075, along=v).flip(), "trim", see=False)
             elif kind == "duct": C.add(back(p, d, v), "dark"); C.add(flange(p, r=.0005, deep=d, along=v).flip(), "carbon", see=False)
-            elif kind == "glass": C.add(p, "glass", see=False); C.add(flange(p, r=.0005, deep=.020).flip(), "seal", see=False)
+            elif kind == "glass": # a dark border printed on every pane, on the screen also the band against the sun
+                view, poly, _ = cutouts(S)[k]; ins = inside(poly); wd = .026 if k in ("screen", "back") else .016; clear = lambda P: np.minimum(-ins(look(view, P)) - wd, (P[:, 2] - S.glassZ[0] - .150 + .05 * (P[:, 0] / .55) ** 2) if k == "screen" else 9.0); a, b = cut(p, clear); C.add(a, "glass", see=False); C.add(b, "band", see=False); C.add(flange(p, r=.0005, deep=.020).flip(), "seal", see=False)
             elif kind == "louvre": C.add(back(p, d, v), "dark"); C.add(flange(p, r=.0005, deep=d, along=v).flip(), "trim", see=False); blades(C, p, v)
 def blades(C, p, v):
     """Slats across an opening, lying back like scales."""
@@ -128,7 +129,7 @@ def aero(C, S, q):
         z0, z1 = A - .44, B + .46; z = np.linspace(z0, z1, 25); w0 = W(z) + .0; out = w0 + .030 + .030 * np.sin(np.linspace(0, np.pi, 25)) ** .5; sec = [(-.14, .072), (.0, .068), (.012, .074), (.010, .092), (-.004, .110), (-.030, .120), (-.10, .122)]; G = np.array([[[o + a, y, zz] for a, y in sec] for o, zz in zip(out, z)]); V = G.reshape(-1, 3); n = len(sec); i = (np.arange(24)[:, None] * n + np.arange(n - 1)).ravel(); du = np.gradient(G, axis=0); dv = np.gradient(G, axis=1); N = unit(np.cross(du, dv).reshape(-1, 3)); c = G.mean(1, keepdims=True); N = np.where(((V - np.broadcast_to(c, G.shape).reshape(-1, 3)) * N).sum(1).mean() > 0, N, -N); C.add(facing(Mesh(V, np.vstack([np.c_[i, i + 1, i + n + 1], np.c_[i, i + n + 1, i + n]]), N)), "carbon", lr=True)
         for e in (0, -1): c_ = G[e]; C.add(facing(Mesh(c_, np.array([[0, j, j + 1] for j in range(1, n - 1)]), np.tile([0, 0, 1.0 if e == 0 else -1.0], (n, 1)))), "carbon", lr=True)
     zD = B - .26; L = zD - R + .035; fn = lambda u, v: np.c_[(u - .5) * 1.60 * (1 - .05 * v), .078 + .215 * v ** 1.35, zD - v * (L - .10 * (np.abs(u - .5) * 2) ** 3)]; D = sheet(fn, 30, 12); C.add(D, "carbon"); C.add(D.flip().shift((0, -.006, 0)), "carbon"); C.add(tube(fn(np.linspace(0, 1, 51), np.ones(51)) - [0, .003, 0], .0045, 8), "carbon")
-    for x in (-.78, -.52, -.27, .27, .52, .78): e = .10 * (abs(x) / .8) ** 3; C.add(board(rounded([[zD + .02, .060], [zD - L + e + .01, .088], [zD - L + e, .285], [zD - L * .5, .140], [zD, .082]], .008, 4)[:, ::-1], "x", x - .003, x + .003, .0012), "carbon")
+    for x in (-.78, -.52, -.27, .27, .52, .78): e = .10 * (abs(x) / .8) ** 3; C.add(board(rounded([[zD + .02, .060], [zD - L * .5, .062], [zD - L + e + .012, .165], [zD - L + e, .285], [zD - L * .5, .145], [zD, .082]], .008, 4)[:, ::-1], "x", x - .003, x + .003, .0012), "carbon")
     w = S.wing; zW = R + w["back"] + .02; fz = foil(C, w["span"], w["chord"], (0, w["y"], zW), pitch=w.get("pitch", .12), droop=w.get("droop", 0), sweep=w.get("sweep", 0))
     for s in (1, -1): # end plates and the necks that hold the wing from above
         C.add(board(rounded([[zW + .14, w["y"] + .030], [zW + .13, w["y"] - .070], [zW - .05, w["y"] - .135], [zW - .25, w["y"] - .100], [zW - .26, w["y"] + .065], [zW - .05, w["y"] + .060]], .022, 5)[:, ::-1], "x", s * w["span"] / 2 - .003, s * w["span"] / 2 + .003, .0015), "carbon")

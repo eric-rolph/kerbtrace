@@ -348,11 +348,11 @@ static void sTeardownWorld( void )
 
 // What of a circuit's features a car takes part in. The car of 2026 and the
 // tyre of the single-seater are that car's own; the others have theirs in
-// their table and wear by its law.
+// their table and wear by its law. Their own controls work on every circuit.
 static uint32_t sFeatures( uint32_t features, uint8_t model )
 {
 	return model == SIM_CAR_FORMULA ? features
-									: features & ~( SIM_FEATURE_CAR2 | SIM_FEATURE_TYRE2 | SIM_FEATURE_TYRELIFE );
+									: ( features & ~( SIM_FEATURE_CAR2 | SIM_FEATURE_TYRE2 | SIM_FEATURE_TYRELIFE ) ) | SIM_FEATURE_CONTROLS;
 }
 
 // Landscape and car in a new Box3D world. Everything else in it is created on
@@ -1136,6 +1136,17 @@ int32_t sim_set_car( uint32_t model )
 		sim_reset();
 	}
 	return 1;
+}
+
+int32_t sim_set_rolling( float speed )
+{
+	if ( !g_sim.world_valid || !g_track_valid || !g_sim.vehicle.valid || !( speed >= 0.0f && speed <= 120.0f ) )
+	{
+		return 0;
+	}
+	const int gear = vehicle_roll( &g_sim.vehicle, speed );
+	sExportState();
+	return gear;
 }
 
 uint32_t sim_car( void )

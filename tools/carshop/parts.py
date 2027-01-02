@@ -16,7 +16,7 @@ def spun(prof, n=72, r=.002, closed=True):
     i = (np.arange(n)[:, None] * k + np.arange(k - 1)).ravel(); M = Mesh(V, np.vstack([np.c_[i, i + 1, i + k + 1], np.c_[i, i + k + 1, i + k]]), N); g = inside(prof); e = .0004; P = np.c_[np.hypot(V[:, 1], V[:, 2]), V[:, 0]]; out = (g(P + np.c_[nr_of(N, V), N[:, 0]] * e) > g(P - np.c_[nr_of(N, V), N[:, 0]] * e)).mean() > .5
     return facing(M if out else Mesh(M.V, M.F, -M.N))
 def nr_of(N, V): r = np.maximum(np.hypot(V[:, 1], V[:, 2]), 1e-9); return (N[:, 1] * V[:, 1] + N[:, 2] * V[:, 2]) / r
-def rim(r=.216, w=.190, spokes=10, pair=.16, dish=.030, hub=.060, nuts=4, pcd=.050, tris=2200, centre=False, seg=64):
+def rim(r=.216, w=.190, spokes=10, pair=.16, dish=.030, hub=.060, nuts=4, pcd=.050, tris=2200, centre=False, seg=64, slim=.0085):
     """Forged wheel round the x axis, its face to +x, the middle of its width at 0. tris: for one pair of spokes."""
     lip = r + .013; h = w / 2; face = h - dish
     barrel = spun([[lip, h], [lip - .007, h + .001], [r - .006, h - .008], [r - .013, h - .030], [r - .026, h - .060], [r - .030, -h + .050], [r - .012, -h + .018], [r - .004, -h + .010], [lip - .005, -h], [lip, -h], [lip, -h + .005], [r + .001, -h + .016], [r - .008, -h + .022], [r - .025, -h + .052], [r - .021, h - .064], [r - .006, h - .034], [r + .002, h - .018], [lip, h - .007]], seg, .0016)
@@ -24,12 +24,12 @@ def rim(r=.216, w=.190, spokes=10, pair=.16, dish=.030, hub=.060, nuts=4, pcd=.0
     bore = turned([[.0, face - .050], [hub, face - .050], [hub, face - .010], [hub - .008, face - .002], [.0, face - .001]], "x")
     def arm(P):
         rr = np.hypot(P[:, 1], P[:, 2]); a = np.arctan2(P[:, 2], P[:, 1]); a = a - w0 * np.round(a / w0); cen = pair * np.clip((rr - .030) / (r - .030), .25, 1) ** .6 if pair else 0; o = (np.abs(a) - cen if pair else a) * rr
-        wd = .0085 + .0035 * step(.11, .05, rr) + .0070 * step(r - .050, r - .008, rr); mid = line(rr) - .015; dp = .015 + .004 * step(.12, .05, rr); u, v = np.abs(o) - wd * (1 - .22 * np.clip((P[:, 0] - mid) / dp, -1, 1)) + .0028, np.abs(P[:, 0] - mid) - dp + .0028
+        wd = slim + .0035 * step(.11, .05, rr) + .0070 * step(r - .050, r - .010, rr); mid = line(rr) - .015; dp = .015 + .004 * step(.12, .05, rr); u, v = np.abs(o) - wd * (1 - .22 * np.clip((P[:, 0] - mid) / dp, -1, 1)) + .0028, np.abs(P[:, 0] - mid) - dp + .0028
         return np.hypot(np.maximum(u, 0), np.maximum(v, 0)) + np.minimum(np.maximum(u, v), 0) - .0028
     holes = [] if centre else [rod((face - .010, pcd * np.cos(a), pcd * np.sin(a)), (face + .03, pcd * np.cos(a), pcd * np.sin(a)), .0125) for a in np.arange(nuts) * 2 * np.pi / nuts + .3]
-    rr_ = lambda P: np.hypot(P[:, 1], P[:, 2]); wheel_ = lambda P: np.maximum(smin(arm(P), bore(P), .010), rr_(P) - r + .010); f = wheel_ if centre else less(wheel_, *holes, k=.002)
+    rr_ = lambda P: np.hypot(P[:, 1], P[:, 2]); wheel_ = lambda P: np.maximum(smin(arm(P), bore(P), .010), rr_(P) - r + .004); f = wheel_ if centre else less(wheel_, *holes, k=.002)
     out = lambda P: np.maximum(arm(P), np.maximum(rr_(P) - r + .010, .0)) # beyond the hub every pair is alike
-    A = mesh(lambda P: np.maximum(f(P), np.maximum(rr_(P) - r + .012, .068 - rr_(P))), (face - .07, .06, -r * .75), (h + .012, r, r * .75), .0019, None, 1.4); A, _ = cut(A, lambda P: w0 / 2 - np.abs(np.arctan2(P[:, 2], P[:, 1]))); A, _ = cut(A, lambda P: rr_(P) - .0685); A, _ = cut(A, lambda P: r - .0125 - rr_(P)); V, F = _less(A.V, A.F, tris); A = Mesh(V, F, unit(grad(f, V)))
+    A = mesh(lambda P: np.maximum(f(P), np.maximum(rr_(P) - r + .003, .066 - rr_(P))), (face - .07, .06, -r * .75), (h + .012, r, r * .75), .0016, None, 1.4); A, _ = cut(A, lambda P: w0 / 2 - np.abs(np.arctan2(P[:, 2], P[:, 1]))); A, _ = cut(A, lambda P: rr_(P) - .0685); A, _ = cut(A, lambda P: r - .0055 - rr_(P)); V, F = _less(A.V, A.F, tris, edge=3.0); A = Mesh(V, F, unit(grad(f, V)))
     B = mesh(f, (face - .07, -.075, -.075), (h, .075, .075), .0021, None, 1.4); B, _ = cut(B, lambda P: .0686 - rr_(P)); V, F = _less(B.V, B.F, 3600); B = Mesh(V, F, unit(grad(f, V)))
     m = barrel + B
     for k in range(n): m = m + A.turn(rot(rx=w0 * k))
@@ -38,7 +38,7 @@ def rim(r=.216, w=.190, spokes=10, pair=.16, dish=.030, hub=.060, nuts=4, pcd=.0
     else:
         for a in np.arange(nuts) * 2 * np.pi / nuts + .3: q = mesh(less(join(rod((face - .014, 0, 0), (face + .012, 0, 0), .0085, .002), rod((face - .014, 0, 0), (face - .006, 0, 0), .011, .002)), rod((face + .004, 0, 0), (face + .03, 0, 0), .0045, .001)), (face - .02, -.013, -.013), (face + .015, .013, .013), .0016, 220).shift((0, pcd * np.cos(a), pcd * np.sin(a))); small = q if small is None else small + q
         small = small + mesh(turned([[0, face - .012], [.023, face - .012], [.023, face - .003], [.018, face + .003], [0, face + .004]], "x"), (face - .02, -.03, -.03), (face + .01, .03, .03), .002, 400)
-    valve = tube(np.array([[h - .040, r - .020, 0], [h - .014, r - .034, 0]]), .0035, 8)
+    valve = tube(np.array([[h - .050, r - .014, 0], [h - .022, r - .030, 0]]), .0035, 8)
     return m, small, valve
 def brake(R=.140, t=.026, tris=2600, pistons=2, back=-.045):
     """Vented disc with slots and its bell, and the calliper, for a wheel on +x; the calliper sits behind the axle."""
@@ -54,7 +54,7 @@ def brake(R=.140, t=.026, tris=2600, pistons=2, back=-.045):
 
 def bar(C, pts, r=.0190, paint="cage", n=16, lr=False, soft=.05, pad=None):
     """One tube of the cage: straight runs with bends of radius soft. pad: (from, to) share of its length that wears foam."""
-    p = np.array(pts, float); out = [p[0]]
+    p = np.array(pts, float); p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > .012]]; out = [p[0]]
     for a, b, c in zip(p[:-2], p[1:-1], p[2:]):
         u, v = unit(a - b), unit(c - b); h = np.arccos(np.clip(u @ v, -1, 1)) / 2; d = min(soft * 2 / np.tan(h), .48 * min(np.linalg.norm(a - b), np.linalg.norm(c - b)))
         if np.pi - 2 * h < .06: out.append(b); continue
@@ -64,10 +64,10 @@ def bar(C, pts, r=.0190, paint="cage", n=16, lr=False, soft=.05, pad=None):
 def foot(C, at, normal=(0, 1, 0), size=.055, lr=True):
     n = unit(np.array(normal, float)); R = np.c_[unit(np.cross(n, [0, .1, 1])), n, unit(np.cross(unit(np.cross(n, [0, .1, 1])), n))]; C.add(mesh(box((0, 0, 0), (size, .003, size), .003), (-.08, -.01, -.08), (.08, .01, .08), .006, 60).turn(R, at), "cage", lr=lr, small=True)
 
-def seat(C, x, y, z, back=.32, tris=9000):
+def seat(C, x, y, z, back=.32, tris=9000, harness=None):
     """Containment seat: a carbon shell that holds hips, ribs, shoulders and helmet, its pads, six belts. (x, y, z): the lowest point of the cushion."""
     R = rot(rx=-back); up = lambda P: (P - np.array([x, y, z])) # cushion frame: z ahead, y up; the back leans
-    axis = way([[.44, .145], [.28, .060], [.08, .0], [-.06, .030], [-.14, .16], [-.205, .36], [-.270, .56], [-.315, .74], [-.345, .87]], 300); ta = Track(axis); L = ta.L; nrm = np.c_[-np.gradient(axis[:, 1]), np.gradient(axis[:, 0])]; nrm = -unit(nrm)
+    axis = way([[.44, .145], [.28, .060], [.08, .0], [-.06, .030], [-.14, .16], [-.200, .36], [-.245, .56], [-.262, .74], [-.255, .87]], 300); ta = Track(axis); L = ta.L; nrm = np.c_[-np.gradient(axis[:, 1]), np.gradient(axis[:, 0])]; nrm = -unit(nrm)
     half = spline([[0, .205], [.18, .215], [.34, .205], [.50, .200], [.64, .228], [.74, .225], [.80, .150], [.88, .135], [1, .125]]); wing = spline([[0, .060], [.10, .095], [.25, .125], [.38, .115], [.52, .105], [.66, .150], [.735, .150], [.79, .060], [.84, .165], [.93, .185], [1, .165]])
     def local(P): q = up(P); _, v, t, s = ta(q[:, [2, 1]]); n = np.c_[t[:, 1], -t[:, 0]]; o = (v * n).sum(1); e = np.abs((v * t).sum(1)); return np.sqrt(q[:, 0] ** 2 + 1e-8), o, s, e # across, towards the driver, along, beyond the ends
     def shell(P): a, o, s, e = local(P); w, g = half(s), wing(s); wall = smax(np.abs(a - w - .10 * np.clip(o, 0, None) * .5) - .0075, np.maximum(o - g, -o - .0075), .006); base = smax(np.abs(o) - .0075, a - w - .0075, .006); d = smin(wall, base, .040); return np.maximum(d, e - .002)
@@ -77,7 +77,7 @@ def seat(C, x, y, z, back=.32, tris=9000):
     lo, hi = (x - .36, y - .05, z - .42), (x + .36, y + .98, z + .50); C.add(mesh(shell, lo, hi, .0050, tris, 2.2), "seat"); C.add(mesh(pads, lo, hi, .0050, tris, 2.2), "pad")
     at = lambda s, a, o: np.array([x, y, z]) + np.array([a, *(axis[int(s * 299)] + nrm[int(s * 299)] * o)[::-1]]) # a place on the seat
     for sg in (1, -1):
-        sh = way([at(.735, sg * .075, -.10), at(.745, sg * .078, .040), at(.66, sg * .080, .060), at(.52, sg * .066, .050), at(.42, sg * .040, .055), at(.36, sg * .020, .075)], 40); C.add(ribbon(sh, .050, .0022), "belt"); C.add(mesh(box((0, 0, 0), (.032, .004, .022), .002), (-.04, -.01, -.03), (.04, .01, .03), .003, 120).turn(rot(rx=1.1), at(.60, sg * .074, .062)), "steel", small=True)
+        sh = way([at(.735, sg * .075, -.10), at(.745, sg * .078, .040), at(.66, sg * .080, .060), at(.52, sg * .066, .050), at(.42, sg * .040, .055), at(.36, sg * .020, .075)], 40) if harness is None else way([[x + sg * .078, harness[0] - .019, harness[1] - .012], [x + sg * .078, harness[0] - .002, harness[1] - .025], [x + sg * .078, harness[0] + .024, harness[1] - .006], [x + sg * .078, harness[0] + .040, harness[1] + .045], at(.735, sg * .078, -.018), at(.745, sg * .078, .046), at(.66, sg * .080, .062), at(.52, sg * .066, .052), at(.42, sg * .040, .057), at(.36, sg * .020, .077)], 70); C.add(ribbon(sh, .050, .0022), "belt"); C.add(mesh(box((0, 0, 0), (.032, .004, .022), .002), (-.04, -.01, -.03), (.04, .01, .03), .003, 120).turn(rot(rx=1.1), at(.60, sg * .074, .062)), "steel", small=True)
         lap = way([at(.33, sg * .215, .09), at(.315, sg * .16, .060), at(.33, sg * .09, .055), at(.345, sg * .030, .075)], 30); C.add(ribbon(lap, .048, .0022, across=unit(np.array([0, .9, .5]))), "belt"); C.add(ribbon(way([at(.17, sg * .035, .035), at(.24, sg * .03, .045), at(.33, sg * .012, .075)], 20), .040, .0022), "belt")
     b = at(.355, 0, .082); C.add(mesh(join(rod((0, -.010, 0), (0, .010, 0), .032, .004), box((0, .012, 0), (.030, .004, .007), .003), box((0, .012, 0), (.007, .004, .030), .003)), (-.04, -.02, -.04), (.04, .02, .04), .0028, 700).turn(rot(rx=.75), b), "buckle", small=True)
 def ribbon(line, w, t, across=(1, 0, 0)):
@@ -102,6 +102,24 @@ def steering(C, at, tilt=.36, R=.155, grip=.0165, column=.42, buttons=6, flatb=.
     put(mesh(rod((0, 0, .055), (0, 0, column), .019, .002), (-.03, -.03, .05), (.03, .03, column + .01), .005, 300), "steel")
     for k in range(buttons): s = 1 if k % 2 else -1; j = k // 2; p = (s * (.050 + .020 * j), .016 - .0 * j, .006); put(mesh(rod((p[0], p[1], .0), (p[0], p[1], .014), .0062, .0016), (p[0] - .01, p[1] - .01, -.002), (p[0] + .01, p[1] + .01, .016), .0016, 160), ("btnRed", "btnYellow", "btnGreen", "btnBlue", "btnWhite", "btnRed")[k % 6], small=True)
     for s in (1, -1): put(mesh(slab(rounded([[.055 * s, -.030], [.120 * s, -.020], [.122 * s, .042], [.060 * s, .030]], .012), "z", .030, .033, .0012), (min(.05 * s, .125 * s), -.04, .025), (max(.05 * s, .125 * s), .05, .038), .0026, 260), "carbon", small=True) # paddles
+AZ = rot(ry=-np.pi / 2) # a turned part whose axis shall point ahead
+def dome(r, h, n=28):
+    m = sheet(lambda u, v: np.c_[np.cos(u * 2 * np.pi) * r * np.sin(v * np.pi / 2), np.sin(u * 2 * np.pi) * r * np.sin(v * np.pi / 2), h * np.cos(v * np.pi / 2)], n, 7); return m if m.N[len(m.N) // 2, 2] > 0 else m.flip()
+def bowl(C, r, R, at, lens="bulb"):
+    """Lamp unit: polished bowl with a rim, a clear lens in it; at: middle of its mouth, R: its axes, z out of it."""
+    C.add(spun([[r * 1.22, -.042], [r * 1.22, 0], [r * 1.06, .002], [r * .98, -.006], [r * .84, -.024], [r * .50, -.036], [.0015, -.039], [.0015, -.042]], 48, .0012).turn(AZ).turn(R, at), "chrome", see=False); C.add(dome(r * .90, r * .46).shift((0, 0, -.020)).turn(R, at), lens, see=False)
+def weld(C, at, d, r, paint="cage"):
+    """Bead round the end of a tube that runs along d into another."""
+    d = unit(np.array(d, float)); x = unit(np.cross(d, [0, 1, 0.001] if abs(d[1]) < .9 else [1, 0, 0])); y = np.cross(d, x); w = np.linspace(0, 2 * np.pi, 21)[:-1]; C.add(tube(np.array(at) + np.outer(np.cos(w), x) * (r + .001) + np.outer(np.sin(w), y) * (r + .001), .0038, 6, closed=True), paint, small=True)
+def grid(C, w, h, R, at, hole=.0075, pitch=.030, t=.003, paint="alu"):
+    """Plate with round holes, exact: every hole has its own square of eight-sided ring."""
+    nx, ny = max(1, round(2 * w / pitch)), max(1, round(2 * h / pitch)); V, F, N, o = [], [], [], 0; a = np.linspace(0, 2 * np.pi, 17)[:-1]; sx, sy = w / nx, h / ny
+    for i in range(nx):
+        for j in range(ny):
+            c = np.array([-w + (2 * i + 1) * sx, -h + (2 * j + 1) * sy]); d = np.c_[np.cos(a), np.sin(a)]; q = d / np.maximum(np.abs(d[:, :1]), np.abs(d[:, 1:])); O, I = c + q * [sx, sy], c + d * hole; k = np.arange(16); k2 = (k + 1) % 16
+            for z, s in ((t / 2, 1), (-t / 2, -1)): V.append(np.c_[np.vstack([O, I]), np.full(32, z)]); N.append(np.tile([0, 0, s], (32, 1))); F += [np.c_[k, k2, k2 + 16] + o, np.c_[k, k2 + 16, k + 16] + o]; o += 32
+            V.append(np.vstack([np.c_[I, np.full(16, t / 2)], np.c_[I, np.full(16, -t / 2)]])); N.append(np.tile(np.c_[-d, np.zeros(16)], (2, 1))); F += [np.c_[k, k2, k2 + 16] + o, np.c_[k, k2 + 16, k + 16] + o]; o += 32
+    C.add(facing(Mesh(np.vstack(V), np.vstack(F), np.vstack(N).astype(float))).turn(R, at), paint); C.add(tube(np.array([[-w, -h, 0], [w, -h, 0], [w, h, 0], [-w, h, 0]], float) @ R.T + np.array(at), t * .55, 6, closed=True), paint, small=True)
 def toggle(C, at, R, guard=False, paint="steel"):
     C.add((mesh(turned([[0, 0], [.0075, 0], [.0075, .003], [.0045, .005], [.0045, .008], [0, .008]], "z"), (-.01, -.01, -.001), (.01, .01, .01), .0016, 130) + tube(np.array([[0, 0, .006], [0, .004, .022]]), np.array([.0018, .0032]), 7)).turn(R, at), paint, small=True)
     if guard: C.add(mesh(less(box((0, .004, .014), (.009, .013, .014), .002), box((0, .004, .010), (.0065, .03, .014), .001)), (-.012, -.012, -.002), (.012, .02, .03), .002, 200).turn(R, at), "btnRed", small=True)
@@ -118,6 +136,8 @@ def bottle(C, at, r=.062, L=.36, axis=(1, 0, 0)):
 def net(C, corners, nu, nv, w=.019, paint="net", sag=.0):
     """Webbing between four corners: a, b along the top from the front to the back, c, d below b and a."""
     a, b, c, d = [np.array(q, float) for q in corners]; at = lambda u, v: (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v
+    for p, e in ((a, b), (d, c)): o = (e - p) / np.linalg.norm(e - p) * .035; C.add(tube(np.array([p - o, e + o]), .0055, 10), "steel")
+    C.add(mesh(box(tuple(a + [0, -.02, 0]), (.008, .020, .024), .004), tuple(a - .05), tuple(a + .05), .004, 160), "buckle", small=True)
     for k in range(nu): u = k / (nu - 1); C.add(ribbon(np.array([at(u, t) for t in np.linspace(0, 1, 7)]), w, .002, across=unit(b - a)), paint)
     for k in range(nv): v = k / (nv - 1); C.add(ribbon(np.array([at(t, v) + np.array([np.sign(a[0]) * .002, 0, 0]) for t in np.linspace(0, 1, 7)]), w * (1.3 if k in (0, nv - 1) else 1), .002, across=(0, 1, 0)), paint)
 def cable(C, pts, r=.004, paint="cable", n=7): C.add(tube(way(pts, max(12, 8 * len(pts))), r, n), paint, small=True, see=False)
