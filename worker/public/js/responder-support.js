@@ -19,7 +19,7 @@ function reach(a, P, rest, hand, f, joint, x, y, z, twist, amount) {
   P[ab] = blend(rest[ab], P[ab], amount); P[turn] = blend(rest[turn], P[turn], amount);
 }
 
-const SOFT = [.27, .07, .35, .45, .21];
+const SOFT = [.22, .058, .46, .60, .31];
 const FOLD = [.43, .22, .65, .72, .39];
 const SHOULDER = [1.31, .70, .09, .17, .28];
 
@@ -159,7 +159,8 @@ export function supportPose(crew, w, dt, rest) {
   const phase = fade((t - .4) / 1.7) * fade((p.limit - now) / 4);
   const release = 7.25 + 1.31 * lead.u;
   const answer = fade((t - release + 2.27) / 1.65) * fade((release + 3.7 - t) / 1.86);
-  const nod = fade((t - release - .16) / .46) * fade((release + 1.46 - t) / .81);
+  const nod = fade((t - release - .06) / .51) * fade((release + 1.34 - t) / .73);
+  const resume = fade((t - release - 1.7) / 1.54) * fade((p.limit - now) / 1.63);
   P.set(rest);
   if (w === lead) {
     C._look(a, 0);
@@ -191,7 +192,15 @@ export function supportPose(crew, w, dt, rest) {
     P[SY] += side * (.52 * returnLook + .19 * recover);
     P[HY] += side * (.98 * returnLook + .24 * recover);
     P[SB] -= .13 * returnLook + .07 * recover;
-    P[HP] += .19 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
+    P[HP] += .292 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
+    P[SB] += .054 * nod;
+    // A breath and a shift of weight answer the second look. Let
+    // the nearer arm fall first and keep the other glove drawn in.
+    P[SR] -= side * .043 * resume;
+    P[arm] += .103 * resume;
+    P[elbow] += .53 * resume;
+    P[side > 0 ? LE : RE] -= .117 * resume;
+    P[side > 0 ? LT : RT] += .19 * nod;
     meetEyes(a, returnLook > .13 && !a.lids ? peer.a : null);
   } else {
     C._look(a, 0);
@@ -202,22 +211,43 @@ export function supportPose(crew, w, dt, rest) {
     P[HP] += follow * (-.16 + .19 * phase + .035 * Math.sin(2.4 * t) - .23 * answer);
     P[SB] += .10 * phase - .06 * answer;
     // A smaller acknowledgment after the first nod has settled.
-    P[HP] += .122 * fade((t - release - .94) / .4) * fade((release + 2.04 - t) / .7);
+    P[HP] += .182 * fade((t - release - .94) / .4) * fade((release + 2.04 - t) / .7);
+    // Once the nod is returned, check the row again. Avoid leaving
+    // both people upright with palms open in the same silhouette.
+    P[SY] += side * .21 * resume;
+    P[HY] += side * .53 * resume;
+    P[HP] += .184 * resume;
+    P[side > 0 ? LE : RE] += .36 * resume;
     meetEyes(a, follow > .12 && t < release + 3.5 ? b : null);
     const hand = -side, easeOff = release - 1.33;
     const touch = fade((Math.min(t, w.t) - 1.19) / .91) * fade((easeOff + 1.57 - t) / .99);
     const offer = touch * fade((.94 - d) / .09) * fade((d - .51) / .06);
     gloves(w, hand, SHOULDER, offer);
+    const palm = a.hands[hand > 0 ? 0 : 1];
+    const close = fade((t - 2.99) / .74) * fade((5.42 - t) / .96) * offer;
+    // Roll the wrist back as the fingers curl, keeping the tips
+    // on the fabric instead of pushing through the shoulder.
+    palm[1] += .113 * close;
+    palm[2] += .133 * close;
+    palm[3] += .18 * close;
+    palm[4] += .11 * close;
+    // Withdraw through the elbow. The wrist turns in as soon as
+    // the fingertips are off the sleeve.
+    const fold = fade((t - easeOff - .74) / .71) * fade((release + 2.53 - t) / 1.34);
+    palm[0] -= .18 * fold;
+    palm[2] += .163 * fold;
+    palm[3] += .191 * fold;
     if (offer > 0 && Math.abs(a.y - b.y) < .22 && b.posed && !b.zeroed) {
       // Lift clear of the sleeve first. The palm settles over the
       // deltoid, then the fingers soften before the hand comes away.
       const arc = 1 - fade((t - 2.07) / .56) * fade((easeOff + .56 - t) / .56);
-      const close = fade((t - 2.99) / .74) * fade((5.42 - t) / .96);
       // Lead the turn of the shoulder by the arm's settling time.
       const turn = fade((t - release + 2.42) / .9);
       reach(a, P, rest, hand, b.fr, CHEST, (.225 + .202 * arc + .006 * turn - .001 * close) * side,
         .368 + .064 * arc + .002 * turn, -.032 - .081 * arc - .019 * turn, .365 + .01 * close, offer);
     }
+    P[hand > 0 ? LE : RE] += .282 * fold;
+    P[hand > 0 ? LA : RA] -= .093 * fold;
   }
   crew._show(w, dt, 5);
   return true;
