@@ -31,7 +31,7 @@ export class RivalField {
     this.seats = race.cars.map((c, i) => ({
       c, car: cars[i], on: false, standing: false,
       driver: new RivalDriver(this.road, c.profile, race.settings.seed + 7919 * (c.idx + 1)),
-      wish: { mul: 1, grip: 1, cap: Infinity, lane: NaN, quick: false, drs: false, boost: false, hold: false, late: 0 },
+      wish: { mul: 1, grip: 1, cap: Infinity, lane: NaN, quick: false, drs: false, boost: false, hold: false, late: 0, keep: Infinity },
       feel: 1, from: null, own: null, idx: 0, fitted: null, kick: 0, kickV: 0, damage: 0, helps: 0, waited: 0, drag: 1, aero: 1, told: false, vLast: 0,
     }));
     for (const k of this.seats) { k.driver.share = CAR.topSpeed > 82 ? 1.05 : 1; this.plan(k.c); this.stand(k); }
@@ -125,6 +125,7 @@ export class RivalField {
     if (d.doing !== DOING.DRIVE) {
       w.hold = this._comes(c) && (k.waited += EVERY / 400) < 12;
     } else { w.hold = false; k.waited = 0; }
+    w.keep = this._keep(c);
     const s = k.state, o = d.step(s, k.car.rpm(), k.gear = k.car.gear(), w);
     k.car.drive(o.steer, o.throttle, o.brake, o.flags);
     k.car.setDraftFactor(clamp(k.drag, 0.75, 1), clamp(k.aero, 0.82, 1));
@@ -134,6 +135,25 @@ export class RivalField {
     c.astray = d.doing !== DOING.DRIVE;
     c.lockupTimer = d.lock < -0.25 && d.brake > 0.05 && c.v > 8 ? 0.12 : c.lockupTimer;
     if (c.lockupTimer > 0) c.lockupSide = d.turn >= 0 ? 1 : -1;
+  }
+
+  /** The most he may accelerate, in m/s², so as not to run into the back of the car ahead: with its brake lights, its speed and the gap. */
+  _keep(c) {
+    const { race } = this, L = race.geom.totalLen;
+    let most = Infinity;
+    const look = (s, lat, v, vLat, ax) => {
+      const d = ((s - c.s + 1.5 * L) % L) - L / 2;
+      if (d < 3 || d > 70) return;
+      const aside = lat - c.lat, soon = aside + (vLat - c.vLat) * 0.35;
+      if (Math.abs(aside) > 2.1 && Math.abs(soon) > 1.9) return;
+      const spare = d - 5.3 - 0.06 * c.v - (race.wet ? 1 : 0), closing = c.v - v;
+      const need = closing > 0 ? closing * closing / (2 * Math.max(1, d - 5.3)) : 0; // m/s² to be as slow as he is on reaching him
+      if (spare > 1 + 1.2 * Math.max(0, closing) && need < 6) return;
+      most = Math.min(most, Math.min(0, ax) * 0.9 - Math.max(3.2 * closing, 1.2 * need) + 2.5 * spare);
+    };
+    for (const o of race.cars) if (o !== c && o.pitPhase === "track" && !o.retired) look(o.s, o.lat, o.v, o.vLat, o.ax);
+    if (!race._ghostPlayer) look(race._projBuf.s, race._projBuf.lat, race.playerPrevSpeed, race.playerVLat, race.playerAx);
+    return most;
   }
 
   /** Is somebody on his way here who would hit him if he drove across the road now? */
@@ -204,6 +224,7 @@ export class RivalField {
 
   _look(k, c) {
     const { race } = this, { car, driver: d } = k;
+    if (c.damage >= 0.85 && race.phase === "racing" && !c.finished) { race._retire(c, c.idx, 1, 0, 0, 0, true); return; }
     c.energy = car.energy(); c.wingOpen = car.drsOpen();
     c.tireWear = clamp(Math.max(car.tireWear(0) + car.tireWear(1), car.tireWear(2) + car.tireWear(3)) / 2, 0, 1);
     c.tireTempC = (car.tireTemp(0) + car.tireTemp(1) + car.tireTemp(2) + car.tireTemp(3)) / 4;
