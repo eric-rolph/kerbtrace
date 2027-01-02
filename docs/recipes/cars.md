@@ -30,3 +30,12 @@ Needs numpy, scipy, scikit-image, numba, pymeshlab. Both commands belong in the 
 - The wheel has to lie inside the body at every height: compare the outer wall of the tyre with the width of the body at the same place.
 - Shape a car by photographs of the kind from the side first (waistline, cowl, haunches), then the face. Take proportions and equipment, never the face, badge or name of a real car.
 - Ask a second pair of eyes for the worst twenty faults with numbers. The first list for the roadster had twenty-two, all of them real.
+
+## Nets and everything else that hangs on the cage
+- `bar()` notes every tube it lays in `C.bars`. `near(C, p, side)` finds the tube next to a place, `clamp()` puts a split collar round it. Nothing is hung in the air: give a rough place, the collar finds the tube.
+- `net(C, (front, back), (front, back), nu, nv)` is the net in the window: a rod above and one below, each held by two collars, webbing sewn round both, a red tab on the release. Call it after the whole cage is laid, door bars included.
+- `racenet(C, hoop, front)` is the net beside the head: straps that go once round hoop, diagonal and cross bar and meet in one ring with a quick release in front.
+- A paint that `palette()` in `class-cars.js` does not know falls back to black plastic without a word. Check new names there.
+
+## What a build costs
+One car at quality 1 takes about a minute and up to 7 GB of memory. Ask the queue for that much, and build two at a time at most. Judge torn edges only at quality 1: a draft at 0.3 shows shards that are not there later.

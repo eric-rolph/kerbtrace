@@ -29,3 +29,6 @@ tools/.gis_tile_cache/
 
 # Windows reserved-name trap (node writes 'nul' for --out /dev/null)
 nul
+
+# The driver alone, for the studio only
+worker/public/models/cars/driver.bin

@@ -83,7 +83,7 @@ def rod(a, b, r, e=0.002):
 class Track:
     """Nearest place on a line of points, between the points too: distance, way from there to P, direction, share of the length."""
     def __init__(s, pts, d=.002): s.Q = dense(np.array(pts, float), False, d); s.T = unit(np.gradient(s.Q, axis=0)); s.k = cKDTree(s.Q); s.s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(s.Q, axis=0), axis=1))]; s.L = s.s[-1]
-    def __call__(s, P): _, i = s.k.query(P, workers=4); v = P - s.Q[i]; t = np.clip((v * s.T[i]).sum(1), -.002, .002); v = v - s.T[i] * t[:, None]; return np.linalg.norm(v, axis=1), v, s.T[i], np.clip((s.s[i] + t) / s.L, 0, 1)
+    def __call__(s, P): _, i = s.k.query(P, workers=2); v = P - s.Q[i]; t = np.clip((v * s.T[i]).sum(1), -.002, .002); v = v - s.T[i] * t[:, None]; return np.linalg.norm(v, axis=1), v, s.T[i], np.clip((s.s[i] + t) / s.L, 0, 1)
 def pipe(pts, r):
     """Round bar through many points."""
     t = Track(pts); return lambda P: t(P)[0] - r
@@ -125,9 +125,12 @@ class Mesh:
     def __add__(s, o): return Mesh(np.vstack([s.V, o.V]), np.vstack([s.F, o.F + len(s.V)]), np.vstack([s.N, o.N]))
     def weld(s): u, i, j = np.unique(np.c_[np.round(s.V * 2e4), np.round(s.N * 50)], axis=0, return_index=True, return_inverse=True); return Mesh(s.V[i], j.reshape(-1)[s.F], s.N[i])
     def tidy(s): u, i = np.unique(s.F, return_inverse=True); return Mesh(s.V[u], i.reshape(-1, 3), s.N[u])
+PART = 100_000 # so many places at once: a body of a million corners would otherwise fill 7 GB
 def grad(f, P, e=4e-4):
+    if len(P) > PART: return np.vstack([grad(f, P[i:i + PART], e) for i in range(0, len(P), PART)])
     return np.stack([f(P + d) - f(P - d) for d in np.eye(3) * e], 1) / (2 * e)
 def settle(f, V, turns=4, most=0.02):
+    if len(V) > PART: return np.vstack([settle(f, V[i:i + PART], turns, most) for i in range(0, len(V), PART)])
     for _ in range(turns): g = grad(f, V); d = f(V) / np.maximum((g * g).sum(1), 1e-4); V = V - g * np.clip(d, -most, most)[:, None]
     return V
 def _less(V, F, n, boundary=True, edge=1.0):
@@ -142,7 +145,7 @@ def mesh(f, lo, hi, h, n=None, lip=1.6):
     sign = np.where(v > 0, h * B, -h * B).reshape(d)
     big = np.repeat(np.repeat(np.repeat(sign, B, 0), B, 1), B, 2); A[:-1, :-1, :-1] = big; A[-1], A[:, -1], A[:, :, -1] = A[-2], A[:, -2], A[:, :, -2]
     hot = c[np.abs(v) < h * B * 0.87 * lip + h]; o = np.stack(np.meshgrid(*[np.arange(B + 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
-    for s in range(0, len(hot), 600): i = (hot[s:s + 600, None] * B + o).reshape(-1, 3); A[i[:, 0], i[:, 1], i[:, 2]] = f(lo + i * h)
+    for s in range(0, len(hot), 200): i = (hot[s:s + 200, None] * B + o).reshape(-1, 3); A[i[:, 0], i[:, 1], i[:, 2]] = f(lo + i * h)
     V, F, _, _ = marching_cubes(A, 0.0); V = V * h + lo; F = F[:, ::-1]
     V = settle(f, V, 3, h)
     if n: V, F = _less(V, F, n); V = settle(f, V, 3, h)
@@ -241,7 +244,7 @@ def _sky(V, N, G, lo, h, D, far):
     return out
 class Car:
     """Collects parts: a mesh, its paint by name, the bone it hangs on. small: left out from some way off. see: whether it keeps light from others."""
-    def __init__(s): s.parts = []; s.on = 0 # s.on: the bone of everything that names none (9 steering wheel, 10 lever of the gearbox)
+    def __init__(s): s.parts = []; s.bars = []; s.on = 0 # s.on: the bone of everything that names none (9 steering wheel, 10 lever of the gearbox)
     def add(s, m, paint, bone=0, small=False, see=True, lr=False):
         if len(m) and not np.isfinite(m.V).all(): raise ValueError('a part without a place: ' + paint)
         for q in ([m, m.mirror()] if lr else [m]):
@@ -261,9 +264,9 @@ class Car:
         for m, p, b, sm, see in s.parts:
             if not sm: by.setdefault((p, b, see), []).append(m)
         for (p, b, see), ms in by.items():
-            V = np.vstack([m.V for m in ms]); N = np.vstack([m.N for m in ms]); o = np.cumsum([0] + [len(m.V) for m in ms]); F = np.vstack([m.F + k for m, k in zip(ms, o)]); u, i, j = np.unique(np.round(V * 2e4), axis=0, return_index=True, return_inverse=True); F2 = j.reshape(-1)[F]; F2 = F2[(F2[:, 0] != F2[:, 1]) & (F2[:, 1] != F2[:, 2]) & (F2[:, 0] != F2[:, 2])]; n = max(int(len(F) * share), min(len(F2), 12)); v, f = _less(V[i], F2, n, edge=1.0)
+            V = np.vstack([m.V for m in ms]); N = np.vstack([m.N for m in ms]); o = np.cumsum([0] + [len(m.V) for m in ms]); F = np.vstack([m.F + k for m, k in zip(ms, o)]); u, i, j = np.unique(np.round(V * 2e4), axis=0, return_index=True, return_inverse=True); F2 = j.reshape(-1)[F]; F2 = F2[(F2[:, 0] != F2[:, 1]) & (F2[:, 1] != F2[:, 2]) & (F2[:, 0] != F2[:, 2])]; n = max(int(len(F) * share * (2.4 if p.startswith("body") or p in ("pin", "helm", "lens", "glass") else .55 if p in ("grille", "cage", "rim", "bell", "steel") else 1)), min(len(F2), 12)); v, f = _less(V[i], F2, n, edge=1.0)
             if not len(f): continue
-            g = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); q = np.repeat(unit(g)[:, None], 3, 1).reshape(-1, 3); P = v[f].reshape(-1, 3); d, k = cKDTree(V).query(P, k=min(6, len(V)), workers=4); k = k.reshape(len(P), -1); w = (N[k] * q[:, None]).sum(2); best = k[np.arange(len(P)), w.argmax(1)]; C.add(Mesh(P, np.arange(len(P)).reshape(-1, 3), np.where((w.max(1) > .3)[:, None], N[best], q)).weld(), p, b, see=see) # each corner keeps the normal of the true surface
+            g = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); q = np.repeat(unit(g)[:, None], 3, 1).reshape(-1, 3); P = v[f].reshape(-1, 3); d, k = cKDTree(V).query(P, k=min(6, len(V)), workers=2); k = k.reshape(len(P), -1); w = (N[k] * q[:, None]).sum(2); best = k[np.arange(len(P)), w.argmax(1)]; C.add(Mesh(P, np.arange(len(P)).reshape(-1, 3), np.where((w.max(1) > .3)[:, None], N[best], q)).weld(), p, b, see=see) # each corner keeps the normal of the true surface
         return C
     def save(s, path, shade=True, lod=None):
         if lod: return s.lighter(lod).save(path)
@@ -283,14 +286,19 @@ def _spread(m, d):
     return np.vstack(out)
 
 # ------------------------------------------------------------ gaps between panels
+def drawn(f, l, n=500, soft=9):
+    """A line laid on the skin f. Where the skin has an edge, places next to each other land apart, so the line is evened out and laid down again."""
+    L = settle(f, way(l, n), 8); k = np.exp(-.5 * (np.arange(-3 * soft, 3 * soft + 1) / soft) ** 2); k /= k.sum()
+    for _ in range(3): P = np.pad(L, ((3 * soft, 3 * soft), (0, 0)), mode="reflect", reflect_type="odd"); L = settle(f, np.array([np.convolve(P[:, j], k, "valid") for j in range(3)]).T, 2)
+    return L
 def slit(m, f, lines, w):
     """Opens a gap of width w along lines that lie on the skin f: the triangles under a line are divided, then both edges draw back."""
     for L in lines:
         L = np.asarray(L); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]; L = np.array([np.interp(np.arange(0, s[-1], .0005), s, L[:, k]) for k in range(3)]).T; T = unit(np.gradient(L, axis=0)); O = unit(np.cross(T, unit(grad(f, L)))); tree = cKDTree(L); end = len(L) - 1
-        def side(P): d, i = tree.query(P, distance_upper_bound=.05, workers=4); ok = np.isfinite(d); i = np.where(ok, i, 0); v = P - L[i]; g = (v * O[i]).sum(1); return np.where(ok, np.where(np.abs(g) < 2e-6, 2e-6, g), 9.0), i, ok
+        def side(P): d, i = tree.query(P, distance_upper_bound=.05, workers=2); ok = np.isfinite(d); i = np.where(ok, i, 0); v = P - L[i]; g = (v * O[i]).sum(1); return np.where(ok, np.where(np.abs(g) < 2e-6, 2e-6, g), 9.0), i, ok
         d, i, ok = side(m.V); F = m.F; near_ = (np.abs(d[F]) < .035).all(1) & ok[F].all(1); k = (d[F] > 0).sum(1); inner = ((i[F] > 1) & (i[F] < end - 1)).any(1); hit = near_ & (k > 0) & (k < 3) & inner; mix = F[hit]
         if not len(mix): continue
-        E = np.vstack([mix[:, [0, 1]], mix[:, [1, 2]], mix[:, [2, 0]]]); E = E[(d[E[:, 0]] > 0) != (d[E[:, 1]] > 0)]; E = np.unique(np.sort(E, 1), axis=0); a, b = E.T; t = d[a] / (d[a] - d[b]); X = m.V[a] + (m.V[b] - m.V[a]) * t[:, None]; _, i, _ = side(X); X = X - O[i] * ((X - L[i]) * O[i]).sum(1)[:, None]; X = settle(f, X, 2); _, i = tree.query(X, workers=4)
+        E = np.vstack([mix[:, [0, 1]], mix[:, [1, 2]], mix[:, [2, 0]]]); E = E[(d[E[:, 0]] > 0) != (d[E[:, 1]] > 0)]; E = np.unique(np.sort(E, 1), axis=0); a, b = E.T; t = d[a] / (d[a] - d[b]); X = m.V[a] + (m.V[b] - m.V[a]) * t[:, None]; _, i, _ = side(X); X = X - O[i] * ((X - L[i]) * O[i]).sum(1)[:, None]; X = settle(f, X, 2); _, i = tree.query(X, workers=2)
         n0, ne = len(m.V), len(E); A, B = settle(f, X + O[i] * w / 2, 2), settle(f, X - O[i] * w / 2, 2); at = {(p, q): n0 + k for k, (p, q) in enumerate(map(tuple, E.tolist()))}; mid = lambda p, q, up: at[(p, q) if p < q else (q, p)] + (0 if up else ne); new = []
         for p, q, r in mix.tolist():
             sp, sq, sr = d[p] > 0, d[q] > 0, d[r] > 0

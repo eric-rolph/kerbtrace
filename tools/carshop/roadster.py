@@ -155,7 +155,8 @@ def trimmings(C, q):
     for s in (1, -1):
         p = on([s * .85, .742, -.50]); C.add(mesh(less(box((0, .006, 0), (.014, .012, .088), .010), box((0, .001, .004), (.010, .010, .060), .006), k=.003), (-.025, -.006, -.10), (.025, .03, .10), .003, 1300).turn(frame_(p), p), "body2")
         p = on([s * .42, .74, 1.46]); R = frame_(p); C.add(mesh(join(turned([[0, -.002], [.024, -.002], [.024, .002], [.020, .004], [0, .004]], "y"), rod((0, 0, 0), (0, .020, 0), .0045, .001), box((0, .013, 0), (.002, .002, .018), .0015)), (-.03, -.004, -.03), (.03, .025, .03), .0024, 800).turn(R, p), "steel", small=True); cable(C, [p + R @ np.array(v) for v in ([.0, .013, .018], [.02, .006, .04], [.045, .004, .03], [.05, .003, .0])], .0012, "steel", 5)
-        C.add(mesh(turned([[0, -.004], [.034, -.004], [.034, .003], [.024, .009], [0, .010]], "y"), (-.04, -.006, -.04), (.04, .014, .04), .003, 500).turn(frame_(on([s * .79, .82, .43])), on([s * .79, .82, .43])), "mirrorPod", small=True)
+        p = on([s * .79, .82, .43]); Q = frame_(p); Q = np.c_[Q[:, 1], Q[:, 0], np.cross(Q[:, 1], Q[:, 0])]; C.add(spun([[.0, -.004], [.031, -.004], [.031, .003], [.026, .006], [.019, .012], [.0, .012]], 36, .0015).turn(Q, p), "mirrorPod", small=True)
+        for w in (.8, 2.4, 3.9, 5.5): C.add(spun([[.0, .003], [.0036, .003], [.0036, .0058], [.0, .0062]], 12, .0005).turn(Q, p + Q[:, 1] * .0265 * np.cos(w) + Q[:, 2] * .0265 * np.sin(w)), "steel", small=True)
         for z, c in ((1.560, "turn"), (-1.640, "marker")): p = on([s * .83, .535 if z > 0 else .560, z]); C.add(mesh(box((0, 0, 0), (.015, .004, .040), .004), (-.02, -.006, -.05), (.02, .008, .05), .003, 200).turn(frame_(p), p), c, small=True)
         p = on([s * .30, .88, .70]); C.add(mesh(box((0, .003, 0), (.010, .005, .014), .004), (-.015, -.004, -.02), (.015, .012, .02), .003, 120).turn(frame_(p), p), "trim", small=True)
     p = on([0, .615, 1.84]); C.add(mesh(turned([[0, -.004], [.034, -.004], [.034, .002], [.030, .005], [.026, .003], [0, .004]], "y"), (-.04, -.006, -.04), (.04, .01, .04), .0028, 900).turn(frame_(p), p), "chrome", small=True)
@@ -168,11 +169,11 @@ def below(C, q):
         g = lambda u, v: np.c_[.47 + .345 * v, WR + np.cos((u - .5) * 3.9) * (ARCH + .012), z + np.sin((u - .5) * 3.9) * (ARCH + .012)]; m = sheet(g, 28, 2); m = m if (m.N[:, 1] * (m.V[:, 1] - WR)).mean() < 0 else m.flip(); C.add(m, "liner", lr=True)
         w = np.linspace(-1.95, 1.95, 29); rim_ = np.c_[np.full(29, .47), WR + np.cos(w) * (ARCH + .012), z + np.sin(w) * (ARCH + .012)]; V = np.vstack([[[.47, WR - .05, z]], rim_]); F = np.c_[np.zeros(28, int), np.arange(1, 29), np.arange(2, 30)]; C.add(facing(Mesh(V, F, np.tile([1.0, 0, 0], (30, 1)))), "liner", lr=True)
 def wheels(C, q):
-    R, nuts, valve = rim(tris=int(1700 * q), pair=0, slim=.0068, dish=.026); D, bell, cal = brake(.140, .024, int(3000 * q)); D2, bell2, cal2 = brake(.138, .011, int(2000 * q), 1)
+    R, nuts, valve = rim(tris=int(1700 * q), pair=0, slim=.0074, dish=.026); D, bell, cal, sl = brake(.140, .024, int(3000 * q)); D2, bell2, cal2, sl2 = brake(.138, .011, int(2000 * q), 1)
     for bone, s, z, tr in ((1, 1, AXF, .7475), (2, -1, AXF, .7475), (3, 1, AXR, .7525), (4, -1, AXR, .7525)):
         at = (s * tr, WR, z); t = (lambda m: m) if s > 0 else (lambda m: m.mirror())
         for m, p, sm in ((R, "rim", False), (nuts, "steel", True), (valve, "steel", True)): C.add(t(m).shift(at), p, bone, small=sm)
         for m, p in ((D, "rotor"), (bell, "bell")) if z > 0 else ((D2, "rotor"), (bell2, "bell")): C.add(t(m).shift(at), p, bone, small=p == "bell")
-        c = cal if z > 0 else cal2; C.add(t(c).shift(at), "calliper", 0)
+        C.add(t(sl if z > 0 else sl2).shift(at), "dark", bone, small=True); c = cal if z > 0 else cal2; C.add(t(c).shift(at), "calliper", 0)
 if __name__ == "__main__":
     q = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0; t = time.time(); C = build(q); print(C.count()); print(C.save(sys.argv[1]), C.save(sys.argv[1].replace(".bin", "_mid.bin"), lod=.13), round(time.time() - t, 1), "s")
