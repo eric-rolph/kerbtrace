@@ -19,6 +19,7 @@
  */
 import { chance, strike, injuriesShown, STATE, REGION } from "./injury.js";
 import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } from "./spectator-response.js";
+import { sweepBody } from "./spectator-contact.js";
 import { clearSupport, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
 import { DrawnSolids } from "./drawn-solids.js";
@@ -199,7 +200,7 @@ class Hurt extends Walker {
     super.clear();
     this.priority = this.safeAfter = this.assessed = this.checkedAt = 0;
     this.unsafe = this.exposed = false;
-    this.stopped = this.told = this.change = 0;
+    this.elapsed = this.stopped = this.told = this.change = 0;
     this.marked = false; this.dose = null;
     this.on = false; this.phase = FREE; this.t = 0; this.age = 0; this.state = 0; this.ais = 0; this.region = 0; this.u = 0;
     this.sideSet = false; this.px = this.pz = this.y = 0; this.vx = this.vz = this.vy = 0; this.yaw = 0; this.yawTo = 0; this.spin = 0; this.spinTo = 0; this.tip = 0; this.tipT = 0.5; this.lift = 0;
@@ -292,44 +293,64 @@ export class Casualties {
   }
 
   // ================================================================ who is struck
-  /** Cars against people on foot: whole outlines, only what is beside a moving car. */
+  /** Sweep the car that actually passed since the last frame. A driver
+   * braking or steering away must never hit a person in a future frame. */
   _cars(dt) {
-    const C = this.crowd, A = C._actors, cars = C._cars;
+    const C = this.crowd, cars = C._cars;
     for (let k = 0; k < cars.length; k++) {
       const c = cars[k];
       if (!c.on) continue;
-      if (c.yaw === c.yaw) this._heading[k] = c.yaw;
-      if (c.speed < 1.2) continue;
-      const v = c.speed, ux = c.vx / v, uz = c.vz / v, go = v * dt, reach = 2.6 + go;
-      if (c.yaw !== c.yaw) this._heading[k] = Math.atan2(ux, uz);
-      // A car that slides sideways sweeps a wider strip: half of it, with the depth of a body
-      const hs = Math.sin(this._heading[k]), hc = Math.cos(this._heading[k]), askew = Math.abs(ux * hc - uz * hs), W = 1.2 + 1.35 * askew;
-      for (let i = 0; i < A.length; i++) {
-        const a = A[i];
+      if (Number.isFinite(c.yaw)) this._heading[k] = c.yaw;
+      // The smoothed velocity is for anticipation. Use measurements
+      // for contact, including a stop immediately after an impact.
+      const observed = Number.isFinite(c.x0);
+      const sx = observed ? c.x - c.x0 : c.vx * dt;
+      const sy = observed ? c.y - c.y0 : 0;
+      const sz = observed ? c.z - c.z0 : c.vz * dt;
+      const go = Math.hypot(sx, sz);
+      if (!(go > 0 && dt > 0 && go >= 1.2 * dt)) continue;
+      const x = c.x - sx, y = c.y - sy, z = c.z - sz, ux = sx / go, uz = sz / go;
+      if (!Number.isFinite(c.yaw)) this._heading[k] = Math.atan2(ux, uz);
+      const hs = Math.sin(this._heading[k]), hc = Math.cos(this._heading[k]);
+      const across = Math.abs(ux * hc - uz * hs);
+      const width = 1.2 * Math.abs(ux * hs + uz * hc) + 2.6 * across;
+      const reach2 = (2.87 + go + 7 * dt) ** 2;
+      for (const a of C._actors) {
         if (!a.active || a.attachTo >= 0) continue;
-        const dx = a.x - c.x, dz = a.z - c.z;
-        if (dx * dx + dz * dz > (reach + 1.4) * (reach + 1.4)) continue;
-        const up = c.y - a.y; if (up > 1.9 || up < -0.5) continue;
-        const along = dx * ux + dz * uz, lat = dx * uz - dz * ux, deep = W - Math.abs(lat);
-        if (deep <= 0 || along < -2.6 || along > reach) continue;
-        if (askew > 0.1) { // is it under the car itself at some moment of this step?
-          let on = false;
-          for (let q = 0; q <= 3 && !on; q++) { const x = dx - ux * go * q / 3, z = dz - uz * go * q / 3; on = Math.abs(x * hs + z * hc) < 2.6 && Math.abs(x * hc - z * hs) < 1.2; }
-          if (!on) continue;
+        const dx = a.x - x, dz = a.z - z;
+        if (dx * dx + dz * dz > reach2) continue;
+        // Actor motion is applied later this frame. Include the part
+        // of the planted stride that can occur before contact.
+        const pace = a.dodge ? a.dodgeV : a.speed;
+        const step = a.moving && !a.taken && a.moveLen > .001 && pace > 0 ?
+          Math.min(1 - a.moveD / a.moveLen, pace * dt / a.moveLen) : 0;
+        const ax = step ? (a.tx - a.sx) * step : 0, az = step ? (a.tz - a.sz) * step : 0;
+        const height = (C._underCover(a) ? 1.24 : 1.72) * a.scale;
+        const t = sweepBody(dx, a.y - y, dz, sx - ax, sy, sz - az, hs, hc, height);
+        if (!(t <= 1)) continue;
+        const px = a.x + ax * t, pz = a.z + az * t, up = y + sy * t;
+        if (this.solids.blocksFlight(x + sx * t, up + .1, z + sz * t, px, up + .1, pz)) continue;
+        const lat = (px - x) * uz - (pz - z) * ux;
+        const deep = Math.max(0, width - Math.abs(lat));
+        const v = Math.hypot(sx - ax, sz - az) / dt;
+        if (a.taken === 1) {
+          const h = this._of(a);
+          if (h?.dive && !h.clipped && h.phase <= LIE) this._clip(h, c, v, deep);
+          this._pushOut(a, c, ux, uz, lat, (px - c.x) * ux + (pz - c.z) * uz, width, dt * (1 - t));
+          continue;
         }
-        if (this.solids.blocksFlight(c.x, c.y + 0.1, c.z, a.x, c.y + 0.1, a.z)) continue;
-        if (a.taken === 1) { const h = this._of(a); if (h?.dive && !h.clipped && h.phase <= LIE) this._clip(h, c, v, deep); this._pushOut(a, c, ux, uz, lat, along, W, dt); continue; }
-        if (C.isChild(a)) { this._pullAway(a, uz, -ux, lat, W); continue; }
-        const graze = clamp(1 - deep / 0.45, 0, 1);
-        if (a.dodge && graze > 0.5) continue; // just made it
-        const o = strike({ v, mass: 800, high: 0.34, hard: 1, graze }, chance(this.trackId, this.tick, Math.floor(a.seed * 1e6), 1), _hit);
+        if (C.isChild(a)) { this._pullAway(a, uz, -ux, lat, width); continue; }
+        const graze = clamp(1 - deep / .45, 0, 1);
+        // The nose and an exposed wheel reach different heights.
+        // An airborne car can make first contact above the legs.
+        const high = clamp((up - a.y + .16 + .18 * across) / height, .13, 1);
+        const o = strike({ v, mass: 800, high, hard: 1, graze },
+          chance(this.trackId, k, Math.floor(a.seed * 1e6), 1), _hit);
         if (!o.state) continue;
-        o.region = [REGION.LEGS, REGION.LEGS, REGION.BELLY, REGION.CHEST, REGION.HEAD, REGION.ARMS][Math.floor(a.seed * 61) % 6];
-        // Redirect a share of the impulse, don't add several metres
-        // per second sideways to a brush at walking speed.
-        const out = o.push * clamp(lat / W, -1, 1) * (.18 + .34 * graze);
+        const out = o.push * clamp(lat / width, -1, 1) * (.18 + .34 * graze);
         const forward = Math.sqrt(Math.max(0, o.push * o.push - out * out));
-        this._strike(a, o, ux * forward + uz * out, uz * forward - ux * out, c.player);
+        a.x = px; a.z = pz;
+        this._strike(a, o, ux * forward + uz * out, uz * forward - ux * out, c.player, dt * t);
       }
     }
   }
@@ -362,7 +383,12 @@ export class Casualties {
         const a = A[i];
         if (!a.active || a.attachTo >= 0 || a.taken === 1) continue;
         const ex = a.x - sx, ez = a.z - sz;
-        if (warn && Math.abs(ex) < 15 && Math.abs(ez) < 15 && !a.taken) C._seePart(a, p, r);
+        if (warn && Math.abs(ex) < 15 && Math.abs(ez) < 15 && !a.taken && !a.dodge) {
+          C._seePart(a, p, r);
+          // We see the projectile at the end of this interval. The
+          // actor update still follows on the same frame.
+          if (a.dodgePart && a.dodge) a.dodgeT = -dt;
+        }
         if (!this.shown) continue;
         if (ex * ex + ez * ez > reach2) continue;
         near = true;
@@ -384,11 +410,11 @@ export class Casualties {
         const x = sx + dx * t, y = sy + dy * t, z = sz + dz * t, up = (y - a.y) / height;
         if (this.solids.blocksFlight(bx, by, bz, x, y, z) || this.solids.blocksFlight(x, y, z, a.x, y, a.z)) continue;
         if (C.isChild(a)) { this._pullAway(a, p.vz / v, -p.vx / v, 0.1); continue; }
-        const o = strike({ v, mass: p.mass || 8, high: clamp(up, 0, 1), hard: p.hard ?? 1, graze: clamp((d - r * 0.6) / (r * 0.4), 0, 1) }, chance(this.trackId, this.tick, Math.floor(a.seed * 1e6), 2), _hit);
+        const o = strike({ v, mass: p.mass || 8, high: clamp(up, 0, 1), hard: p.hard ?? 1, graze: clamp((d - r * 0.6) / (r * 0.4), 0, 1) }, chance(this.trackId, p.serial ?? k, Math.floor(a.seed * 1e6), 2), _hit);
         if (!o.state) continue;
         this._partHits[k]++;
         p.hit = true;
-        this._strike(a, o, p.vx / v * o.push, p.vz / v * o.push, false);
+        this._strike(a, o, p.vx / v * o.push, p.vz / v * o.push, false, dt * t);
         break;
       }
       if (this.shown && !near && v > 7 && (p.mass || 0) >= 4 && !this._partHits[k]) this._intoRow(k, p, v, bx, by, bz);
@@ -499,14 +525,15 @@ export class Casualties {
   }
   _of(a) { for (const h of this.hurt) if (h.on && h.a === a) return h; return null; }
 
-  _strike(a, o, vx, vz, byPlayer) {
+  _strike(a, o, vx, vz, byPlayer, elapsed = 0) {
     const C = this.crowd;
+    if (!this.hurt.some(h => !h.on)) return null;
     this._hits++; this.stats.struck++;
     // Straight into people with the foot down and nothing hit before, or a second time: that is no accident
     const again = this._lastHit > -90 && this.time - this._lastHit > 4;
     const deliberate = !!byPlayer && (this._aim > 0.7 && this._calm > 2.5 || again && this._throttle > 0.15);
     if (byPlayer) this._lastHit = this.time;
-    const e = { tick: this.tick, x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx, vz, state: o.state, ais: o.ais, region: o.region, down: o.down, seed: a.seed, stand: a.stand, role: C.isCrew(a) ? a.role : -1 };
+    const e = { tick: this.tick, x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx, vz, elapsed, state: o.state, ais: o.ais, region: o.region, down: o.down, seed: a.seed, stand: a.stand, role: C.isCrew(a) ? a.role : -1 };
     if (this.log.length < 40) this.log.push(e);
     const h = this._begin(a, e);
     if (h) this._tell(h, byPlayer, deliberate);
@@ -588,6 +615,7 @@ export class Casualties {
     for (const f of this.frozen) if (f.a === a) f.a = null;
     C._take(a, 1);
     h.clear(); h.on = true; h.a = a; h.e = e; h.dive = e.dive | 0; h.quiet = h.dive === 2; h.state = e.state; h.ais = e.ais; h.region = e.region; h.u = e.seed * 7.31 % 1; h.stand = a.stand;
+    h.elapsed = rest ? 0 : e.elapsed || 0;
     h.px = a.x; h.pz = a.z; h.y = a.y; h.vx = e.vx; h.vz = e.vz;
     let v = Math.hypot(e.vx, e.vz);
     if (v > 15) { h.vx *= 15 / v; h.vz *= 15 / v; v = 15; }
@@ -658,6 +686,7 @@ export class Casualties {
       const px = x + Math.sin(q * 0.785) * r * 0.35, pz = z + Math.cos(q * 0.785) * r * 0.35;
       for (let k = 0; k < 16; k++) {
         const yaw = h.yaw + (k + 1 >> 1) * 0.393 * (k & 1 ? 1 : -1);
+        if (h.dive && (px - x) * h.vx + (pz - z) * h.vz < -.01) continue;
         if (!this._room(px, pz, yaw, h, pass === 0)) continue;
         best = k; h.yawTo = yaw; h.adjX = (px - x) / t; h.adjZ = (pz - z) / t; break;
       }
@@ -753,6 +782,8 @@ export class Casualties {
   }
 
   _stepHurt(h, dt) {
+    // Do not spend the pre-impact fraction of the frame falling.
+    if (h.elapsed > 0) { dt = Math.max(0, dt - h.elapsed); h.elapsed = 0; }
     this._exposure(h, dt);
     h.t += dt; h.age += dt;
     const a = h.a, P = h.P, st = h.state;

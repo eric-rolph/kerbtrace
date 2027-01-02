@@ -4018,14 +4018,16 @@ export class CampLife {
       const score = Math.min(off, 11) * 1.6 + same - far * 0.7 - (n >= S.back.length ? 5 : 0) + hash01(a.seed, n) * 2.5;
       if (score > bs) { bs = score; bx = s.x; bz = s.z; }
     }
-    this._go(a, bx + (this._rand() - 0.5) * 0.9, bz + (this._rand() - 0.5) * 0.9, (a.role === R_KID ? 3.25 : 3.85) + 1.53 * hash01(a.seed, 77));
+    this._go(a, bx + (this._rand() - 0.5) * 0.9, bz + (this._rand() - 0.5) * 0.9, (a.role === R_KID ? 2.65 : 3.28) + .74 * hash01(a.seed, 77));
   }
 
   /** Straight out of the path of the car, now: no route, only a look whether the ground is free. */
   _dash(a, S, T) {
     const nx = -T.dz, nz = T.dx, dx = a.x - T.x, dz = a.z - T.z, off = dx * nx + dz * nz, along = dx * T.dx + dz * T.dz;
     if (along < -2.5 || Math.abs(off) > 4.6 || along > Math.max(6, T.v * 2.4)) return false;
-    const v = 6 + (a.seed % 7) * 0.1, stuck = S.hit(a.x, a.z, 0.2) ? 0.9 : 0.25, late = a.nav === 2 ? 0 : 0.12;
+    const v = (a.role === R_KID ? 2.68 : 3.52) + .72 * hash01(a.seed, 211);
+    const late = (a.nav === 2 ? .08 : .153) + .105 * hash01(a.seed, 212) + (a.sitting > 0 ? .18 : 0);
+    const stuck = S.hit(a.x, a.z, 0.2) ? 0.9 : 0.25;
     let best = -1e9, bu = 0, bw = 0, bd = 0;
     // all round, first at right angles to its path: how near would the car come on the way there?
     for (let n = 0; n < 16; n++) {
@@ -4038,7 +4040,8 @@ export class CampLife {
         if (d < 0.9 || (z > S.ropeZ - 0.25 && z < S.ropeZ + 0.45)) continue;
         let near = 99;
         for (let q = 0; q < 2.4; q += 0.08) {
-          const w = Math.min(d, v * 0.93 * Math.max(0, q - late)), ex = dx + ux * w - T.dx * T.v * q, ez = dz + uz * w - T.dz * T.v * q;
+          const time = Math.max(0, q - late), ramp = Math.min(time, v / 8);
+          const w = Math.min(d, 4 * ramp * ramp + v * (time - ramp)), ex = dx + ux * w - T.dx * T.v * q, ez = dz + uz * w - T.dz * T.v * q;
           near = Math.min(near, ex * ex + ez * ez);
         }
         let score = 2 * Math.min(3.4, Math.sqrt(near)) + 0.7 * Math.min(4.6, end) - 0.04 * d - (z > S.ropeZ ? 0.8 : 0) + 0.02 * (a.seed % 5) * d;
@@ -4050,7 +4053,8 @@ export class CampLife {
     const x = a.x + bu * bd, z = a.z + bw * bd;
     if (a.dashing && a.nav === 2 && hyp(a.gx - x, a.gz - z) < 0.7) return true;
     this._crowd.castStop(a.h);
-    if (!this._crowd.castWalk(a.h, S.WX(x, z), S.WZ(x, z), v)) return true;
+    const move = this._crowd.castEscape ?? this._crowd.castWalk;
+    if (!move.call(this._crowd, a.h, S.WX(x, z), S.WZ(x, z), v, late)) return true;
     a.gx = x; a.gz = z; a.gs = v; a.nav = 2; a.navT = bd / v * 1.7 + 1; a.tries = 0; a.arrived = false; a.yieldT = 2; a.dashing = true;
     return true;
   }

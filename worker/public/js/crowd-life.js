@@ -1325,6 +1325,7 @@ class Vignette {
 class Car {
   constructor() {
     this.on = false; this.player = false; this.seen = false; this.support = 0;
+    this.x0 = this.y0 = this.z0 = NaN;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vz = 0; this.speed = 0; this.yaw = NaN;
     this.turn = 0;            // rad/s
@@ -3063,6 +3064,9 @@ export class CrowdLife {
       c.turn += (turn - c.turn) * (1 - Math.exp(-7 * dt));
       c.fresh++;
     }
+    c.x0 = c.fresh ? c.x : NaN;
+    c.y0 = c.fresh ? c.y : NaN;
+    c.z0 = c.fresh ? c.z : NaN;
     c.x = p.x; c.y = Number.isFinite(p.y) ? p.y : 0; c.z = p.z;
     const v = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
     c.speed = c.fresh > 0 ? v : 0;
@@ -3318,7 +3322,7 @@ export class CrowdLife {
       // Only a runner who has pushed off can dive. A deflection or a
       // near miss during that step leaves them on their feet instead.
       a.diveAt = 0;
-      if (a.moving && a.dodgeV > 1 && t < .45 && this._late(a) &&
+      if (a.moving && a.dodgeV > 1 && t < .45 && !this._stepWillClear(a, this._hitCar, t) && this._late(a) &&
           this.casualties.dive(a, (a.tx - a.sx) / a.moveLen, (a.tz - a.sz) / a.moveLen,
             Math.min(3.95, a.dodgeV + 1.24))) return;
     }
@@ -3331,6 +3335,17 @@ export class CrowdLife {
       if (a.cast || a.railWait) { a.lookMode = L_NONE; a.faceMode = FM_YAW; a.faceYaw = a.yaw; }
       else { this._setAct(a, a.seed < 0.5 ? A_HANDS_HEAD : A_IDLE); this._dismiss(a); a.leaveWait = 6 + a.seed * 8; }
     }
+  }
+
+  // Keep running when momentum alone will carry the person beyond
+  // the nose. Falling early can leave them directly in its path.
+  _stepWillClear(a, c, t) {
+    const step = Math.max(0, Math.min(a.moveLen - a.moveD, t * a.dodgeV));
+    if (!step) return false;
+    const x = a.x - c.x + (a.tx - a.sx) * step / a.moveLen;
+    const z = a.z - c.z + (a.tz - a.sz) * step / a.moveLen;
+    const lat = (x * c.vz - z * c.vx) / c.speed - .5 * c.turn * c.speed * t * t;
+    return Math.abs(lat) > CAR_HALF_W + .26;
   }
 
   // The lateral push is limited by the first planted foot, not by the
@@ -3574,6 +3589,14 @@ export class CrowdLife {
   }
 
   /** Walk to (x, z); further calls queue up to 8 more points. They turn the way they walk unless told otherwise. */
+  castEscape(h, x, z, speed, delay) {
+    const a = this._castOf(h);
+    if (!a || a.taken || a.dodge || a.panicStage || !Number.isFinite(x + z + speed + delay)) return false;
+    this._breakAway(a, clamp(delay, .08, .48));
+    a.faceMode = FM_MOVE; a.lookMode = L_NONE;
+    this._moveTo(a, x, this._floor(a, x, z), z, clamp(speed, 1.8, a.role === R_KID ? 3.4 : 4.35));
+    return true;
+  }
   castWalk(h, x, z, speed = 1.3) {
     const a = this._castOf(h);
     if (!a || !Number.isFinite(x) || !Number.isFinite(z)) return false;

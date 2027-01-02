@@ -193,6 +193,36 @@ describe("debris flight and cover", () => {
     C._parts([{ ...part, serial: 12 }], 1 / 30);
     expect(C._of(a)).toBeTruthy();
   });
+  it("only uses the path actually travelled and the body height reached", () => {
+    for (const up of [.34, 1.54]) {
+      const { cl, C, a, x, y, z } = scene();
+      const c = cl._cars[0], advance = (s) => {
+        cl._followCar(c, { x: x + s, y: y + up, z }, 48, 1 / 24, Math.PI / 2);
+        C._cars(1 / 24);
+      };
+      advance(-5);
+      advance(-3); // would hit if we looked another frame ahead
+      advance(-3); // sudden stop, filtered speed still high
+      expect(C.log).toHaveLength(0);
+      advance(-1);
+      const h = C._of(a);
+      expect(h.e.region).toBe(up < .5 ? REGION.LEGS : REGION.HEAD);
+      expect(h.e.elapsed).toBeCloseTo(.2 / 24);
+      expect(h.e.vx).toBeGreaterThan(40);
+      advance(1);
+      expect(C.log).toHaveLength(1);
+    }
+  });
+  it("ignores a car reset across somebody and a wheel above them", () => {
+    const { cl, C, part, x, y, z } = scene();
+    const c = cl._cars[0];
+    for (const s of [-15, 12]) {
+      cl._followCar(c, { x: x + s, y: y + .3, z }, 70, DT, Math.PI / 2);
+      C._cars(DT);
+    }
+    C._parts([{ ...part, y0: y + 4, y: y + 4 }], DT);
+    expect(C.log).toHaveLength(0);
+  });
   it("keeps a car's nose sweep on its own side of a solid", () => {
     const { cl, C, x, y, z } = scene(-0.65);
     Object.assign(cl._cars[0], { on: true, x: x - 1.4, y: y + 0.32, z, speed: 26, vx: 26, vz: 0, yaw: Math.PI / 2 });
