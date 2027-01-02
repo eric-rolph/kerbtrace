@@ -177,15 +177,19 @@ export function setupSound(sound, seat, syncOptions, { radio = null, radioMode =
     if (wanted() && !document.hidden && sound._dozing) sound.resume();
     if (music) return selectMusic();
     creditState();
-    if (!wanted() || musicAsked || sound.score === "drive" || sound.score === "incident") return;
+    if (!audible() || musicAsked) return; // before the first touch it may not sound yet, but everything can be fetched
     musicAsked = true;
     try {
       const prepared = sound.prepare?.();
       const { makeScore } = await import(new URL("./sound-score.js", import.meta.url).href);
-      if (!sound.musicOut) await prepared;
+      // The way out for the music is one of the first things to be built: no need to wait for every engine and crowd
+      let built = false;
+      prepared?.then(() => { built = true; }, () => { built = true; });
+      while (!sound.musicOut && !built) await new Promise((done) => setTimeout(done, 30));
       if (!sound.musicOut) return;
       music = makeScore(sound.ctx, sound.musicOut, { ended: finished, wet });
       selectMusic();
+      void music.prepare();
     } catch { /* A failed audio context leaves the rest of the game usable. */ }
     finally {
       musicAsked = false;
@@ -219,6 +223,13 @@ export function setupSound(sound, seat, syncOptions, { radio = null, radioMode =
     updateVoice();
   }
   for (const g of GESTURES) addEventListener(g, wake, {capture: true, passive: true});
+  // Somebody may have clicked while the circuit was still being built, when nobody listened here, or may only ever press
+  // the buttons of a controller. The browser remembers both. And one that lets this page play at once does so unasked.
+  function allowed() {
+    if (touched) return;
+    if (navigator.userActivation?.hasBeenActive || sound.mayPlay) wake(); else setTimeout(allowed, 300);
+  }
+  allowed();
 
   function change(levels) {
     sound.setMix(levels);
