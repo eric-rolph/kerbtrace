@@ -169,15 +169,17 @@ const TEAM_BY_ID = new Map(FIELD_TEAMS.map((t) => [t.id, t]));
 const SECOND_TCAM = 0xffe11a; // the camera box of a second car is yellow, so that the two can be told apart from afar
 const mates = new Map();
 /** Key of the car of one driver: the first car of a team goes by the team alone. */
-export const carKey = (who) => (who?.row === 3 ? `${who.teamId}.${who.number}` : resolveTeamLivery(who?.teamId ?? who).id);
+/** Somebody else than the team's first driver of rivals.json: the second seat, or anybody after a transfer. */
+const ownNumber = (who) => who?.row === 3 || (who?.teamId !== undefined && Number.isInteger(who.number) && who.number !== resolveTeamLivery(who.teamId).number);
+export const carKey = (who) => (ownNumber(who) ? `${who.teamId}.${who.number}` : resolveTeamLivery(who?.teamId ?? who).id);
 /** The team as it stands on the car of this driver: a second car has its own number, name and camera box. */
 export function carLivery(who) {
   const t = resolveTeamLivery(who?.teamId ?? who);
-  if (who?.row !== 3) return t;
+  if (!ownNumber(who)) return t;
   const key = carKey(who);
   if (!mates.has(key)) {
     const [first, ...rest] = String(who.name).split(" ");
-    mates.set(key, Object.freeze({ ...t, mate: true, paintKey: key, number: who.number, driver: who.name, driverShort: `${first[0]}. ${rest.join(" ").toUpperCase()}`, tcamHex: SECOND_TCAM }));
+    mates.set(key, Object.freeze({ ...t, mate: true, paintKey: key, number: who.number, driver: who.name, driverShort: `${first[0]}. ${rest.join(" ").toUpperCase()}`, tcamHex: who.row === 3 ? SECOND_TCAM : t.tcamHex }));
   }
   return mates.get(key);
 }
@@ -902,7 +904,7 @@ function drawCrest(pen, t, u, v, r, angle, a, b, m) {
 
 /** The game's own approval mark: a peak over a bar. */
 function drawSafetyMark(pen, zone, u, v, colour) {
-  const units = letteringWidth("APEX SAFETY", PLAIN), k = Math.min(zone.cap / 7.25, zone.len / (units + 12));
+  const units = letteringWidth("KERBTRACE", PLAIN), k = Math.min(zone.cap / 7.25, zone.len / (units + 12));
   const total = (units + 12) * k;
   const step = pen.dir * -1;
   pen.local(u - step * (total / 2 - 4.5 * k), v, 0, (c) => {
@@ -911,7 +913,7 @@ function drawSafetyMark(pen, zone, u, v, colour) {
     c.fill();
     c.fillRect(-1, 0.65, 2, 0.32);
   }, colour, pen.print);
-  pen.text("APEX SAFETY", u + step * (total / 2 - (units * k) / 2), v, units * k + 1e-6, zone.cap, 0, colour, PLAIN);
+  pen.text("KERBTRACE", u + step * (total / 2 - (units * k) / 2), v, units * k + 1e-6, zone.cap, 0, colour, PLAIN);
 }
 
 // ---------------------------------------------------------------------------

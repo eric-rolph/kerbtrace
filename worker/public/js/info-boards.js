@@ -10,6 +10,7 @@
 //
 // Zero PointLights, zero runtime material.needsUpdate, zero per-frame JS allocations during driving.
 
+import { brandText } from "./brand.js";
 import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere } from "./lighting.js";
 import { repainted } from "./texture-pack.js";
@@ -387,7 +388,7 @@ function createRearCabinetTexture() {
 // Matches reference photograph (ref_jumbotron_real)
 // ---------------------------------------------------------------------------
 
-export function createJumbotronBoardController(track, venue = "APEX CIRCUIT") {
+export function createJumbotronBoardController(track, venue = "KERBTRACE") {
   const W = 1024, H = 512;
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -457,7 +458,7 @@ export function createJumbotronBoardController(track, venue = "APEX CIRCUIT") {
     ctx.font = "900 34px Arial, system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("APEX", 32, 2);
+    brandText(ctx, 32, 2);
     ctx.restore();
 
     // Vertical hairline divider
@@ -949,7 +950,7 @@ function createWeatheredConcreteTexture() {
 }
 
 /** Build shared geometries + materials for all Giant Trackside LED Jumbotrons on a circuit. */
-export function createJumbotronKit(track, venue = "APEX CIRCUIT") {
+export function createJumbotronKit(track, venue = "KERBTRACE") {
   const controller = createJumbotronBoardController(track, venue);
 
   const concreteTex = createWeatheredConcreteTexture();
@@ -1245,7 +1246,7 @@ export function createJumbotronKit(track, venue = "APEX CIRCUIT") {
 // Matches Vertical Pylon Reference Photograph (ref_timing_tower_real)
 // ---------------------------------------------------------------------------
 
-export function createTimingTowerController(track, guide, venue = "APEX CIRCUIT") {
+export function createTimingTowerController(track, guide, venue = "KERBTRACE") {
   const W = 384, H = 1536;
   const canvas = document.createElement("canvas");
   canvas.width = W;

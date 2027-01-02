@@ -104,7 +104,7 @@ export function clipControls(source, ask) {
     save(file, file.name);
     if (navigator.canShare?.({ files: [file] })) {
       send.hidden = false;
-      send.onclick = () => navigator.share({ files: [file], title: "APEX" }).catch(() => {});
+      send.onclick = () => navigator.share({ files: [file], title: "Kerbtrace" }).catch(() => {});
     }
     timer = setTimeout(() => { note.hidden = true; }, 12000);
   });

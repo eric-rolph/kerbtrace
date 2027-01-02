@@ -7,19 +7,20 @@ import { endPractice, endRace, endRound, newWeekend, PLAYER, readWeekend, roundL
 const KEY = "kerbtrace-weekend-v1";
 
 export class WeekendPage {
-  constructor({ storage = null, circuit = "" } = {}) {
-    Object.assign(this, { storage, circuit, now: null, racing: null });
-    try { this.now = readWeekend(storage?.getItem(KEY) ?? "", circuit); } catch { /* without storage it lasts as long as the page */ }
+  /** event: a round of the championship; its weekend is kept beside a single one and ends with the round. */
+  constructor({ storage = null, circuit = "", event = "" } = {}) {
+    Object.assign(this, { storage, circuit: event ? `${circuit} ${event}` : circuit, key: event ? `${KEY}-championship` : KEY, now: null, racing: null });
+    try { this.now = readWeekend(storage?.getItem(this.key) ?? "", this.circuit); } catch { /* without storage it lasts as long as the page */ }
     if (this.now && !(Array.isArray(this.now.people) && this.now.settings && this.now.basePace > 0)) this.now = null;
   }
   _keep() {
-    try { if (this.now) this.storage?.setItem(KEY, JSON.stringify(this.now)); else this.storage?.removeItem(KEY); } catch { /* as above */ }
+    try { if (this.now) this.storage?.setItem(this.key, JSON.stringify(this.now)); else this.storage?.removeItem(this.key); } catch { /* as above */ }
   }
 
   /** field: the rivals of this weekend with the lap each can do (AIRaceManager._qualiField). bestMs: the player's best on this circuit. */
-  begin({ field, basePace, settings, seed, bestMs = null }) {
+  begin({ field, basePace, settings, seed, bestMs = null, penalties = {} }) {
     this.racing = null;
-    const w = newWeekend({ rivals: field.map((p) => ({ id: p.id, qualiMs: p.qualiMs, consistency: p.consistency })), seed, circuit: this.circuit });
+    const w = newWeekend({ rivals: field.map((p) => ({ id: p.id, qualiMs: p.qualiMs, consistency: p.consistency })), seed, circuit: this.circuit, penalties });
     this.now = { ...endPractice(w, bestMs > 0 ? { ms: bestMs, laps: 1 } : null), people: field, basePace, settings: { ...settings, seed } };
     this._keep();
   }

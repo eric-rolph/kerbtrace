@@ -2,6 +2,7 @@
  * Boards beside the road: distance before a corner, corner numbers, sector marks. Each is a light panel bolted to a
  * galvanised frame with struts behind it and a sandbag on every foot, as they are put out for a race weekend.
  */
+import { brandText } from "./brand.js";
 import * as THREE from "../vendor/three.module.js";
 import { WORLD_ATMO, applyWorldAtmosphere } from "./lighting.js";
 import { tracksideTexture } from "./trackside-tex.js";
@@ -431,7 +432,7 @@ function clothPrints() {
   }));
   // The series: its name between chequers, and the race
   const squares = (y, x0) => { for (let a = 0; a < 3; a++) for (let b = 0; b < 8; b++) if ((a + b) % 2) g.fillRect(x0 + a * 15, y + 3 + b * 14, 15, 14); };
-  board(0, CLOTHS.length, "#e9e7df", (y) => { g.fillStyle = "#15181d"; squares(y, 10); squares(y, W - 55); g.font = "900 italic 88px Arial, sans-serif"; g.fillText("APEX", W / 2, y + 60, 300); });
+  board(0, CLOTHS.length, "#e9e7df", (y) => { g.fillStyle = "#15181d"; squares(y, 10); squares(y, W - 55); g.font = "900 italic 88px Arial, sans-serif"; brandText(g, W / 2, y + 60, 300); });
   board(1, CLOTHS.length, "#15181d", (y) => { g.fillStyle = "#c2281f"; g.fillRect(40, y + 92, W - 80, 6); g.fillStyle = "#e9e7df"; g.font = "700 60px Arial, sans-serif"; g.letterSpacing = "6px"; g.fillText("GRAND PRIX", W / 2, y + 54, 420); g.letterSpacing = "0px"; });
   printed = new THREE.CanvasTexture(c);
   printed.colorSpace = THREE.SRGBColorSpace;

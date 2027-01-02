@@ -115,7 +115,7 @@ export function describeTrack(track, hash, practice) {
     line.textContent = part;
     $("trackName").append(line);
   }
-  document.title = parts.join(" ") + " | APEX Time Trial";
+  document.title = parts.join(" ") + " | Kerbtrace";
   $("series").textContent = practice ? "Practice" : "3-day circuit";
   $("distance").textContent = (guide.length / 1000).toFixed(3) + " km";
   $("turns").textContent = guide.turns.length + " turns";

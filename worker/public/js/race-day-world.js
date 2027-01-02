@@ -1884,7 +1884,7 @@ export function buildPitLaneVisuals(layout, windUniform, pitBoxUniform, pitCrewU
       ctx.fillRect(w * 0.20, h * 0.545, w * 0.60, 8);
       ctx.fillStyle = "rgba(240, 244, 248, 0.88)";
       ctx.font = "800 58px system-ui, sans-serif";
-      ctx.fillText("APEX PIT", w * 0.5, h * 0.605);
+      ctx.fillText("PIT CREW", w * 0.5, h * 0.605);
       ctx.fillStyle = "rgba(238, 194, 38, 0.90)";
       ctx.font = "800 34px system-ui, sans-serif";
       ctx.fillText("BOX STOP", w * 0.5, h * 0.865);
@@ -2545,13 +2545,13 @@ export function buildPitLaneVisuals(layout, windUniform, pitBoxUniform, pitCrewU
           ctx.fillText("ROSSAVEL", cx, 174);
           ctx.fillStyle = "#e63228";
           ctx.font = "800 14px system-ui, sans-serif";
-          ctx.fillText("APEX MOTORSPORT · 27", cx, 196);
+          ctx.fillText("KERBTRACE · 27", cx, 196);
           // Embroidered chest sponsor patches
           ctx.fillStyle = "#f2f5f8";
           ctx.fillRect(cx - 62, 223, 78, 16);
           ctx.fillStyle = "#161a22";
           ctx.font = "900 10px system-ui, sans-serif";
-          ctx.fillText("APEX SAFETY", cx - 23, 231, 74);
+          ctx.fillText("KERBTRACE", cx - 23, 231, 74);
           ctx.fillStyle = "#e8c43a";
           ctx.fillRect(cx + 22, 223, 34, 16);
           ctx.fillStyle = "#12151a";
@@ -2686,9 +2686,9 @@ export function buildPitLaneVisuals(layout, windUniform, pitBoxUniform, pitCrewU
         ctx.font = "900 17px system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("APEX 27", w * 0.50, h2 * 0.44);
-        ctx.fillText("APEX 27", w * 0.0, h2 * 0.44);
-        ctx.fillText("APEX 27", w * 1.0, h2 * 0.44);
+        ctx.fillText("KERBTRACE", w * 0.50, h2 * 0.44);
+        ctx.fillText("KERBTRACE", w * 0.0, h2 * 0.44);
+        ctx.fillText("KERBTRACE", w * 1.0, h2 * 0.44);
         ctx.fillStyle = "#f8fafc";
         ctx.font = "900 13px system-ui, sans-serif";
         ctx.fillText("ROSSAVEL", w * 0.75, h2 * 0.48);
@@ -4216,7 +4216,7 @@ function venueAtlas() {
       ctx.fillStyle = "#eef0f2"; ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = "#c8281f"; ctx.fillRect(24, 26, 128, 76);
       text("LIVE", 88, 66, 52, "#ffffff", 116);
-      text("APEX TV", 330, 66, 74, "#1b2a40", 330);
+      text("KERBTRACE", 330, 66, 74, "#1b2a40", 330);
     });
     const squares = (w, h, n, a, b) => {
       const s = h / n;
@@ -4244,7 +4244,7 @@ function venueAtlas() {
     bands("flagGWR", ["#1f7a45", "#f1efe8", "#c2302a"], true); bands("flagBWR", ["#26458a", "#f1efe8", "#c2302a"], true); bands("flagKRG", ["#1b1c20", "#bf2a22", "#e6b62e"], false);
     cell("flagDisc", (w, h) => { ctx.fillStyle = "#f1efe8"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "#bf2433"; ctx.beginPath(); ctx.arc(w / 2, h / 2, h * 0.31, 0, TAU); ctx.fill(); });
     cell("flagCross", (w, h) => { ctx.fillStyle = "#24589a"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "#e8bd35"; ctx.fillRect(w * 0.30, 0, h * 0.2, h); ctx.fillRect(0, h * 0.4, w, h * 0.2); });
-    cell("flagApex", (w, h) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); squares(w, 32, 2, "#15181d", "#f1efe8"); text("APEX", w * 0.5, h * 0.62, 92, "#1c2129", w - 26); });
+    cell("flagApex", (w, h) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); squares(w, 32, 2, "#15181d", "#f1efe8"); text("KERBTRACE", w * 0.5, h * 0.62, 92, "#1c2129", w - 26); });
     cell("flag7", (w, h) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); text("7", w * 0.5, h * 0.54, 138, "#f1efe8", w - 30); });
     cell("flagSash", (w, h) => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); for (const [o, c, t] of [[-0.10, "#1c2129", 0.22], [0.12, "#f1efe8", 0.10]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(w * o, h); ctx.lineTo(w * (o + t), h); ctx.lineTo(w * (o + t + 0.62), 0); ctx.lineTo(w * (o + 0.62), 0); ctx.closePath(); ctx.fill(); } });
     for (const [k, c] of [["ginghamR", "190, 44, 34"], ["ginghamB", "42, 84, 140"]]) cell(k, (w, h) => { ctx.fillStyle = "#f3f0e8"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = `rgba(${c}, 0.55)`; for (let x = 0; x < w; x += 32) ctx.fillRect(x, 0, 16, h); for (let y = 0; y < h; y += 32) ctx.fillRect(0, y, w, 16); });
@@ -7302,7 +7302,7 @@ gl_FragColor.a *= vPuff.x * 0.80 * (0.25 + 0.75 * wear);
 // =============================================================================
 // 4. TRACKSIDE OPS: LED JUMBOTRONS + MEDICAL BAY HARDSTANDING
 // =============================================================================
-function buildRaceDayOps(layout, track = null, venue = "APEX CIRCUIT") {
+function buildRaceDayOps(layout, track = null, venue = "KERBTRACE") {
   const sites = layout.raceDaySites;
   if (!sites) return null;
   const group = new THREE.Group();
@@ -7396,7 +7396,7 @@ function jumbotronMovables(layout, screens, out) {
 }
 
 /** Synchronous callers assemble exactly the same sections as the loading screen. */
-export function buildRaceDayWorld(layout, windUniform, carPosUniform, crowdCheerUniform, track = null, venue = "APEX CIRCUIT", shared = null) {
+export function buildRaceDayWorld(layout, windUniform, carPosUniform, crowdCheerUniform, track = null, venue = "KERBTRACE", shared = null) {
   const parts = buildRaceDaySections(layout, windUniform, carPosUniform, crowdCheerUniform, track, venue, shared);
   let step;
   do step = parts.next(); while (!step.done);
@@ -7404,7 +7404,7 @@ export function buildRaceDayWorld(layout, windUniform, carPosUniform, crowdCheer
 }
 
 /** The race-day section occupies 76–83% of the scenery progress bar. */
-export function* buildRaceDaySections(layout, windUniform, carPosUniform, crowdCheerUniform, track = null, venue = "APEX CIRCUIT", shared = null) {
+export function* buildRaceDaySections(layout, windUniform, carPosUniform, crowdCheerUniform, track = null, venue = "KERBTRACE", shared = null) {
   const root = new THREE.Group();
   root.name = "Race day world";
 

@@ -109,7 +109,7 @@ export class Season {
       const copy = readSeason(this.saved);
       if (copy || this.saved === null) {
         this.notice = copy ? "Recovered your season from the local backup. The original save is unchanged."
-          : "Your season could not be read. Apex will keep new results separately on this device.";
+          : "Your season could not be read. Kerbtrace will keep new results separately on this device.";
         return copy ?? emptySeason();
       }
       this.notice = "Neither season save could be read. Both are unchanged. New results stay in this tab.";

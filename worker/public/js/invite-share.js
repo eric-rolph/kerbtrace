@@ -55,7 +55,7 @@ export function inviteActions({ copy, qr, share, canvas, field, status }) {
   share.onclick = async () => {
     if (!url) return;
     const id = task;
-    try { await navigator.share({ title: "Race in Apex", url }); }
+    try { await navigator.share({ title: "Race in Kerbtrace", url }); }
     catch (e) { if (id === task && e.name !== "AbortError") selectLink(); }
   };
   qr.onclick = async () => {
