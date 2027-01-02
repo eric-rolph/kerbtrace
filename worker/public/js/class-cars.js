@@ -20,7 +20,7 @@ Object.assign(C, {
 });
 /** Body, second colour, lettering and number: what differs between two cars of a class that are alike. */
 export const LIVERIES = Object.freeze([
-  { body: 0x0e5a6b, band: 0xf2b41b, ink: 0x101418, n: 27 }, { body: 0xc8321e, band: 0xf1f1ec, ink: 0x101418, n: 5 }, { body: 0xe9eae6, band: 0x1f4fa3, ink: 0x101418, n: 88 }, { body: 0x23272c, band: 0xe2571a, ink: 0xf2f2ee, n: 41 },
+  { body: 0x0e5a6b, band: 0xf2b41b, ink: 0x101418, n: 27, flake: [1, 0] }, { body: 0xc8321e, band: 0xf1f1ec, ink: 0x101418, n: 5, flake: [0, 0] }, { body: 0xe9eae6, band: 0x1f4fa3, ink: 0x101418, n: 88, flake: [0, 1] }, { body: 0x23272c, band: 0xe2571a, ink: 0xf2f2ee, n: 41, flake: [1, 0] },
 ]);
 export const liveryOf = (k) => LIVERIES[((k % LIVERIES.length) + LIVERIES.length) % LIVERIES.length];
 
@@ -45,17 +45,19 @@ function raceWheel(M, x, y, z, tilt = 0.32, R = 0.155) {
 function palette(L, W, B, S) {
   const weave = { code: CODE.WEAVE }, grain = { code: CODE.GRAIN }, cloth = { code: CODE.CLOTH }, k = (hex, rough, metal = 0, o = {}) => paint(hex, rough, metal, { dirt: 0.3, ...o }), on = (hex) => k(hex, 0.35, 0, { dirt: 0 });
   return { body: W, body2: B, pin: paint(L.pin ?? 0xf3f4f2, 0.34, 0, { coat: 1, dirt: 0.08 }), mirrorPod: paint(0x0e1012, 0.30, 0, { coat: 1, dirt: 0.2 }), frame: C.blackGloss, grille: C.slats, dark: C.well, trim: C.plastic, lens: tinted(C.glass, { ao: 0.10 }), lensRed: tinted(C.glass, { r: 0.35, g: 0.004, b: 0.005, ao: 0.66 }), gapEdge: paint(0x0c0d0e, 0.6), lampIn: paint(0x08090a, 0.30), tailIn: paint(0x1a0506, 0.4), tailBar: C.lensRed, turn: C.lensTurn, chrome: C.chrome, bulb: C.lensClear, drl: C.lensClear,
-    carbon: k(0x0e1012, 0.45, 0, { coat: 1, ...weave }), strap: paint(0xc01a1e, 0.8, 0, cloth), exhaust: C.exhaust, rain: C.lensRed, glass: tinted(C.glass, { ao: 0.10 }), band: paint(0x07080a, 0.22, 0, { dirt: 0.05 }), under: k(0x101214, 0.7), liner: k(0x0b0c0d, 0.9, 0, { dirt: 1 }), rim: k(L.rim ?? 0x4a4e53, 0.30, 0.80, { dirt: 0.4 }), plate: k(0x0c0d0e, 0.3), marker: paint(0x8a0a0c, 0.12), rotor: k(0x8b8580, 0.34, 0.9), bell: k(0x2a2c2e, 0.45, 0.6), calliper: k(0xa8201c, 0.38), steel: k(0x9aa0a5, 0.30, 0.95, { dirt: 0.2 }), alu: k(0xaeb4b9, 0.42, 0.9, { dirt: 0.2 }),
+    carbon: k(0x0b0c0e, 0.46, 0, weave), strap: paint(0xc01a1e, 0.8, 0, cloth), exhaust: C.exhaust, rain: C.lensRed, glass: tinted(C.glass, { ao: 0.10 }), band: paint(0x07080a, 0.22, 0, { dirt: 0.05 }), under: k(0x101214, 0.7), liner: k(0x0b0c0d, 0.9, 0, { dirt: 1 }), rim: k(L.rim ?? 0x4a4e53, 0.30, 0.80, { dirt: 0.4 }), plate: k(0x0c0d0e, 0.3), marker: paint(0x8a0a0c, 0.12), rotor: k(0x8b8580, 0.34, 0.9), bell: k(0x2a2c2e, 0.45, 0.6), calliper: k(0xa8201c, 0.38), steel: k(0x9aa0a5, 0.30, 0.95, { dirt: 0.2 }), alu: k(0xaeb4b9, 0.42, 0.9, { dirt: 0.2 }),
     cage: k(0x9ba3a9, 0.34, 0, { coat: 1, dirt: 0.1 }), foam: k(0x191a1c, 0.95, 0, cloth), tub: k(0x4a5056, 0.50), dash: k(0x24272a, 0.66, 0, { dirt: 0.1, ...grain }), nozzle: k(0x1b1d20, 0.35), plastic: k(0x121416, 0.5, 0, { dirt: 0.1 }), display: C.display, seat: k(0x1d2023, 0.34, 0.2, { coat: 1, dirt: 0.1, ...weave }), pad: k(0x26282c, 0.95, 0, { dirt: 0.1, ...cloth }), belt: k(0xa3131a, 0.85, 0, { dirt: 0.1, ...cloth }), buckle: k(0x8d9398, 0.35, 0.8, { dirt: 0 }), suede: k(0x1d1e20, 0.98, 0, { dirt: 0, ...cloth }), mark: on(0xd8b416), anodised: k(0x15181b, 0.35, 0.6, { dirt: 0 }), anodBlue: k(0x1b3f86, 0.35, 0.7, { dirt: 0 }),
-    btnRed: on(0xc4161b), btnYellow: on(0xe0b010), btnGreen: on(0x179a48), btnBlue: on(0x1f58c9), btnWhite: on(0xe6e8e9), rubber: C.rubber, cooler: k(0xd7dadc, 0.5), hoseBlue: k(0x2a5fae, 0.5), bottle: k(0xb3161a, 0.30, 0, { coat: 1, dirt: 0.1 }), net: k(0x17181a, 0.9, 0, cloth), cable: C.cable, mirror: C.mirror,
-    seal: k(0x0b0c0d, 0.6), tubLight: k(0xb9bec2, 0.5, 0, { dirt: 0.1 }), panelBlack: k(0x0e0f11, 0.5), hose: k(0x1a1c1e, 0.6), nut: k(0xb8242a, 0.30, 0.7, { dirt: 0.2 }), flock: k(0x101113, 0.97, 0, { dirt: 0.05, ...cloth }), ...(S.paints ?? {}) };
+    btnRed: on(0xc4161b), btnYellow: on(0xe0b010), btnGreen: on(0x179a48), btnBlue: on(0x1f58c9), btnWhite: on(0xe6e8e9), rubber: C.rubber, cooler: k(0xd7dadc, 0.5), hoseBlue: k(0x2a5fae, 0.5), bottle: k(0xb3161a, 0.30, 0, { coat: 1, dirt: 0.1 }), net: k(0x232528, 0.9, 0, cloth), anodBlack: k(0x121416, 0.38, 0.5, { dirt: 0 }), clear: tinted(C.glass, { ao: 0.05 }), skid: k(0x5a4a34, 0.85, 0, { dirt: 0.6 }), // the driver
+    suit: k(L.suit ?? 0x1b2430, 0.88, 0, { dirt: 0.05, ...cloth }), suit2: k(L.suit2 ?? L.band, 0.86, 0, { dirt: 0.05, ...cloth }), glove: k(0x17191c, 0.9, 0, { dirt: 0.05, ...cloth }), glove2: k(L.suit2 ?? L.band, 0.85, 0, { dirt: 0, ...cloth }), boot: k(0x141518, 0.7, 0, { dirt: 0.2, ...grain }), balaclava: k(0xd9d9d4, 0.95, 0, { dirt: 0, ...cloth }), zip: k(0x8d9398, 0.4, 0.8, { dirt: 0 }),
+    helm: paint(L.helm ?? 0xe8eaea, 0.25, 0, { coat: 1, dirt: 0 }), helm2: paint(L.helm2 ?? L.band, 0.25, 0, { coat: 1, dirt: 0 }), helmStrip: on(0x0b0c0e), helmTrim: k(0x101214, 0.35, 0.1, { dirt: 0 }), visor: k(0x1a130c, 0.05, 0.55, { coat: 1, dirt: 0 }), hans: k(0x0d0e10, 0.32, 0, { coat: 1, dirt: 0, ...weave }), tether: k(0x25272a, 0.9, 0, { dirt: 0, ...cloth }), bolt: k(0xa7adb2, 0.30, 0.9, { dirt: 0 }), stitch: on(0x8e9296), red: k(0xc4161b, 0.7, 0, { dirt: 0 }), cable: C.cable, mirror: C.mirror,
+    seal: k(0x0b0c0d, 0.6), tubLight: k(0xb9bec2, 0.5, 0, { dirt: 0.1 }), panelBlack: k(0x0e0f11, 0.5), lining: k(0x1b1d20, 0.75, 0, { dirt: 0 }), hose: k(0x1a1c1e, 0.6), nut: k(0xb8242a, 0.30, 0.7, { dirt: 0.2 }), flock: k(0x101113, 0.97, 0, { dirt: 0.05, ...cloth }), ...(S.paints ?? {}) };
 }
 export function roadster(M, S) {
   const car = !M.far && sculptOf("roadster"); if (!car) return sketch(M, S);
-  const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.08 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.08 }), I = paint(L.ink, 0.4); M.clean = 0.35;
+  const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.08, code: L.flake?.[0] ? CODE.FLAKE : 0 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.08, code: L.flake?.[1] ? CODE.FLAKE : 0 }), I = paint(L.ink, 0.4); M.clean = 0.35;
   const P = palette(L, W, B, S);
-  M.baked(car, (name) => P[name] ?? C.plastic); M.shell(0); runningGear(M, S, { x: 0.50, top: 0.26 });
-  M.smooth(); for (const [q, d] of [["L", -1], ["R", 1]]) { M.decals(2, () => disc(M, q, d * -0.02, 0.585, 0.172, C.paper)); M.decals(3, () => { M.text(q, String(L.n), d * -0.02, 0.512, 0.146, C.letterInk, { gap: 2, cut: 2, cutV: 2 }); M.text(q, "ROADSTER CUP", d * -1.02, 0.800, 0.046, I, { gap: 1, slant: 0.15 }); M.text(q, "KERBTRACE", d * 0.05, 0.245, 0.040, C.letterInk, { gap: 3 }); M.text(q, "NORDWAND OIL", d * 1.16, 0.735, 0.030, I, { gap: 1 }); }); }
+  M.baked(car, (name, bone) => (S.live && bone > 10 ? null : P[name] ?? C.plastic)); M.shell(0); runningGear(M, S, { x: 0.50, top: 0.26 });
+  M.smooth(); for (const [q, d] of [["L", -1], ["R", 1]]) { M.decals(2, () => disc(M, q, d * -0.02, 0.585, 0.172, C.paper)); M.decals(3, () => { M.text(q, String(L.n), d * -0.02, 0.512, 0.146, C.letterInk, { gap: 2, cut: 2, cutV: 2 }); M.text(q, "ROADSTER CUP", d * -1.02, 0.800, 0.046, I, { gap: 1, slant: 0.15 }); M.text(q, "KERBTRACE", d * 0.05, 0.204, 0.034, C.letterInk, { gap: 3 }); M.text(q, "NORDWAND OIL", d * 1.16, 0.735, 0.030, I, { gap: 1 }); }); }
   M.decals(2, () => disc(M, "H", 0.30, -1.08, 0.135, C.paper)); M.decals(3, () => { M.text("H", "KERBTRACE", 0, -1.56, 0.070, I, { gap: 3, cut: 2 }); M.text("H", String(L.n), 0.30, -1.155, 0.150, C.letterInk, { gap: 2 }); M.text("T", "KERBTRACE", 0, -1.62, 0.090, I, { gap: 3, cut: 2 }); M.text("B", "ROADSTER CUP", 0, 0.345, 0.036, I, { gap: 2 }); });
   M.words([0, 1.158, 0.131], [1, 0, 0], [0, 0.735, -0.678], "ROADSTER CUP", 0.036, C.letterWhite);
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) M.on_(b, () => tyre(M, x * (b > 2 ? 0.7525 : 0.7475), x, S.wheelR, z, 0.222, 0.224, "slick", 72)); M.flat(); void B;
@@ -68,16 +70,16 @@ function sidewall(M, s, x, r, z, R, name, size, h) {
   M.fine(() => { for (const t of [0, Math.PI]) { ring(name, t, h, mark); ring(size, t + Math.PI / 2, h * 0.55, mark); } });
 }
 /** What a display shows while nothing drives it: gear, speed, engine. at: its middle, tilt: how far it leans, w: its width. */
-function screen(M, at, tilt, w, gear, speed, rpm) {
+function screen(M, at, tilt, w, gear, speed, rpm, units = true) {
   if (M.far) return; const c = Math.cos(tilt), q = Math.sin(tilt), up = [0, c, q], right = [-1, 0, 0], P = (a, b) => [at[0] - a * w, at[1] + b * w * c - 0.0012 * q, at[2] + b * w * q - 0.0012 * c], lit = (hex) => paint(hex, 0.3, 0, { dirt: 0 });
-  M.words(P(0, -0.10), right, up, gear, w * 0.26, lit(0xf4f6f6)); M.words(P(-0.33, 0.02), right, up, speed, w * 0.090, lit(0xf4f6f6)); M.words(P(0.33, 0.02), right, up, rpm, w * 0.075, lit(0x35d06a)); M.words(P(-0.33, -0.17), right, up, "KM-H", w * 0.040, lit(0x7f8a90)); M.words(P(0.33, -0.17), right, up, "RPM", w * 0.040, lit(0x7f8a90));
+  M.words(P(0, -0.10), right, up, gear, w * 0.26, lit(0xf4f6f6)); M.words(P(-0.33, 0.02), right, up, speed, w * 0.090, lit(0xf4f6f6)); M.words(P(0.33, 0.02), right, up, rpm, w * 0.075, lit(0x35d06a)); if (units) M.words(P(-0.33, -0.17), right, up, "KM-H", w * 0.040, lit(0x7f8a90)); if (units) M.words(P(0.33, -0.17), right, up, "RPM", w * 0.040, lit(0x7f8a90));
   for (let k = 0; k < 14; k++) M.sheet(P(-0.43 + k * 0.066, 0.225), right, up, w * 0.052, w * 0.040, lit(k < 8 ? 0x1fae58 : k < 11 ? 0xe2b714 : 0x3a1214));
 }
 /** A round plate for a number, laid on a face in strips. */
 function disc(M, face, u, v, r, pt, n = 26) { for (let k = 0; k < n; k++) { const a = -Math.cos((k / n) * Math.PI) * r, b = -Math.cos(((k + 1) / n) * Math.PI) * r, wa = Math.sqrt(Math.max(0, r * r - a * a)), wb = Math.sqrt(Math.max(0, r * r - b * b)); M.patch(face, [[u - wa, v + a], [u + wa, v + a], [u + wb, v + b], [u - wb, v + b]], pt, { cut: 3 }); } }
 /** The same car in few triangles: the shape for the distance, and what is there until the model has arrived. */
 function sketch(M, S) {
-  M.clean = 0.35; const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.08 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.08 }), I = paint(L.ink, 0.4), F = 1.52, T = -1.56, f = !M.far;
+  M.clean = 0.35; const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.08, code: L.flake?.[0] ? CODE.FLAKE : 0 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.08, code: L.flake?.[1] ? CODE.FLAKE : 0 }), I = paint(L.ink, 0.4), F = 1.52, T = -1.56, f = !M.far;
   // flanks that swell over both wheels, a low nose, a short tail that is drawn in
   const side = spline([[0.15, 0.800], [0.26, 0.832], [0.42, 0.846], [0.56, 0.852], [0.66, 0.850], [0.745, 0.838], [0.80, 0.816], [0.90, 0.770]]), plan = (z) => (z > 0.55 ? 1 - 0.085 * ((z - 0.55) / 0.97) ** 2 : z < -0.85 ? 1 - 0.080 * ((-0.85 - z) / 0.71) ** 2 : 1);
   const hump = (z, a, k, w = 0.40) => k * Math.exp(-(((z - a) / w) ** 2)), hw = (y, z) => side(y) * plan(z) + (hump(z, S.axF, 0.042) + hump(z, S.axR, 0.050)) * clamp((y - 0.22) * 2.6, 0, 1);
@@ -136,12 +138,16 @@ function sketch(M, S) {
 
 // ---------------------------------------------------------------- the GT class
 const gt = (name) => function build(M, S) {
-  const car = sculptOf(name), L = S.look, W = paint(L.body, 0.30, 0, { coat: 1, dirt: 0.08 }), B = paint(L.band, 0.32, 0, { coat: 1, dirt: 0.08 }), I = paint(L.ink, 0.4); M.clean = 0.35; if (!car || M.far) return block(M, S, W);
-  const P = palette(L, W, B, S); M.baked(car, (k) => P[k] ?? C.plastic); M.shell(0); runningGear(M, S, { x: 0.56, top: 0.26 });
-  for (const [q, d] of [["L", -1], ["R", 1]]) { M.smooth(); M.decals(2, () => M.rect(q, d * 0.06, 0.640, 0.36, 0.30, C.paper, { cut: 8, cutV: 6 })); M.decals(3, () => { M.text(q, String(L.n), d * 0.06, 0.545, 0.200, C.letterInk, { gap: 2, cut: 2, cutV: 2 }); M.text(q, L.team, d * -(S.axF - 0.95) - d * 0.9, 0.80, 0.055, I, { gap: 1, slant: 0.12 }); M.text(q, "KERBTRACE", d * 0.05, 0.215, 0.050, I, { gap: 3 }); }); }
-  M.decals(3, () => { M.text("H", L.team, 0, -(S.L / 2 - 0.46), 0.075, I, { gap: 2, cut: 2 }); M.text("T", String(L.n), 0, -0.42, 0.34, I, { gap: 3, cut: 2, cutV: 2 }); M.text("B", L.team, 0, 0.690, 0.045, I, { gap: 2 }); });
+  const car = sculptOf(name), L = S.look, W = paint(L.body, 0.30, 0, { coat: 1, dirt: 0.08, code: L.flake?.[0] ? CODE.FLAKE : 0 }), B = paint(L.band, 0.32, 0, { coat: 1, dirt: 0.08, code: L.flake?.[1] ? CODE.FLAKE : 0 }), I = paint(L.ink, 0.4); M.clean = 0.35; if (!car || M.far) return block(M, S, W);
+  const P = palette(L, W, B, S); M.baked(car, (k, bone) => (S.live && bone > 10 ? null : P[k] ?? C.plastic)); M.shell(0); runningGear(M, S, { x: 0.56, top: 0.26 });
+  // what stands on it: number, team, partners. Every word takes the ink that shows on the colour beneath it: on[0] flank behind, on[1] roof, on[2] tail, on[3] bonnet; 1 = the second colour
+  const light = (h) => ((h >> 16) & 255) * 0.3 + ((h >> 8) & 255) * 0.59 + (h & 255) * 0.11 > 115, on_ = (z, y, w = 0.14) => { if (L.side) return C.letterWhite; const q = [-w, 0, w].map((e) => zoneAt(car, z + e, y)); return q[0] === q[1] && q[1] === q[2] ? ink(q[1]) : light(L.body) && light(L.band) ? C.letterInk : C.letterWhite; }, ink = (k) => (light(k ? L.band : L.body) ? C.letterInk : C.letterWhite), on = L.on ?? [1, 1, 1, 0];
+  M.smooth(); for (const [q, d] of [["L", -1], ["R", 1]]) { M.decals(2, () => M.rect(q, d * 0.06, 0.640, 0.36, 0.30, C.paper, { cut: 8, cutV: 6 })); M.decals(3, () => { M.text(q, String(L.n), d * 0.06, 0.545, 0.200, C.letterInk, { gap: 2, cut: 2, cutV: 2 }); M.text(q, "KERBTRACE", d * 0.42, 0.262 + (L.side ? 0.045 : 0), 0.046, on_(0.42, 0.315), { gap: 3, cut: 2 }); M.text(q, L.team, d * 0.06, 0.825, 0.040, on_(0.06, 0.845), { gap: 2, cut: 2, cutV: 2 }); M.text(q, "NORDWAND OIL", d * (L.side ? -0.03 : 0.06), 0.440, 0.026, on_(0.06, 0.453), { gap: 1, cut: 2 }); }); }
+  M.decals(3, () => { M.text("H", L.team, 0, -(S.L / 2 - 0.46), 0.075, ink(on[3]), { gap: 2, cut: 2 }); M.text("T", String(L.n), 0, -0.42, 0.34, ink(on[1]), { gap: 3, cut: 2, cutV: 2 }); M.text("B", L.team, 0, L.tail ?? 0.700, 0.045, ink(on[2]), { gap: 2, cut: 2 }); M.text("H", "KERBTRACE GT", 0, -(S.dash[0] + 0.30 - S.band), 0.050, C.letterWhite, { gap: 2, cut: 2, cutV: 2, lift: 0.004 }); });
+  panelWords(M, S.dash);
+  rimWords(M, S.cockpit.wheel);
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) { const back = b > 2; M.on_(b, () => tyre(M, (x * (back ? S.trackR : S.track)) / 2, x, back ? 0.355 : 0.340, z, back ? 0.325 : 0.310, 0.2365, "slick", 80)); M.on_(b, () => sidewall(M, x, x * ((back ? S.trackR : S.track) / 2 + (back ? 0.1628 : 0.1553)), back ? 0.355 : 0.340, z, back ? 0.300 : 0.292, "GRIPSTONE", back ? "310-710 R18" : "300-680 R18", 0.030)); } M.flat();
-  const [zd, yt] = S.dash; screen(M, [0.37, yt - 0.050, zd + 0.0015], 0.20, 0.176, "4", "212", "7120"); screen(M, [0.37, 0.735 + 0.046, zd - 0.216], 0.30, 0.106, "4", "+0.12", "88%");
+  const [zd, yt] = S.dash; screen(M, [0.37, yt - 0.044, zd - 0.0225], 0.20, 0.176, "4", "212", "7120"); screen(M, [0.37, 0.7745, zd - 0.2225], 0.30, 0.106, "4", "+0.12", "1 52.4", false);
 };
 /** A plain shape of the same size, until the model is there and for the far distance. */
 function block(M, S, W) {
@@ -151,18 +157,53 @@ function block(M, S, W) {
 
 const door = (q) => ({ doors: [{ bone: 5, hip: q, lean: 0.35, cushion: q[1] - 0.1, floor: { y: 0.2, x: [0.1, 0.7], z: [0.1, 0.7] }, sill: null, step: null, doorway: { y: [0.3, 1.1], z: [-0.6, 0.4] }, leaf: { x: [0.7, 0.9], y: [0.28, 1.1], z: [-0.6, 0.42] }, ground: [1.1, 0] }] });
 const DASH = { falken: [0.48, 0.885], lupo: [0.70, 0.860], toro: [0.80, 0.835], bison: [0.40, 0.940], lance: [0.72, 0.875], sabre: [0.42, 0.900], isen: [0.50, 0.940] }; // edge and top of the dashboard before the driver
-const seatOf = ([z, top]) => ({ eye: [0.37, 1.045, z - 0.86], wheel: [0.37, 0.735, z - 0.195, 0.30, 0.146], dash: [0.37, top - 0.050, z + 0.0015, 0.20, 0.176, 0.092], display: [0.37, 0.781, z - 0.216, 0.30, 0.106, 0.062], mirror: [0.06, 1.10, z - 0.05, 0.285, 0.054] });
-const gtSpec = (name, L, wb, look) => ({ L, W: 2.02, H: 1.25, wheelbase: wb, track: 1.690, trackR: 1.680, wheelR: 0.3475, axF: wb / 2, axR: -wb / 2, mass: 1350, vmax: 79, accel: 7, brake: 16, ayMax: 17, spring: 2.8, build: gt(name), fan: 0.12, bones: 11, cockpit: seatOf(DASH[name]), roll: 0.2, look, dash: DASH[name], entry: door([0.37, 0.40, -0.35]) });
+const BAND = { falken: 0.605, lupo: 0.645, toro: 0.725, bison: 0.585, lance: 0.645, sabre: 0.625, isen: 0.585 }; // from the cowl back to the middle of the dark band on the screen
+// height of the eyes, and the mirror [y, z]: what gt_in.py prints for each car as it lays the cage
+const EYES = { sabre: [1.029, 1.074, 0.220], lance: [1.005, 1.079, 0.360], toro: [0.950, 1.007, 0.440], lupo: [0.991, 1.083, 0.270], falken: [1.030, 1.074, 0.220], bison: [1.045, 1.072, 0.320], isen: [1.045, 1.072, 0.400] };
+const seatOf = ([z, top], [eye, my, mz]) => ({ eye: [0.382, eye, z - 0.68], wheel: [0.37, 0.735, z - 0.195, 0.30, 0.146], dash: [0.37, top - 0.044, z - 0.0225, 0.20, 0.176, 0.092], display: [0.37, 0.7745, z - 0.2225, 0.30, 0.106, 0.062], mirror: [0.06, my, mz - 0.0104, 0.285, 0.054] });
+/** Names beside the switches of the console. [z, y]: edge and top of the dashboard; the panel lies between them and the tunnel as console() in tools/carshop/gt_in.py builds it. */
+function panelWords(M, [z, y]) {
+  const a = [z - 0.075, y - 0.185], b = [z - 0.325, 0.485], L = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; let n = [d[1], -d[0]]; if (n[1] < 0) n = [-n[0], -n[1]];
+  const at = (u, v) => { const t = L / 2 - v; return [-0.005 - u, a[1] + d[1] * t + n[1] * 0.0092, a[0] + d[0] * t + n[0] * 0.0092]; }, put = (u, v, w, h = 0.0070) => M.words(at(u, v), [-1, 0, 0], [0, -d[1], -d[0]], w, h, C.letterWhite);
+  M.fine(() => M.decals(3, () => {
+    ["IGN", "FUEL", "PUMP", "FAN", "WIPER"].forEach((w, k) => put(-0.085 + k * 0.0425, L / 2 - 0.0185, w)); ["START", "RADIO", "RAIN", "LIGHT", "DRINK"].forEach((w, k) => put(-0.085 + k * 0.0425, L / 2 - 0.1185, w)); ["MAP", "ABS", "TC", "BIAS"].forEach((w, k) => put(-0.080 + k * 0.053, -0.0335, w));
+    ["NIGHT", "AUX"].forEach((w, k) => put(-0.085 + k * 0.0425, -L / 2 + 0.037, w)); put(0.030, -L / 2 + 0.0795, "FIRE"); put(0.085, -L / 2 + 0.0275, "MASTER");
+  }));
+}
+/** Names of the buttons and dials on the steering wheel, turning with it. The places are those of wheel_() in tools/carshop/gt_in.py. */
+function rimWords(M, [x, y, z, tilt]) {
+  const c = Math.cos(tilt), q = Math.sin(tilt), put = (u, v, w, h = 0.0052) => M.words([x + u, y + v * c + 0.0108 * q, z + v * q - 0.0108 * c], [-1, 0, 0], [0, c, q], w, h, C.letterWhite);
+  M.fine(() => M.on_(9, () => M.decals(3, () => {
+    ["RADIO", "FLASH", "N", "WET"].forEach((w, k) => put(0.0665, 0.064 - k * 0.028, w, 0.0044)); ["PIT", "DRINK", "TC-", "TC+"].forEach((w, k) => put(-0.0665, 0.064 - k * 0.028, w, 0.0044));
+    ["ABS", "MAP", "TC"].forEach((w, k) => put(0.040 - k * 0.040, -0.0125, w)); put(0.060, -0.0915, "FCY", 0.0044); put(-0.060, -0.0915, "WIPE", 0.0044);
+  })));
+}
+/** The driver alone, for a look at the figure in the studio. */
+export function driverOnly(M, S) { const car = sculptOf("driver"); if (!car || M.far) return; const P = palette(S.look, C.white, C.white, S); M.baked(car, (k, bone) => (S.live && bone > 10 ? null : P[k] ?? C.plastic)); }
+/** Which colour the flank of a modelled car has at a place seen from the side: 0 body, 1 band. So that no name stands dark on dark. */
+const _zones = new Map();
+function zoneAt(car, z, y) {
+  const key = car.P.length + ":" + z + ":" + y; if (_zones.has(key)) return _zones.get(key); let best = 0, zone = 1, at = 0;
+  for (const [k, , , , tris] of car.runs) {
+    const name = car.paints[k]; if (name === "body" || name === "body2") for (let t = 0; t < tris; t++) {
+      const [a, b, c] = [0, 1, 2].map((n) => car.F[at + t * 3 + n] * 3), x = car.P[a]; if (x < 0.4 || x < best) continue; const e = (p, q) => (car.P[q + 2] - car.P[p + 2]) * (y - car.P[p + 1]) - (car.P[q + 1] - car.P[p + 1]) * (z - car.P[p + 2]), u = e(a, b), v = e(b, c), w = e(c, a);
+      if ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0)) { best = x; zone = name === "body2" ? 1 : 0; }
+    }
+    at += tris * 3;
+  }
+  _zones.set(key, zone); return zone;
+}
+const gtSpec = (name, L, wb, look) => ({ L, W: 2.02, H: 1.25, wheelbase: wb, track: 1.650, trackR: 1.645, wheelR: 0.3475, axF: wb / 2, axR: -wb / 2, mass: 1350, vmax: 79, accel: 7, brake: 16, ayMax: 17, spring: 2.8, build: gt(name), fan: 0.12, bones: 13, cockpit: seatOf(DASH[name], EYES[name]), roll: 0.2, look, dash: DASH[name], band: BAND[name], entry: door([0.37, 0.40, -0.35]) });
 export const CLASS_CARS = Object.freeze({
-  roadster: { L: 3.94, W: 1.735, H: 1.27, wheelbase: 2.31, track: 1.50, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, fan: 0.15, bones: 11,
+  roadster: { L: 3.94, W: 1.735, H: 1.27, wheelbase: 2.31, track: 1.50, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, fan: 0.15, bones: 13,
     // what the driver has before them, metres over the road: [x, y, z, tilt, ...]. Bone 9 is the steering wheel, 10 the lever
-    cockpit: { eye: [0.355, 1.045, -0.34], wheel: [0.355, 0.790, 0.085, 0.34, 0.158], lever: [0.035, 0.40, 0.10], dash: [0.355, 0.836, 0.2565, 0.16, 0.160, 0.092], mirror: [0.06, 1.092, -0.040, 0.365, 0.050], side: [0.905, 0.935, 0.369, 0.150, 0.090] }, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
-  falken: gtSpec("falken", 4.60, 2.51, { body: 0xe3e5e2, band: 0x16508c, ink: 0x14171a, pin: 0xd23a1e, n: 92, team: "AURACH" }),
-  lupo: gtSpec("lupo", 4.63, 2.66, { body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESVARO" }),
-  toro: gtSpec("toro", 4.63, 2.65, { body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "TORAVENTO" }),
-  bison: gtSpec("bison", 4.81, 2.72, { body: 0x17356e, band: 0xe9e8e2, ink: 0xe9e8e2, pin: 0xc42820, n: 64, team: "STRAXTON" }),
-  lance: gtSpec("lance", 4.74, 2.72, { body: 0xe6b012, band: 0x17191c, ink: 0x15181b, pin: 0xf0f0ea, n: 81, team: "LARRICK" }),
-  sabre: gtSpec("sabre", 4.77, 2.70, { body: 0x8c1420, band: 0xe8e6df, ink: 0xf2f2ee, pin: 0x14171a, n: 63, team: "NORWICK" }),
-  isen: gtSpec("isen", 4.92, 2.86, { body: 0x1c1f24, band: 0xd9541a, ink: 0xe9e8e2, pin: 0xe9e8e2, n: 32, team: "ISENAU" }),
+    cockpit: { eye: [0.355, 1.045, -0.27], wheel: [0.355, 0.790, 0.085, 0.34, 0.158], lever: [0.035, 0.40, 0.10], dash: [0.355, 0.836, 0.2565, 0.16, 0.160, 0.092], mirror: [0.06, 1.092, -0.040, 0.365, 0.050], side: [0.905, 0.935, 0.369, 0.150, 0.090] }, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
+  falken: gtSpec("falken", 4.60, 2.51, { flake: [0, 1], body: 0xe3e5e2, band: 0x16508c, ink: 0x14171a, pin: 0xd23a1e, n: 92, team: "AURACH", on: [1, 0, 1, 0], tail: 0.692 }),
+  lupo: gtSpec("lupo", 4.63, 2.66, { flake: [1, 0], body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESVARO", on: [0, 1, 1, 1], tail: 0.69 }),
+  toro: gtSpec("toro", 4.63, 2.65, { flake: [1, 0], body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "TORAVENTO", on: [0, 1, 1, 1], tail: 0.705 }),
+  bison: gtSpec("bison", 4.81, 2.72, { flake: [1, 0], body: 0x17356e, band: 0xe9e8e2, ink: 0xe9e8e2, pin: 0xc42820, n: 64, team: "STRAXTON", on: [0, 1, 1, 1], tail: 0.7 }),
+  lance: gtSpec("lance", 4.74, 2.72, { flake: [0, 1], body: 0xe6b012, band: 0x17191c, ink: 0x15181b, pin: 0xf0f0ea, n: 81, team: "LARRICK", on: [1, 0, 1, 0], tail: 0.692 }),
+  sabre: gtSpec("sabre", 4.77, 2.70, { flake: [1, 0], body: 0x8c1420, band: 0xe8e6df, ink: 0xf2f2ee, pin: 0x14171a, n: 63, team: "NORWICK", on: [1, 1, 1, 0], tail: 0.7 }),
+  isen: gtSpec("isen", 4.92, 2.86, { side: 1, flake: [1, 1], body: 0x1c1f24, band: 0xd9541a, ink: 0xe9e8e2, pin: 0xe9e8e2, n: 32, team: "ISENAU", on: [1, 1, 1, 0], tail: 0.64 }),
 });
 for (const [k, s] of Object.entries(CLASS_CARS)) addVehicle(k, s);

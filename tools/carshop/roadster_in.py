@@ -1,6 +1,7 @@
 """The roadster's cockpit: tub, dashboard, cage, seat, nets and all that a driver of the cup has round them."""
 from shop import *
 from parts import *
+from driver import driver
 
 X = .355 # the driver sits on the left
 def inside_(C, q, body, pane, COCKPIT):
@@ -10,12 +11,12 @@ def inside_(C, q, body, pane, COCKPIT):
     well = lambda P: smax(P[:, 2] + .62 - 9 * 0, np.full(len(P), -1.0), .01); room = box((0, .62, .12), (.705, .435, .84), .05); shelf = lambda P: smax(P[:, 2] + .60, P[:, 1] - .62, .03) # behind the seats a shelf over the tank
     f = lambda P: -less(room, tunnel, sill, shelf, k=.02)(P); m = mesh(lambda P: -f(P), (-.75, .15, -.76), (.75, 1.10, 1.0), .012, int(9000 * q)).flip(); m, _ = cut(m, lambda P: top - .012 * 0 - P[:, 1]); C.add(m, "tub")
     for z in (-.35, -.12, .12, .36): C.add(mesh(lambda P, z=z: np.maximum(np.abs(P[:, 2] - z) - .012, room(P) + .004) * 1.0 if False else box((.38, flr + .004, z), (.235, .006, .010), .004)(P), (.12, flr - .01, z - .02), (.64, flr + .02, z + .02), .005, 160), "tub", lr=True, small=True) # beads pressed into the floor
-    dashboard(C, q); cage(C, body); seat(C, X, flr + .075, -.235, tris=int(9000 * q), harness=(.800, -.560)); C.on = 9; steering(C, (X, .790, .085), .34, .158); C.on = 0
-    for s in (-.13, .13): C.add(mesh(box((X + s, flr + .030, -.10), (.012, .028, .22), .004), (X + s - .02, flr - .005, -.35), (X + s + .02, flr + .07, .15), .007, 160), "steel")
+    dashboard(C, q); cage(C, body); seat(C, X, flr + .075, -.320, tris=int(9000 * q), harness=(.800, -.560)); C.on = 9; steering(C, (X, .790, .085), .34, .158); C.on = 0; driver(C, (X, 1.045, -.270), (X, flr + .220, -.355), (X, .790, .085), .34, (.158, .006), ((X + .075, flr + .165, .425), (X - .075, flr + .165, .425)))
+    for s in (-.13, .13): C.add(mesh(box((X + s, flr + .030, -.185), (.012, .028, .22), .004), (X + s - .02, flr - .005, -.435), (X + s + .02, flr + .07, .065), .007, 160), "steel")
     # pedals, foot plate, lever of the gearbox, its cable, the crash recorder flat on the tunnel
     for dx, w, h in ((.105, .026, .034), (.0, .030, .034), (-.100, .022, .060)):
-        grid(C, w, h, rot(rx=.50), (X + dx, flr + .150, .630), .0052, .020, .005); C.add(tube(np.array([[X + dx, flr + .15, .638], [X + dx, flr + .30, .700], [X + dx, flr + .42, .735]]), .009, 8), "steel")
-    grid(C, .17, .12, rot(rx=1.15), (X, flr + .045, .56))
+        grid(C, w, h, rot(rx=.50), (X + dx, flr + .150, .460), .0052, .020, .005); C.add(tube(np.array([[X + dx, flr + .15, .468], [X + dx, flr + .30, .530], [X + dx, flr + .42, .565]]), .009, 8), "steel")
+    grid(C, .17, .12, rot(rx=1.15), (X, flr + .045, .37))
     C.on = 10; C.add(tube(way([[.035, .40, .10], [.04, .52, .115], [.055, .63, .085]], 14), .0085, 10), "steel"); C.add(mesh(capsule((.056, .630, .085), (.062, .690, .070), .021, .018), (.02, .59, .03), (.10, .73, .12), .004, 500), "suede"); C.on = 0; C.add(mesh(smoothcone((.035, .385, .10)), (-.06, .37, 0), (.13, .48, .2), .005, 700), "rubber")
     C.add(mesh(box((0, 0, 0), (.040, .020, .060), .006), (-.05, -.03, -.07), (.05, .03, .07), .005, 200).shift((-.01, .415, -.16)), "anodBlue"); cable(C, [[-.01, .42, -.22], [-.03, .41, -.32], [-.02, .42, -.48], [-.10, .36, -.58]], .0045)
     # where the passenger sat: box of ballast with the cooling suit's on it, the extinguisher before it
@@ -23,9 +24,8 @@ def inside_(C, q, body, pane, COCKPIT):
     for z in (-.33, -.19): C.add(ribbon(way([[-.575, flr + .06, z], [-.548, flr + .20, z], [-.50, flr + .312, z], [-.37, flr + .316, z], [-.24, flr + .312, z], [-.192, flr + .20, z], [-.165, flr + .06, z]], 60), .026, .002, across=(0, 0, 1)), "belt", small=True)
     for d in (0, .022): cable(C, [[-.20, flr + .25, -.20 + d], [-.10, flr + .30, -.15 + d], [.05, .47, -.10 + d], [.14, .46, -.18 + d]], .007, "hoseBlue")
     bottle(C, (-.37, flr + .080, .16)); cable(C, [[-.17, flr + .08, .16], [-.13, .34, .24], [-.15, .50, .42], [-.40, .60, .55]], .005, "alu")
-    net(C, [(.556, 1.105, -.085), (.532, 1.150, -.515), (.628, .872, -.525), (.655, .838, .120)], 6, 5)
-    for p, e in (((.150, .88, -.50), (.055, .655, .250)), ((.150, 1.02, -.52), (.060, .665, .250)), ((.150, .72, -.48), (.050, .640, .250))): C.add(ribbon(np.linspace(p, e, 9), .038, .002, across=(0, 1, 0)), "net")
-    C.add(tube(np.array([[.055, .655, .25], [.05, .652, .285]]), .005, 7), "steel", small=True); C.add(tube(np.array([[.052, .645, .262], [.060, .600, .240], [.048, .560, .245], [.040, .600, .262]]), .004, 6, r2=.010), "strap", small=True)
+    net(C, ((.535, 1.120, .060), (.545, 1.110, -.560)), ((.700, .622, .200), (.645, .640, -.520)), 7, 6)
+    racenet(C, ((.040, 1.245, -.560), (.110, .905, -.560), (.040, .800, -.560)), (.030, .755, .485))
 def smoothcone(c): return turned([[0, 0], [.055, 0], [.052, .010], [.040, .022], [.042, .030], [.028, .044], [.030, .052], [.014, .070], [.0, .070]], "y", c)
 
 def dashboard(C, q):

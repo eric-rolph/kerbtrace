@@ -34,8 +34,7 @@ function readCockpit(sculpt, car) {
     } else if (width > .3) wheel = [x, y, z, .34, .158];
   }
   if (!wheel || !dash) return null;
-  const eye = gt ? [wheel[0], 1.018, wheel[2] - .54] : car.eye;
-  return { eye, wheel, dash };
+  return { wheel, dash };
 }
 
 export function classShape(car) {
@@ -46,7 +45,7 @@ export function classShape(car) {
   if (!spec) throw new RangeError("Missing race body for " + car.id);
   const { cockpit } = spec;
   const measured = sculpt && readCockpit(sculpt, car);
-  const eye = new T.Vector3().fromArray(measured?.eye ?? cockpit.eye);
+  const eye = new T.Vector3().fromArray(cockpit.eye);
   const wheel = measured?.wheel ?? cockpit.wheel;
   const dash = measured?.dash ?? cockpit.dash;
   // ABI order FR FL RR RL. The model's rigid wheel bones are FL FR RL RR.

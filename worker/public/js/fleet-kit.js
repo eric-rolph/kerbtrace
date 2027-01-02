@@ -9,7 +9,7 @@ import * as THREE from "../vendor/three.module.js";
 
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 /** What a corner is, in aFleet.y: a pane, a person who only rides along, a slat of a roller shutter, a letter cut from a distance field. */
-export const CODE = Object.freeze({ SOLID: 0, GLASS: 1, RIDER: 2, SHUTTER: 3, LETTER: 4, WEAVE: 5, GRAIN: 6, CLOTH: 7 });
+export const CODE = Object.freeze({ SOLID: 0, GLASS: 1, RIDER: 2, SHUTTER: 3, LETTER: 4, WEAVE: 5, GRAIN: 6, CLOTH: 7, FLAKE: 8 });
 /** Shutters roll up to this height. */
 export const SHUTTER_TOP = 2.36;
 /** Lamp codes in aSurf.z: 1 headlamp, 2 tail lamp, 3 indicator, 4 work light, 10.. beacon modules (even left, odd right). */
@@ -131,7 +131,7 @@ export class Kit {
   baked({ P, N, F, ao, paints, runs }, paintOf) {
     const own = { from: this.tris, n: [], a: [] }, was = [this.bone, this.small]; let f = 0;
     for (const [k, bone, small, , tris] of runs) {
-      const pt = paintOf(paints[k]); if (!pt) { f += tris * 3; continue; }
+      const pt = paintOf(paints[k], bone); if (!pt) { f += tris * 3; continue; }
       this.bone = bone; this.small = small;
       for (let t = 0; t < tris; t++) { const q = [0, 1, 2].map(() => { const i = F[f++]; own.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); own.a.push(ao[i] / 255); return [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; }); this.tri(q[0], q[1], q[2], pt); }
     }

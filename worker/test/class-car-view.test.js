@@ -103,8 +103,8 @@ describe("production race bodies", () => {
       expect(shape.shellY).toBeCloseTo(.30 - performanceOf(model).CAR.ride, 6);
       expect(shape.radii).toEqual(model === 1 ? [.305, .305, .305, .305] : [.34, .34, .355, .355]);
       expect(shape.eye.x).toBeGreaterThan(.3);
-      expect(shape.eye.x).toBeCloseTo(shape.wheel[0], 3);
-      expect(shape.eye.x).toBeCloseTo(shape.dash[0], 3);
+      expect(Math.abs(shape.eye.x - shape.wheel[0])).toBeLessThan(.02);
+      expect(Math.abs(shape.eye.x - shape.dash[0])).toBeLessThan(.02);
       expect(shape.wheel[2]).toBeGreaterThan(shape.eye.z + .35);
       expect(shape.dash[2]).toBeGreaterThan(shape.wheel[2]);
     }
