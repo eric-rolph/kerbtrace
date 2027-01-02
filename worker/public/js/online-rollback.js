@@ -87,6 +87,7 @@ export function syncCarState(src, dst, i, tracker = new WeakMap()) {
   dst.completedLaps[i] = src.completedLaps[i];
   dst.lastLapTick[i] = src.lastLapTick[i];
   if (src.flagTick) dst.flagTick[i] = src.flagTick[i];
+  if (src.full) for (const key in src.full) if (key !== "flag") dst.full[key][i] = src.full[key][i]; // the flag belongs to the race
   dst.states[i] = dst.sims[i].state();
   if (src.pedals?.[i] && dst.pedals?.[i]) {
     const sg = src.pedals[i].guard, dg = dst.pedals[i].guard;
@@ -119,6 +120,7 @@ export function syncWorldState(src, dst, tracker = new WeakMap()) {
   dst.completedLaps.set(src.completedLaps);
   dst.lastLapTick.set(src.lastLapTick);
   if (src.flagTick) dst.flagTick.set(src.flagTick);
+  if (src.full) for (const key in src.full) dst.full[key].set(src.full[key]);
   dst.damageAfter.set(src.damageAfter);
   dst.contactAfter.set(src.contactAfter);
   dst.offAfter.set(src.offAfter);
@@ -615,6 +617,7 @@ export class OnlineMultiRollback extends OnlineRollback {
     const fullMask = (1 << n) - 1;
     if (!dirtyMask || dirtyMask === fullMask) return false;
     if (pw.tick !== targetTick || pw.result || confirmed.result) return false;
+    if (pw.full?.flag[0]) return false; // the first car has finished: every crossing of the line counts for all
     if (confirmed.bots?.length) return false;
     // Independent per-car replay cannot resolve contact between dirty
     // cars, or service release decisions made against another seat.

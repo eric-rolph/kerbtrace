@@ -11,7 +11,8 @@ import { CLUB_REVISION, ClubDriver } from "./club-driver.js";
 import { OnlineBot } from "./online-bots.js";
 import { OnlinePedals, pedalStamp } from "./online-pedals.js";
 import { RACE_REVISION, ROOM_REVISION, hasPedalAids, isMultiRevision, raceLaps, raceTicks } from "./online-format.js";
-import { STOP_TICKS, damageOf, decodeRace, limitFlags, stopsOf, wearOf } from "./online-rules.js";
+import { FLAG_TICKS, LIMIT_EVERY, PENALTY_TICKS, STOP_TICKS, TYRES, damageOf, decodeRace, kindsIn, limitFlags, needsTwo, stopsOf, tyreIn, wearOf } from "./online-rules.js";
+import { KIND } from "./pit-rules.js";
 import { onlineGridSlot } from "./online-grid-layout.js";
 import { fnv1a64 } from "./world-colliders.js";
 
@@ -95,6 +96,18 @@ export class OnlineWorld {
     this.stops = rules ? stopsOf(rules, !!this.pits) : 0;
     // Who crosses the line with a stop missing gets the flag 30 s later for each. 0: has not crossed it so.
     this.flagTick = rules ? new Uint32Array(n) : null;
+    // Rules of today: after the first car has finished everybody drives to the line, and times with penalties decide.
+    this.full = rules && rules.v !== 1 ? {
+      penalty: new Uint32Array(n),    // ticks for leaving the track so far
+      counted: new Uint32Array(n),    // times off the track in this lap that have been paid for
+      crossed: new Uint32Array(n),    // the tick he crossed the line for the last time, 0: still racing
+      added: new Uint32Array(n),      // every penalty together, in ticks, fixed at that moment
+      tyre: new Uint8Array(n),        // what he wants next: 1 soft, 2 medium, 3 hard
+      used: new Uint8Array(n),        // kinds used, a sum of KIND. 0: he has not said yet what he starts on
+      fitted: new Uint8Array(n),      // what is on the car, as in `tyre`
+      flag: new Uint32Array(1),       // the tick of the first finish
+    } : null;
+    this.two = !!rules && needsTwo(rules, !!this.pits);
     const Driver = revision === 1 ? OnlineBot : ClubDriver;
     this.bots = !multi && n === 4 ? [new Driver(track, 2), new Driver(track, 3)] : [];
     this.inputs = sims.map(() => ({ steer: 0, throttle: 0, brake: 0, flags: 0 }));
@@ -175,7 +188,7 @@ export class OnlineWorld {
 
   // Revision 9: as 7 and 8, with the rules and the grid in front, room for races beyond 11 minutes, and the late flags.
   ruleStamp() {
-    const n = this.sims.length, r = this.result, pits = this.pits;
+    const n = this.sims.length, pits = this.pits;
     const dv = new DataView(new ArrayBuffer(n * (pits ? 52 : 20) + this.damageAfter.length * 4));
     let o = 0, ghostMask = 0;
     const u32 = value => { dv.setUint32(o, value >>> 0, true); o += 4; };
@@ -199,18 +212,110 @@ export class OnlineWorld {
       o += 4;
     }
     for (const tick of this.damageAfter) u32(tick);
+    if (this.full) {
+      const all = Object.values(this.full), more = new Uint32Array(all.reduce((sum, a) => sum + a.length, 0));
+      let at = 0;
+      for (const a of all) { more.set(a, at); at += a.length; }
+      const both = new Uint8Array(dv.buffer.byteLength + more.byteLength);
+      both.set(new Uint8Array(dv.buffer));
+      both.set(new Uint8Array(more.buffer), dv.buffer.byteLength);
+      return this.stampOf(both, ghostMask);
+    }
+    return this.stampOf(new Uint8Array(dv.buffer), ghostMask);
+  }
+
+  stampOf(bytes, ghostMask) {
+    const r = this.result;
     return this.revision + ":" + [this.block, this.tick, ...this.sims.map(s => s.stateHash().toString(36)), pedalStamp(this.pedals),
-      fnv1a64(new Uint8Array(dv.buffer)).toString(36), ghostMask.toString(36), r ? r.winner : "", r?.reason ?? ""].join("/");
+      fnv1a64(bytes).toString(36), ghostMask.toString(36), r ? r.winner : "", r?.reason ?? ""].join("/");
   }
 
   /** Required stops this driver has not made yet. */
   stopsDue(i) { return Math.max(0, this.stops - (this.pits?.[i].pitVisits ?? 0)); }
 
+  /** Time a driver would get added if he finished now, in ticks: [leaving the track, speeding in the pit lane, stops and tyres missing]. */
+  penalties(i) {
+    const f = this.full;
+    if (!f) return [0, 0, this.stops ? this.stopsDue(i) * STOP_TICKS : 0];
+    return [f.penalty[i], (this.pits?.[i].speedingPenaltyCount ?? 0) * PENALTY_TICKS,
+      (this.stops ? this.stopsDue(i) : 0) * STOP_TICKS + (this.kindMissing(i) ? STOP_TICKS : 0)];
+  }
+  /** The second kind of tyre is still missing. */
+  kindMissing(i) { return this.two && kindsIn(this.full.used[i]) < 2; }
+  /** Has he crossed the line for the last time? His result stands, whatever he does now. */
+  done(i) { return !!(this.full ? this.full.crossed[i] : this.flagTick?.[i]); }
+
+  // The tyres. What he starts on counts from his first command that names one, within a second of the start.
+  choose(i, flags) {
+    const f = this.full, want = this.rules.tyres === "medium" ? 2 : tyreIn(flags);
+    if (want) f.tyre[i] = want;
+    if (f.used[i] || !want && this.tick < TICK_RATE) return;
+    const letter = TYRES[(f.tyre[i] || 2) - 1];
+    f.used[i] = KIND[letter];
+    f.fitted[i] = f.tyre[i] || 2;
+    this.sims[i].setCompound(COMPOUND[{ S: "SOFT", M: "MEDIUM", H: "HARD" }[letter]]);
+  }
+
+  // One car after its step, by the rules of today. Returns true when it is out of the race.
+  judge(i, status, previous, before) {
+    const f = this.full, rules = this.rules;
+    if (f.crossed[i]) return false;
+    if (status & STATUS.LIMITS && rules.limits === "out") {
+      this.incidents.push({ tick: this.tick, kind: "Track limits", seats: [i] });
+      return this.out[i] = true;
+    }
+    if (status & STATUS.LIMITS && rules.limits === "time") {
+      const off = this.sims[i].limits(this.offNow ??= {}).count;
+      if (!(previous & STATUS.LIMITS) || off >= f.counted[i] + LIMIT_EVERY) {
+        f.counted[i] = off;
+        f.penalty[i] += PENALTY_TICKS;
+        this.incidents.push({ tick: this.tick, kind: "Time penalty", seats: [i] });
+      }
+    }
+    if (status & STATUS.LAP_INVALID && !(previous & STATUS.LAP_INVALID)) this.incidents.push({ tick: this.tick, kind: "Lap does not count", seats: [i] });
+    const line = before > .75 && this.states[i].lapProgress < .25;
+    if (line) f.counted[i] = 0;
+    if (status & STATUS.LAP_COMPLETE) {
+      this.lastLapTick[i] = this.tick;
+      if (++this.completedLaps[i] >= this.laps) f.flag[0] ||= this.tick;
+    }
+    if (!f.flag[0] || !line && !(status & STATUS.LAP_COMPLETE)) return false;
+    f.crossed[i] = this.tick;
+    const [off, speeding, missing] = this.penalties(i);
+    f.added[i] = off + speeding + missing;
+    return false;
+  }
+
+  /** The seats in the order of the result: laps, then time with everything added. Who never crossed the line comes after, by distance. */
+  order() {
+    const f = this.full, time = i => f.crossed[i] + f.added[i];
+    const far = i => this.completedLaps[i] + (this.states[i].lapProgress || 0);
+    return this.sims.map((_, i) => i).sort((a, b) => this.out[a] - this.out[b] ||
+      !f.crossed[a] - !f.crossed[b] || (f.crossed[a] ? this.completedLaps[b] - this.completedLaps[a] || time(a) - time(b) : far(b) - far(a)) || a - b);
+  }
+
+  // Everybody over the line, or the time for it is up.
+  settle(remaining, last, fault, disqualification) {
+    const f = this.full;
+    if (fault) return { winner: -1, reason: "Simulation error" };
+    let open = 0;
+    for (let i = 0; i < this.sims.length; ++i) if (!this.out[i] && !f.crossed[i]) ++open;
+    if (!f.flag[0]) {
+      if (remaining <= 1) return { winner: last, reason: disqualification ?? "Ended" };
+      return this.tick >= this.endTick ? { winner: -1, reason: "Time limit" } : null;
+    }
+    if (open && this.tick < f.flag[0] + FLAG_TICKS && this.tick < this.endTick) return null;
+    const [a, b] = this.order();
+    const tie = b !== undefined && !this.out[b] && f.crossed[b] && this.completedLaps[a] === this.completedLaps[b] &&
+      f.crossed[a] + f.added[a] === f.crossed[b] + f.added[b];
+    return tie ? { winner: -1, reason: "Dead heat" } : { winner: a, reason: "Finish" };
+  }
+
   step(inputs, onRepeatImpact, onContact, staleMask = 0) {
     if (this.result) return this.result;
     const multi = isMultiRevision(this.revision);
     if (multi) {
-      for (let i = 0; i < this.sims.length; ++i) this.ghosted[i] = (staleMask & (1 << i)) || this.flagTick?.[i] ? 1 : 0; // nobody is in the way while his time runs
+      for (let i = 0; i < this.sims.length; ++i) this.ghosted[i] = (staleMask & (1 << i)) || this.done(i) ? 1 : 0; // nobody is in the way after his last lap
     }
     if (this.tick % 10 === 0) for (const bot of this.bots) {
       if (!this.out[bot.seat]) bot.decide(this);
@@ -222,7 +327,7 @@ export class OnlineWorld {
     for (let i = 0; i < this.sims.length; ++i) {
       if (this.out[i]) continue;
       const sim = this.sims[i], q = i < this.humans ? inputs[i] : this.bots[i - this.humans];
-      if (multi && q.flags === 32) {
+      if (multi && q.flags === 32 && !this.full?.crossed[i]) { // who leaves after his finish keeps it
         this.out[i] = true;
         this.incidents.push({ tick: this.tick, kind: "Retirement", seats: [i] });
         disqualification ??= "Retirement";
@@ -232,7 +337,8 @@ export class OnlineWorld {
       applied.steer = q.steer;
       applied.throttle = q.throttle;
       applied.brake = q.brake;
-      applied.flags = q.flags;
+      applied.flags = q.flags & ~32;
+      if (this.full && q.flags !== 32) this.choose(i, q.flags);
       if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], this.limited(q), applied);
       const pit = this.pits?.[i];
       if (pit?.onPitAsphalt) {
@@ -244,13 +350,18 @@ export class OnlineWorld {
         applied.brake = Math.round(raw.brake * 65535);
         applied.flags &= ~(FLAG.BOOST | FLAG.DRS);
       }
-      const previous = this.status[i];
+      const previous = this.status[i], before = this.states[i].lapProgress;
       const status = this.status[i] = sim.step(applied.steer, applied.throttle, applied.brake, applied.flags);
       this.states[i] = sim.state();
       if ((status & STATUS.ERROR) || this.states[i].tick !== this.tick) fault = true;
       if (!pit?.onPitAsphalt && (status & STATUS.OFF_TRACK) && !(previous & STATUS.OFF_TRACK) && this.tick >= this.offAfter[i]) {
         this.offAfter[i] = this.tick + TICK_RATE / 2;
         this.incidents.push({ tick: this.tick, kind: "Off track", seats: [i] });
+      }
+      if (this.full) {
+        if (this.judge(i, status, previous, before)) disqualification = "Track limits";
+        else { ++remaining; last = i; }
+        continue;
       }
       // Reversing across the line resets the kernel clock. Reject a shortened lap.
       const finished = status & STATUS.LAP_COMPLETE;
@@ -284,6 +395,12 @@ export class OnlineWorld {
 
     // Resolve all cars on the same tick. A fault voids the race. A single
     // disqualification leaves the rest of the field racing in mixed/multi mode.
+    if (this.full) {
+      const end = this.settle(remaining, last, fault, disqualification);
+      if (end) return this.result = { ...end, tick: this.tick };
+      this.interact(onRepeatImpact, onContact);
+      return null;
+    }
     let winner = -1, reason;
     if (fault) reason = "Simulation error";
     else if (remaining <= 1) {
@@ -334,7 +451,12 @@ export class OnlineWorld {
           blocked = true;
       }
       pit.setCarAhead(ahead);
-      pit.step(1 / TICK_RATE, this.states[i], this.sims[i], blocked, "M");
+      const f = this.full, serving = pit.state === "servicing";
+      pit.step(1 / TICK_RATE, this.states[i], this.sims[i], blocked, f ? TYRES[(f.tyre[i] || 2) - 1] : "M");
+      if (f && !serving && pit.state === "servicing" && pit.serviceCompound) {
+        f.used[i] |= KIND[pit.serviceCompound];
+        f.fitted[i] = TYRES.indexOf(pit.serviceCompound) + 1;
+      }
     }
   }
 
@@ -367,6 +489,9 @@ export class OnlineWorld {
     if (this.out[i] || this.result || q.flags === 32) return false;
     const pit = this.pits?.[i];
     if (pit && (pit.onPitAsphalt || pit.project(this.states[i].pos).onPitAsphalt)) return false;
+    const f = this.full, previous = this.status[i], before = this.states[i].lapProgress;
+    if (f && (!f.used[i] || f.crossed[i])) return false;
+    if (f) this.choose(i, q.flags);
     const sim = this.sims[i];
     const applied = this.inputs[i];
     applied.steer = q.steer;
@@ -376,8 +501,11 @@ export class OnlineWorld {
     if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], this.limited(q), applied);
     const status = this.status[i] = sim.step(applied.steer, applied.throttle, applied.brake, applied.flags);
     this.states[i] = sim.state();
-    if (status & (STATUS.ERROR | STATUS.LAP_COMPLETE | STATUS.LAP_INVALID | STATUS.LIMITS)) return false;
-    return true;
+    if (status & (STATUS.ERROR | STATUS.LAP_COMPLETE)) return false;
+    // What costs or ends something is left to the whole field. A lap that is broken already is no news.
+    if (f) return !(status & ~previous & (STATUS.LAP_INVALID | STATUS.LIMITS)) && !(before > .75 && this.states[i].lapProgress < .25) &&
+      !(status & STATUS.LIMITS && sim.limits(this.offNow ??= {}).count >= f.counted[i] + LIMIT_EVERY);
+    return !(status & (STATUS.LAP_INVALID | STATUS.LIMITS));
   }
 
   interactPair(i, j, pair, onRepeatImpact, onContact) {

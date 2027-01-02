@@ -9,8 +9,8 @@ import { fnv1a64 } from "./world-colliders.js";
 
 /** A stamp every ten seconds is enough to say where two computers part. */
 const CHECK_TICKS = 4000;
-/** Eight drivers for the full 20 minutes: 3.2 MB of controls, a third more as text, and the stamps. */
-export const MAX_ROOM_FILE = 4_500_000;
+/** Eight drivers for the full 40 minutes: 6.3 MB of controls, a third more as text, and the stamps. */
+export const MAX_ROOM_FILE = 9_000_000;
 const REASONS = ["Finish", "Dead heat", "Time limit", "Simulation error", "Retirement", "Ended", "All drivers left",
   "Track limits", "Missed checkpoint", "Invalid lap clock"];
 const strideOf = (cars) => 1 + 8 * cars; // who is a ghost, then the commands
@@ -70,7 +70,7 @@ export function readRoomRace(log) {
   const race = decodeRace(log.block, log.cars);
   check(race, "The rules of this race cannot be read.");
   check(typeof log.event === "string" && /^[a-zA-Z0-9._:-]{1,200}$/.test(log.event));
-  check(whole(log.tick, 1, ruleTicks(race.rules.laps)) && whole(log.winner, -1, log.cars - 1) && REASONS.includes(log.reason));
+  check(whole(log.tick, 1, ruleTicks(race.rules)) && whole(log.winner, -1, log.cars - 1) && REASONS.includes(log.reason));
   const groups = Math.ceil(log.tick / GROUP_TICKS), stride = strideOf(log.cars);
   check(Array.isArray(log.checks) && log.checks.length === Math.floor((groups - 1) * GROUP_TICKS / CHECK_TICKS) &&
     log.checks.every(isStamp) && isStamp(log.stamp));

@@ -136,20 +136,22 @@ export class OnlineStandings {
       const completed = world.completedLaps?.[i] ?? 0, laps = world.laps ?? 1;
       row.lap = Math.min(laps, completed + 1);
       row.out = world.out[i];
-      row.finished = !row.out && (laps > 1 ? completed === laps : !!(world.status[i] & STATUS.LAP_COMPLETE));
-      row.distance = row.finished ? laps * route.length : route.at(s, completed);
+      const over = world.full;
+      row.finished = !row.out && (over ? over.crossed[i] > 0 : laps > 1 ? completed === laps : !!(world.status[i] & STATUS.LAP_COMPLETE));
+      row.distance = row.finished ? (over ? completed : laps) * route.length : route.at(s, completed);
+      row.time = over && row.finished ? over.crossed[i] + over.added[i] : 0;
     }
     rows.sort(order);
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      row.pos = i && row.distance === rows[i-1].distance && row.out === rows[i-1].out ? rows[i-1].pos : i + 1;
+      row.pos = i && row.distance === rows[i-1].distance && row.time === rows[i-1].time && row.out === rows[i-1].out ? rows[i-1].pos : i + 1;
       row.gapMetres = Math.max(0, Math.round(rows[0].distance - row.distance));
     }
     return rows;
   }
 }
 
-function order(a, b) { return a.out - b.out || b.distance - a.distance || a.i - b.i; }
+function order(a, b) { return a.out - b.out || b.distance - a.distance || a.time - b.time || a.i - b.i; }
 
 export class OnlineField {
   constructor(ai, world, seat, track, practice = false, multi = false) {

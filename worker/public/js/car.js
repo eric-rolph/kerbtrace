@@ -13092,6 +13092,8 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
     }
   }
   group.userData.attachedWheels = attachedWheelPivots;
+  /** The colour of the tyres on a car with wheels of its own: "soft", "medium", "hard", "wet". */
+  group.userData.setTyres = (kind) => { for (const w of attachedWheelSpinners) w.userData.setCompound?.(kind); };
   const hubs = attachedWheelPivots.map(p => p.position);
   const restHubs = hubs.map(p => p.clone());
   const intoCar = hubs.length ? new THREE.Matrix4() : null;

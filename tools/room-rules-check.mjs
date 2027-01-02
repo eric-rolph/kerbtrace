@@ -117,12 +117,12 @@ try {
   await host.waitForFunction(() => document.getElementById("onlineRuleName").textContent === "Sport, 1 change");
   await fits(host, "host, 1280 px");
   await shot(host, "host-1280");
-  const code = await button(host, "CodeOut").textContent(), rules = { style: "sport", laps: 1, wear: "matched", damage: "light", order: "random", pits: "free", help: "own" };
+  const code = await button(host, "CodeOut").textContent(), rules = { style: "sport", laps: 1, wear: "matched", damage: "light", order: "random", pits: "free", help: "own", limits: "time", tyres: "free" };
   console.log("PASS  the host chose Sport, 1 lap, light damage. Lengths here:", lengths.join(" | "));
 
   // The phone opens the invitation and sees the rules before it joins
   const guest = await open(url, 1, { width: 390, height: 844 }, `&room=${code}&rules=${encodeRules(rules)}`);
-  const words = ["Sport, 1 change", "Length 1 lap", "Tyre wear For the distance", "Damage Light", "Grid Mixed", "Driving help Your own"];
+  const words = ["Sport, 1 change", "Length 1 lap", "Tyre wear For the distance", "Damage Light", "Grid Mixed", "Driving help Your own", "Leaving the track 5 s each", "Tyres Free choice"];
   assert.deepEqual(await rulesOn(guest), words);
   await fits(guest, "invitation, 390 px");
   await shot(guest, "invitation-390");
@@ -178,6 +178,9 @@ try {
   await admit(host);
   await guest.waitForFunction(() => document.querySelectorAll(".netSeatRow").length === 3);
   assert.deepEqual(third.rules, { ...rules, help: "normal" });
+  await button(guest, "Tyres").locator("button", { hasText: "Soft" }).click();
+  await fits(guest, "tyres, 390 px");
+  await shot(guest, "tyres-390");
   await button(host, "StartNow").click();
   while (third.phase !== "lights") await new Promise((ok) => setTimeout(ok, 5));
   const [world, ahead] = [await gridFor(third.block, 3), await gridFor(third.block, 3)];
@@ -197,12 +200,17 @@ try {
   // The longest line of a race with stops has to fit as well
   const hud = await guest.evaluate(() => {
     const box = document.getElementById("onlineHud"), gap = document.getElementById("onlineGap"), was = gap.textContent;
-    box.setAttribute("data-multi", ""); gap.textContent = "Lap 10/15 · 1/2 stops";
+    box.setAttribute("data-multi", ""); gap.textContent = "Lap 10/15 · 1/2 stops · +10 s · Next: medium";
     const r = document.getElementById("onlineHud").getBoundingClientRect(); box.removeAttribute("data-multi"); gap.textContent = was;
     return [r.left, r.right];
   });
   assert.ok(hud[0] >= 0 && hud[1] <= 390, "race strip on the phone: " + hud);
-  for (const page of [host, guest]) await phase(page, "done", 240000);
+  // The quickest is home and waits. The two others give up, so nobody is left on the road
+  while (third.phase === "live" && !third.world.full.flag[0]) await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(third.world.result, null);
+  assert.deepEqual([...third.world.full.used].map((u, seat) => [third.driverName(seat), u]), [["Ann", 2], ["Bob", 1], ["Cat", 2]]);
+  for (const page of [host, guest]) await button(page, "Retire").click();
+  for (const page of [host, guest]) await phase(page, "done", 60000);
   while (third.phase === "live") await new Promise((ok) => setTimeout(ok, 50));
   await host.keyboard.up("s");
   const states = await Promise.all([host, guest].map((p) => p.evaluate(() => window.__sttr.online())));
@@ -228,7 +236,7 @@ try {
   for (const page of [host, guest]) await phase(page, "lobby");
   await button(guest, "Ready").click();
   await guest.waitForFunction(() => document.getElementById("onlineRuleTitle").textContent === "Sport, 2 changes");
-  assert.deepEqual(decodeRules(third.block.slice(0, 16)), { ...rules, help: "normal" });
+  assert.deepEqual(decodeRules(third.block.slice(0, 20)), { ...rules, help: "normal" });
   // The host leaves. The phone is the host now and has the questions
   await button(host, "Leave").click();
   await guest.waitForFunction(() => !document.getElementById("onlineRuleBox").hidden && document.getElementById("onlineRuleName").textContent === "Sport, 2 changes");
