@@ -1231,6 +1231,11 @@ int32_t sim_set_setup3( sim_ptr_t ptr )
 	return car2_setup( &g_sim.vehicle, setup );
 }
 
+float sim_aid( uint32_t channel )
+{
+	return g_sim.world_valid && g_sim.vehicle.valid && channel < 5 ? g_sim.vehicle.aid_torque[channel] : 1.0f;
+}
+
 int32_t sim_control( uint32_t which )
 {
 	return g_sim.world_valid ? car2_control( &g_sim.vehicle, which ) : 0;

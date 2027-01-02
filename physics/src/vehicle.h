@@ -225,6 +225,7 @@ typedef struct Vehicle
 	// on reset. Brake balance lives in `bias`, so ctl[1] is unused.
 	uint32_t features;
 	int8_t ctl[SIM_CTL_COUNT];
+	float aid_torque[5]; // Output only. Torque fraction after ABS at four hubs, then TC at the crank.
 	int8_t aid[2]; // steps of lock and traction control away from stock (SIM_CTL_ABS, SIM_CTL_TC), cars that have them
 	// Package 2 (car2.c), on tracks with SIM_FEATURE_CAR2 only. Like the engine
 	// and the store they follow from the inputs and are not hashed themselves.

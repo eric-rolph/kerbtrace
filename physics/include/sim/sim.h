@@ -704,6 +704,9 @@ uint32_t sim_car_hash_hi( void );
 
 // Where a control stands now (SIM_CTL_*). Output only.
 int32_t sim_control( uint32_t which );
+// Smallest torque fraction applied this tick by ABS (channels 0..3 in wheel
+// order) and traction control (4). Idle, unsupported or invalid returns 1.
+float sim_aid( uint32_t channel );
 
 // Native-test helper (not a wasm export): direct state access.
 const SimStateV1* sim_state( void );

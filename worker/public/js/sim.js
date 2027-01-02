@@ -279,6 +279,8 @@ export class Sim {
   tireLeak(wheel, rate) { return !!this.e.sim_tire_leak?.(wheel >>> 0, rate); }
   /** Where a live control stands now (CONTROL in car-setup.js), in steps from stock. */
   control(which) { return this.e.sim_control?.(which) ?? 0; }
+  /** Torque retained this tick at the four brake corners, then traction at the crank. */
+  aid(channel) { return this.carModel >= 2 ? this.e.sim_aid?.(channel) ?? 1 : 1; }
 
   step(steer, throttle, brake, flags) {
     return this.e.sim_step(steer, throttle, brake, flags) >>> 0;
@@ -751,6 +753,13 @@ export class SimCar extends Sim {
     to.setUint16(2, Math.max(0, Math.min(65535, throttle)), true);
     to.setUint16(4, Math.max(0, Math.min(65535, brake)), true);
     to.setUint16(6, flags, true);
+  }
+
+  // A rival joining the road at speed needs the correct gear and spinning
+  // wheels. The player gets to rolling speed by driving the formation lap.
+  setRolling(speed) {
+    if (!this.carModel || !this.number || !Number.isFinite(speed) || speed <= 0 || speed > 120) return 0;
+    return this.e.sim_set_rolling?.(speed) ?? 0;
   }
 
   /** STATUS bits of its last step. */

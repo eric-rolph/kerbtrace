@@ -201,7 +201,7 @@ def sheet(fn, nu, nv, closed=False, flip=False):
     i = (np.arange(nu)[:, None] * (nv + 1) + np.arange(nv)).ravel(); F = np.vstack([np.c_[i, i + nv + 1, i + nv + 2], np.c_[i, i + nv + 2, i + 1]]); M = Mesh(V, F, N); return M.flip() if flip else M
 def tube(pts, r, n=16, closed=False, smooth=None, r2=None, caps=True):
     """Round bar along a line; r2: other half axis, upwards. Bends are followed as finely as they need."""
-    P = way(pts, smooth, closed) if smooth else np.array(pts, float); P = np.vstack([P, P[:1]]) if closed else P; T = unit(np.gradient(P, axis=0)); 
+    P = way(pts, smooth, closed) if smooth else np.array(pts, float); P = np.vstack([P, P[:1]]) if closed else P; T = unit(np.gradient(P, axis=0));
     if closed: T[0] = T[-1] = unit(P[1] - P[-2])
     s = np.array([1, 0, 0.0]) if abs(T[0][1]) > 0.9 else unit(np.cross([0, 1, 0], T[0])); rows, nor = [], []; w = np.linspace(0, 2 * np.pi, n + 1); R = np.broadcast_to(r, len(P)); R2 = R if r2 is None else np.broadcast_to(r2, len(P))
     for k, (p, t) in enumerate(zip(P, T)): s = unit(s - t * (s @ t)); u = np.cross(t, s); rows.append(p + np.outer(np.cos(w) * R[k], s) + np.outer(np.sin(w) * R2[k], u)); nor.append(unit(np.outer(np.cos(w) * R2[k], s) + np.outer(np.sin(w) * R[k], u)))
