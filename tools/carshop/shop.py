@@ -5,7 +5,7 @@ corner exactly on it and takes the normal from the function, so a coarse triangl
 cut() divides a mesh along the zero line of another function; flange() folds the edge of a panel inwards with a small radius.
 Axes as in the game: +z ahead, +x to the car's left, y up from the road, z = 0 half way between the axles. Metres.
 """
-import json, struct
+import gzip, json, struct
 import numpy as np, numba as nb
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.spatial import cKDTree
@@ -80,9 +80,13 @@ def rod(a, b, r, e=0.002):
     a, b = np.array(a, float), np.array(b, float); d = b - a; L = np.linalg.norm(d); d /= L
     def f(P): q = P - a; z = q @ d; w = np.linalg.norm(q - z[:, None] * d, axis=1) - r + e; h = np.abs(z - L / 2) - L / 2 + e; return np.minimum(np.maximum(w, h), 0) + np.hypot(np.maximum(w, 0), np.maximum(h, 0)) - e
     return f
+class Track:
+    """Nearest place on a line of points, between the points too: distance, way from there to P, direction, share of the length."""
+    def __init__(s, pts, d=.002): s.Q = dense(np.array(pts, float), False, d); s.T = unit(np.gradient(s.Q, axis=0)); s.k = cKDTree(s.Q); s.s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(s.Q, axis=0), axis=1))]; s.L = s.s[-1]
+    def __call__(s, P): _, i = s.k.query(P, workers=4); v = P - s.Q[i]; t = np.clip((v * s.T[i]).sum(1), -.002, .002); v = v - s.T[i] * t[:, None]; return np.linalg.norm(v, axis=1), v, s.T[i], np.clip((s.s[i] + t) / s.L, 0, 1)
 def pipe(pts, r):
     """Round bar through many points."""
-    t = cKDTree(dense(np.array(pts, float), False, min(r / 3, 0.004))); return lambda P: t.query(P, workers=4)[0] - r
+    t = Track(pts); return lambda P: t(P)[0] - r
 def turned(prof, axis="x", c=(0, 0, 0)):
     """Solid of revolution: outline of [radius, along] points."""
     g = inside(prof); c = np.array(c, float); k = "xyz".index(axis); u, v = [i for i in range(3) if i != k]
@@ -119,16 +123,17 @@ class Mesh:
     def turn(s, R, o=(0, 0, 0)): return Mesh(s.V @ R.T + np.array(o, float), s.F, s.N @ R.T)
     def flip(s): return Mesh(s.V, s.F[:, ::-1], -s.N)
     def __add__(s, o): return Mesh(np.vstack([s.V, o.V]), np.vstack([s.F, o.F + len(s.V)]), np.vstack([s.N, o.N]))
+    def weld(s): u, i, j = np.unique(np.c_[np.round(s.V * 2e4), np.round(s.N * 50)], axis=0, return_index=True, return_inverse=True); return Mesh(s.V[i], j.reshape(-1)[s.F], s.N[i])
     def tidy(s): u, i = np.unique(s.F, return_inverse=True); return Mesh(s.V[u], i.reshape(-1, 3), s.N[u])
 def grad(f, P, e=4e-4):
     return np.stack([f(P + d) - f(P - d) for d in np.eye(3) * e], 1) / (2 * e)
 def settle(f, V, turns=4, most=0.02):
     for _ in range(turns): g = grad(f, V); d = f(V) / np.maximum((g * g).sum(1), 1e-4); V = V - g * np.clip(d, -most, most)[:, None]
     return V
-def _less(V, F, n, boundary=True):
+def _less(V, F, n, boundary=True, edge=1.0):
     if n >= len(F): return V, F
     ms = pymeshlab.MeshSet(verbose=False); ms.add_mesh(pymeshlab.Mesh(V, F))
-    ms.meshing_decimation_quadric_edge_collapse(targetfacenum=int(n), preserveboundary=boundary, boundaryweight=3.0, preservenormal=True, optimalplacement=False, planarquadric=True, planarweight=2e-4, qualitythr=0.3)
+    ms.meshing_decimation_quadric_edge_collapse(targetfacenum=int(n), preserveboundary=boundary, boundaryweight=edge, preservenormal=True, optimalplacement=False, planarquadric=True, planarweight=2e-4, qualitythr=0.3)
     m = ms.current_mesh(); return m.vertex_matrix(), m.face_matrix()
 def mesh(f, lo, hi, h, n=None, lip=1.6):
     """Skin of f between two corners of a box, walked in steps of h, thinned to n triangles. lip: how steep f may be."""
@@ -144,8 +149,8 @@ def mesh(f, lo, hi, h, n=None, lip=1.6):
     N = unit(grad(f, V)); w = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     if ((w * N[F].mean(1)).sum(1) < 0).mean() > 0.5: F = F[:, ::-1]
     return Mesh(V, F, N)
-def thin(m, f, n):
-    V, F = _less(m.V, m.F, n); return Mesh(V, F, unit(grad(f, V)))
+def thin(m, f, n, edge=.6):
+    V, F = _less(m.V, m.F, n, edge=edge); return Mesh(V, F, unit(grad(f, V)))
 def cut(m, g, f=None):
     """Divides a mesh along g = 0. Returns what lies where g > 0 and what lies where g < 0."""
     d = g(m.V); d = np.where(np.abs(d) < 2e-6, 2e-6, d); F, out = m.F, []; s = d[F] > 0; k = s.sum(1); mix = F[(k > 0) & (k < 3)]
@@ -249,18 +254,48 @@ class Car:
         P = np.vstack([_spread(m, h * 0.7) for m, _, _, _, see in s.parts if see]); lo = P.min(0) - h * 3; d = np.ceil((P.max(0) + h * 3 - lo) / h).astype(int); G = np.zeros(d, np.bool_); i = ((P - lo) / h).astype(int); G[i[:, 0], i[:, 1], i[:, 2]] = True
         k = np.arange(96) + 0.5; y = 1 - 2 * k / 96; a = np.pi * (1 + 5 ** 0.5) * k; q = np.sqrt(1 - y * y); D = np.c_[np.cos(a) * q, y, np.sin(a) * q]
         return [_sky(m.V, m.N, G, lo, h, D, far) for m, *_ in s.parts]
-    def save(s, path, shade=True):
+    def lighter(s, share):
+        """The same car for the middle distance: no small things, every part with fewer triangles."""
+        C = Car(); by = {}
+        for m, p, b, sm, see in s.parts:
+            if not sm: by.setdefault((p, b, see), []).append(m)
+        for (p, b, see), ms in by.items():
+            V = np.vstack([m.V for m in ms]); N = np.vstack([m.N for m in ms]); o = np.cumsum([0] + [len(m.V) for m in ms]); F = np.vstack([m.F + k for m, k in zip(ms, o)]); u, i, j = np.unique(np.round(V * 2e4), axis=0, return_index=True, return_inverse=True); F2 = j.reshape(-1)[F]; F2 = F2[(F2[:, 0] != F2[:, 1]) & (F2[:, 1] != F2[:, 2]) & (F2[:, 0] != F2[:, 2])]; n = max(int(len(F) * share), min(len(F2), 12)); v, f = _less(V[i], F2, n, edge=1.0)
+            if not len(f): continue
+            g = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); q = np.repeat(unit(g)[:, None], 3, 1).reshape(-1, 3); P = v[f].reshape(-1, 3); d, k = cKDTree(V).query(P, k=min(6, len(V)), workers=4); k = k.reshape(len(P), -1); w = (N[k] * q[:, None]).sum(2); best = k[np.arange(len(P)), w.argmax(1)]; C.add(Mesh(P, np.arange(len(P)).reshape(-1, 3), np.where((w.max(1) > .3)[:, None], N[best], q)).weld(), p, b, see=see) # each corner keeps the normal of the true surface
+        return C
+    def save(s, path, shade=True, lod=None):
+        if lod: return s.lighter(lod).save(path)
         light = s.shade() if shade else [np.ones(len(m.V)) for m, *_ in s.parts]; names = sorted({p for _, p, *_ in s.parts}); V = np.vstack([m.V for m, *_ in s.parts]); lo, hi = V.min(0), V.max(0); size = hi - lo
-        N = np.vstack([m.N for m, *_ in s.parts]); l = np.abs(N).sum(1, keepdims=True); o = N[:, :2] / l; neg = N[:, 2] < 0; w = (1 - np.abs(o[:, ::-1])) * np.where(o >= 0, 1, -1); o[neg] = w[neg]
+        N = np.nan_to_num(np.vstack([m.N for m, *_ in s.parts]), nan=.577); N[np.abs(N).sum(1) < .1] = .577; l = np.abs(N).sum(1, keepdims=True); o = N[:, :2] / l; neg = N[:, 2] < 0; w = (1 - np.abs(o[:, ::-1])) * np.where(o >= 0, 1, -1); o[neg] = w[neg]
         runs, F, at, tri = [], [], 0, 0
-        for m, p, b, sm, _ in s.parts: runs.append([names.index(p), b, int(sm), len(m.V), len(m.F)]); F.append(m.F); at += len(m.V); tri += len(m.F)
+        for m, p, b, sm, _ in s.parts: runs.append([names.index(p), b, int(sm), len(m.V), len(m.F)]); F.append(m.F + at); at += len(m.V); tri += len(m.F)
         F = np.vstack(F).astype(np.int64).ravel(); d = np.diff(np.r_[0, F]); z = ((d << 1) ^ (d >> 63)).astype(np.uint32) # steps between corner numbers pack better than the numbers
         body = np.round((V - lo) / size * 65535).astype("<u2").T.tobytes() + np.round(o * 32767).astype("<i2").T.tobytes() + np.round(np.concatenate(light) * 255).astype(np.uint8).tobytes() + b"".join(((z >> (8 * k)) & 255).astype(np.uint8).tobytes() for k in range(3))
         head = json.dumps({"v": 1, "lo": [round(float(x), 5) for x in lo], "size": [round(float(x), 5) for x in size], "paints": names, "runs": runs, "corners": len(V), "tris": tri}, separators=(",", ":")).encode(); head += b" " * (-len(head) % 4)
-        open(path, "wb").write(struct.pack("<II", 0x4b434152, len(head)) + head + body); return tri, len(V)
+        open(path, "wb").write(gzip.compress(struct.pack("<II", 0x4b434152, len(head)) + head + body, 9, mtime=0)); return tri, len(V)
 def _spread(m, d):
     """Points all over a mesh, no further apart than d."""
     a, b, c = m.V[m.F[:, 0]], m.V[m.F[:, 1]], m.V[m.F[:, 2]]; e = np.maximum(np.maximum(np.linalg.norm(b - a, axis=1), np.linalg.norm(c - b, axis=1)), np.linalg.norm(a - c, axis=1)); n = np.clip(np.ceil(e / d).astype(int), 1, 200); out = []
     for k in np.unique(n):
         i = n == k; u, v = np.meshgrid(np.arange(k + 1), np.arange(k + 1)); w = u + v <= k; u, v = u[w] / k, v[w] / k; out.append((a[i][:, None] * (1 - u - v)[None, :, None] + b[i][:, None] * u[None, :, None] + c[i][:, None] * v[None, :, None]).reshape(-1, 3))
     return np.vstack(out)
+
+# ------------------------------------------------------------ gaps between panels
+def slit(m, f, lines, w):
+    """Opens a gap of width w along lines that lie on the skin f: the triangles under a line are divided, then both edges draw back."""
+    for L in lines:
+        L = np.asarray(L); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]; L = np.array([np.interp(np.arange(0, s[-1], .0005), s, L[:, k]) for k in range(3)]).T; T = unit(np.gradient(L, axis=0)); O = unit(np.cross(T, unit(grad(f, L)))); tree = cKDTree(L); end = len(L) - 1
+        def side(P): d, i = tree.query(P, distance_upper_bound=.05, workers=4); ok = np.isfinite(d); i = np.where(ok, i, 0); v = P - L[i]; g = (v * O[i]).sum(1); return np.where(ok, np.where(np.abs(g) < 2e-6, 2e-6, g), 9.0), i, ok
+        d, i, ok = side(m.V); F = m.F; near_ = (np.abs(d[F]) < .035).all(1) & ok[F].all(1); k = (d[F] > 0).sum(1); inner = ((i[F] > 1) & (i[F] < end - 1)).any(1); hit = near_ & (k > 0) & (k < 3) & inner; mix = F[hit]
+        if not len(mix): continue
+        E = np.vstack([mix[:, [0, 1]], mix[:, [1, 2]], mix[:, [2, 0]]]); E = E[(d[E[:, 0]] > 0) != (d[E[:, 1]] > 0)]; E = np.unique(np.sort(E, 1), axis=0); a, b = E.T; t = d[a] / (d[a] - d[b]); X = m.V[a] + (m.V[b] - m.V[a]) * t[:, None]; _, i, _ = side(X); X = X - O[i] * ((X - L[i]) * O[i]).sum(1)[:, None]; X = settle(f, X, 2); _, i = tree.query(X, workers=4)
+        n0, ne = len(m.V), len(E); A, B = settle(f, X + O[i] * w / 2, 2), settle(f, X - O[i] * w / 2, 2); at = {(p, q): n0 + k for k, (p, q) in enumerate(map(tuple, E.tolist()))}; mid = lambda p, q, up: at[(p, q) if p < q else (q, p)] + (0 if up else ne); new = []
+        for p, q, r in mix.tolist():
+            sp, sq, sr = d[p] > 0, d[q] > 0, d[r] > 0
+            if sq != sp and sq != sr: p, q, r, sp, sq = q, r, p, sq, sr
+            elif sr != sp and sr != sq: p, q, r, sp, sq = r, p, q, sr, sp
+            new.append((p, mid(p, q, sp), mid(r, p, sp))); x, y = mid(p, q, sq), mid(r, p, sq); new += [(x, q, r), (x, r, y)]
+        V = np.vstack([m.V, A, B]); close = np.zeros(n0, bool); close[np.unique(mix)] = True; j = np.where(close & (np.abs(d[:n0]) < w * .9))[0]; V[j] = V[j] + O[side(m.V[j])[1]] * (np.sign(d[j]) * (w * .9 - np.abs(d[j])))[:, None]; V[j] = settle(f, V[j], 2)
+        m = Mesh(V, np.vstack([F[~hit], np.array(new)]), np.vstack([m.N, unit(grad(f, A)), unit(grad(f, B))])).tidy()
+    return m

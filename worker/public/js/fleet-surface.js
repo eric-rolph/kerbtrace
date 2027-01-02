@@ -138,6 +138,13 @@ ${wet ? "  { float f = film * step( 0.004, vFleet.w / 255.0 ) * ( 0.55 + 0.55 * 
   flScr = ( d.b - 0.35 ); flRough = clamp( flRough + flScr * ( 0.05 + 0.45 * flMetal ) + ( d.g - 0.5 ) * 0.05, 0.03, 1.0 );${wet ? `
   flRough = mix( flRough, min( flRough, 0.16 + 0.35 * flRough ), uWetness * 0.8 );` : ""}
 }
+vec2 flStuff = vec2( 0.0 ); // carbon laid in twill, grained plastic, suede and webbing: how the surface tilts
+if ( flCode > 4.5 ) {
+  float mpp = max( length( flQx ), length( flQy ) ), f = 1.0 - smoothstep( 0.0005, 0.0026, mpp );
+  if ( flCode < 5.5 ) { vec2 g = flQ * 420.0, c = floor( g ), h = fract( g ) - 0.5; float over = step( 1.5, mod( c.x + c.y, 4.0 ) ); flStuff = ( over > 0.5 ? vec2( h.x * 0.9, 0.0 ) : vec2( 0.0, h.y * 0.9 ) ) * f; diffuseColor.rgb *= mix( 1.0, mix( 0.45, 1.9, over ), f ); flRough = mix( flRough, over > 0.5 ? 0.30 : 0.42, f ); }
+  else if ( flCode < 6.5 ) { vec2 g = flQ * 640.0, c = floor( g ), h = fract( sin( vec2( dot( c, vec2( 127.1, 311.7 ) ), dot( c, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 ), r = fract( g ) - 0.3 - h * 0.4; flStuff = r * 0.9 * smoothstep( 0.5, 0.1, length( r ) ) * f; diffuseColor.rgb *= 1.0 - 0.25 * f * smoothstep( 0.25, 0.5, length( r ) ); }
+  else { vec2 g = flQ * 900.0; float n = fract( sin( dot( floor( g ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), b = 0.5 + 0.5 * sin( flQ.x * 37.0 + 3.0 * sin( flQ.y * 29.0 ) ); diffuseColor.rgb *= 0.82 + 0.30 * n * f + 0.12 * b; flStuff = vec2( n - 0.5, fract( n * 7.3 ) - 0.5 ) * 0.5 * f; }
+}
 vec3 flDrop = vec3( 0.0 ); // rain on the skin: which way it bends the light, how much of the place it covers
 ${wet ? `{ float mpp = max( length( flQx ), length( flQy ) ), f = smoothstep( 0.12, 0.5, uWetness ) * ( 1.0 - smoothstep( 0.0016, 0.0060, mpp ) );
   if ( f > 0.0 && flAo > 0.68 && vFlP.y > 0.45 ) {
@@ -154,6 +161,7 @@ if ( flFine > 0.0 && dot( flBump, flBump ) > 1e-5 ) {
   if ( det > 0.0 ) { float s = inversesqrt( det ); normal = normalize( normal * sqrt( max( 0.05, 1.0 - dot( flBump, flBump ) ) ) + ( T * flBump.x + B * flBump.y ) * s ); }
 }
 if ( flLip > 0.0 ) { flSkin = normal; flCoat = 1.0; }
+if ( flStuff != vec2( 0.0 ) ) { vec3 a = flAn.x > flAn.y && flAn.x > flAn.z ? vec3( 0.0, flStuff.y, flStuff.x ) : flAn.y > flAn.z ? vec3( flStuff.x, 0.0, flStuff.y ) : vec3( flStuff, 0.0 ); normal = normalize( normal + mat3( viewMatrix ) * a * 0.55 ); }
 vec3 flWet = vec3( 0.0 );
 if ( flDrop.z > 0.0 ) { vec3 up = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ); if ( abs( dot( up, flSkin ) ) > 0.95 ) up = vec3( 1.0, 0.0, 0.0 ); vec3 T = normalize( cross( up, flSkin ) ), B = cross( flSkin, T ); flWet = T * flDrop.x + B * flDrop.y; normal = normalize( normal + flWet * ( flCode == 1.0 ? 1.0 : 0.5 ) ); }`;
 // the lacquer lies smooth over the paint; big panels are never quite flat, and dust dulls them
@@ -210,7 +218,7 @@ const fragEnd = (night) => `
  * axles: vehicleSpec of the vehicle, for the dirt behind its wheels; fan: how much of it.
  * uDent: two dents, each a place with its radius and a push with its crumple.
  */
-export function createVehicleMaterial(applyWorldAtmosphere = null, { lights = 0, axles = null, clock = LAMP_TIME, key = "ApexRescueFleet2026_v8" } = {}) {
+export function createVehicleMaterial(applyWorldAtmosphere = null, { lights = 0, axles = null, clock = LAMP_TIME, key = "ApexRescueFleet2026_v9" } = {}) {
   loadMaps();
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.045, transparent: true, depthWrite: true });
   mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.OneFactor; mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
