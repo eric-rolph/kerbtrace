@@ -2,7 +2,7 @@
 
 **Question:** does a career stay fair, varied and short to store, whatever happens on the road?
 
-Model: `worker/public/js/campaign.js` (interface, seasons, saving) with `campaign-people.js` (drivers, juniors, ageing), `campaign-teams.js` (cars, development, rules), `campaign-race.js` (calendar, one round, a round left out), `campaign-market.js` (contracts, transfers) and `campaign-story.js` (messages). No browser, no clock, no chance but the seed.
+Model: `worker/public/js/campaign.js` (interface, seasons, saving) with `campaign-people.js` (drivers, juniors, ageing), `campaign-teams.js` (cars, development, rules), `campaign-race.js` (calendar, one round, a round left out), `campaign-market.js` (contracts, transfers), `campaign-story.js` (messages), `campaign-rival.js` (the one driver everybody compares the player with) and `campaign-paper.js` (the page after a round). No browser, no clock, no chance but the seed.
 
 **Command**, from `worker/`: `npx vitest run --maxWorkers=2 test/campaign.test.js` (about 15 s).
 
@@ -26,6 +26,12 @@ Careers of ten seasons from the weakest team, 20 each, the car of the team count
 - A person's `pace` is driver + car on this circuit + form. Nothing else is added in a race.
 - `event(c).seed` decides who fails on the way to the grid (`missingAtStart(event.rivals, seed)`, in that order of rivals) and the breakdowns. A race left out uses the same ones.
 - Only the key, the wording and the names of a message are stored. A new message needs an entry in `TEXT` and somebody who calls `say()`; every answer has to change something, a test compares the states.
+
+**The rival.** Chosen after the first fifth of the season from the six places around the player in the table; old contacts pull somebody closer, the team mate never counts. Somebody else follows when the two are twelve places apart or five races apart in the count, but not in the last third. `npx vitest run test/campaign-paper.test.js` (3 s) holds the limits.
+
+**The paper.** `frontPage(c, n)` writes round `n` from the results and from `res[n].x`, the few bytes a round leaves behind. The biggest thing that happened makes the headline; no headline comes twice in a season. To read a season, print `frontPage` for each round after `finishRound`: reading it is the real test, the machine only finds broken sentences. Write without pronouns for drivers, use names.
+
+**The photographs.** `chooseShots()` takes up to three moments with the player in them: contact, finish, pass, else the car at work in a bend. `standFor()` puts the lens where the car comes past at about 24 m. They are taken in the replay when the player goes back to the championship (`photographRace()` in `app.js`), cut to 3:2 and kept in the browser's own store, sixty races at most. Nothing is sent anywhere. Without pictures the page shows the plan of the circuit.
 
 **Traps**
 

@@ -200,6 +200,36 @@ body.championship #paintBtn { display: none }
 .csCalendar .now { background: var(--raised) } .csCalendar .now::after { content: ""; position: absolute; inset: auto 0 0; height: 7px; background: var(--kerb) }
 @media (max-width: 1000px) { .csTerms { grid-template-columns: 1fr } }
 
+/* The paper after a round: ink on road paint */
+.paper { --ink2: #55565a; color: var(--tar); background: var(--paint); max-width: 1180px; margin: 0 auto; padding: 0 clamp(16px, 2.6vw, 40px) clamp(20px, 2.6vw, 36px); display: grid; grid-template: "mast mast" auto "head head" auto "deck deck" auto "lead aside" auto "report aside" auto "voices aside" auto "more more" auto / minmax(0, 1fr) minmax(230px, 300px); gap: 0 clamp(18px, 2.4vw, 36px) }
+.paper > header { grid-area: mast; display: flex; align-items: baseline; gap: 6px 22px; flex-wrap: wrap; margin: 0 calc(-1 * clamp(16px, 2.6vw, 40px)); height: auto; padding: 14px clamp(16px, 2.6vw, 40px) 20px; position: relative; background: var(--tar); color: var(--paint) }
+.paper > header::after { content: ""; position: absolute; inset: auto 0 0; height: 9px; border: 0; background: var(--kerb) }
+.paper > header strong { font: italic 800 34px/1 Barlow, sans-serif; text-transform: uppercase; margin-right: auto } .paper > header span { font-size: 15px; color: var(--muted) }
+#championship .paper h3 { grid-area: head; margin: clamp(18px, 2.6vw, 34px) 0 8px; font-size: clamp(38px, 6.4vw, 92px); line-height: .9; letter-spacing: -.012em; overflow-wrap: anywhere; text-wrap: balance }
+#championship .paper .deck { grid-area: deck; font-size: clamp(18px, 1.7vw, 24px); line-height: 1.3; max-width: 52ch; margin-bottom: 20px }
+.paper figure { margin: 0 } .paper figure img { display: block; width: 100%; aspect-ratio: 3/2; object-fit: cover; background: #c9c7bf } .paper figcaption { font-size: 14px; line-height: 1.35; color: var(--ink2); padding-top: 6px }
+.paper .lead { grid-area: lead; margin-bottom: 20px } .paper .lead > .csPlan { display: block; width: 100%; height: auto; aspect-ratio: 3/2; padding: 34px; box-sizing: border-box; background: var(--kerbred); color: var(--paint) } .paper .lead > .csPlan path { stroke-width: 3.2 }
+.paper .report { grid-area: report; columns: 2 260px; column-gap: 28px; font-size: 17px } #championship .paper .report p { margin: 0 0 12px; line-height: 1.5; break-inside: avoid }
+.paper .voices { grid-area: voices; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 28px; margin-top: 10px; padding-top: 18px; border-top: 3px solid var(--tar) }
+.paper blockquote { margin: 0 } #championship .paper blockquote p { font: italic 800 23px/1.15 Barlow, sans-serif } .paper cite { display: block; margin-top: 6px; font-style: normal; font-size: 15px; color: var(--ink2) }
+.paper aside { grid-area: aside; display: grid; gap: 22px; align-content: start } .paper h4 { margin: 0 0 6px; font: italic 800 22px/1 Barlow, sans-serif; text-transform: uppercase }
+.paper ol { list-style: none; margin: 0; padding: 0 } .paper li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 5px 6px; font-size: 16px; border-top: 1px solid #16171a26 } .paper li b { font-weight: 600 } .paper li small { font: 600 15px var(--mono) }
+.paper li.you { background: var(--tar); color: var(--paint) } .paper .teamDot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; box-shadow: 0 0 0 1px #16171a66 }
+.paper .more { grid-area: more; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 1.6vw, 24px) } .paper .more:not(:empty) { margin-top: 26px }
+.paperActions { max-width: 1180px; margin: 18px auto 0 } .paperActions .primary { min-height: 52px; padding-inline: 26px }
+.csPaper { position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 20px; align-items: center; width: 100%; padding: 16px 20px 24px; text-align: left; color: var(--tar); background: var(--paint); border-radius: 2px } .csPaper:hover { background: #fff }
+.csPaper::after { content: ""; position: absolute; inset: auto 0 0; height: 8px; background: var(--kerb) } .csPaper strong, .csPaper b { font: italic 800 24px/1 Barlow, sans-serif; text-transform: uppercase } .csPaper strong { color: #b3180e } .csPaper small { font-size: 15px; font-weight: 600 }
+.csDuel .csSides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px } .csSides div + div { text-align: right } .csSides :is(b, small) { display: block } .csSides b { font-size: 16px; line-height: 1.2 } .csSides strong { font: italic 800 52px/1 Barlow, sans-serif } .csSides small { color: var(--muted); font-size: 14px }
+.csBar { display: block; height: 9px; margin: 8px 0 8px; background: linear-gradient(90deg, var(--paint) var(--you), var(--them) var(--you)) }
+.csCalendar .csOpen { position: absolute; inset: 0; z-index: 1; border-radius: 3px } .csCalendar li:has(.csOpen):hover { background: var(--raised) }
+#pressRoom { position: fixed; inset: 0; z-index: 90; display: grid; align-content: center; justify-items: center; gap: 28px; padding: 24px; background: var(--asphalt); cursor: pointer }
+#pressRoom h2 { text-align: center; text-wrap: balance } #pressRoom .strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; min-height: min(26vh, 210px) }
+#pressRoom img { height: min(26vh, 210px); border: 8px solid var(--paint); border-bottom-width: 26px; animation: developed 1.1s ease-out } @keyframes developed { from { filter: brightness(2.4) contrast(.3) saturate(0) } }
+@media (max-width: 860px) {
+  .paper { grid-template: "mast" auto "head" auto "deck" auto "lead" auto "report" auto "voices" auto "more" auto "aside" auto / minmax(0, 1fr) } .paper aside { margin-top: 24px }
+  .csPaper { grid-template-columns: 1fr auto } .csPaper b { grid-column: 1/-1; grid-row: 2 }
+}
+
 /* Driver, pause and results */
 #menu .actions { background: var(--panel2) } #menu .actions .primary { background: var(--kerbred) } #menu .actions .primary:hover { background: #f0463a }
 #menu:not(.result) { width: min(520px, 94vw) }
@@ -278,4 +308,5 @@ body.championship #paintBtn { display: none }
   nav button[aria-pressed=true]::after, #settingsTabs button[aria-selected=true]::after, .csOffer[aria-pressed=true]::after, .lvSwatch[aria-pressed=true]::after { animation: kerbLaid .22s cubic-bezier(.2, .7, .2, 1) }
   @keyframes kerbLaid { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0) } }
 }
+@media (prefers-reduced-motion: reduce) { #pressRoom img { animation: none } }
 @media (forced-colors: active) { .rcPills button[aria-pressed=true], .choice button[aria-pressed=true] { outline: 2px solid Highlight } }
