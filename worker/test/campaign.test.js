@@ -190,7 +190,7 @@ describe("a career", () => {
   });
 
   it("keeps every wording short, also those that are rare", () => {
-    const words = { team: "Skelwick", goal: "P10 or better in 5 of 12 races", years: "two seasons", at: "Course 10", next: "Course 11", who: "Valentin Kaltenegger", sub: "Haruki Nishimori", other: "Tangrove", why: "hydraulics", wish: "finish ahead of Valentin Kaltenegger", area: "the suspension", list: "", k: "aero", said: "car", mode: "attack", left: "3 races", n: 3, times: 5, done: 2, place: 9, due: 15, gap: 31, pts: 210, age: 38, most: 8, bound: 1 };
+    const words = { w: 5, l: 4, pts: 31, own: 28, kind: 1, team: "Skelwick", goal: "P10 or better in 5 of 12 races", years: "two seasons", at: "Course 10", next: "Course 11", who: "Valentin Kaltenegger", sub: "Haruki Nishimori", other: "Tangrove", why: "hydraulics", wish: "finish ahead of Valentin Kaltenegger", area: "the suspension", list: "", k: "aero", said: "car", mode: "attack", left: "3 races", n: 3, times: 5, done: 2, place: 9, due: 15, gap: 31, pts: 210, age: 38, most: 8, bound: 1 };
     for (const [k, T] of Object.entries(TEXT)) for (const on of [0, 1]) for (const text of T.text) {
       const a = { ...words, ok: on, asked: on, went: on, heard: on, early: on, crew: on, ahead: on, mode: on ? "attack" : "steady", said: on ? "me" : "crew", bound: on }, said = `${text(a)} ${T.title(a)}`;
       expect(text(a).split(/\s+/).length, `${k}: ${said}`).toBeLessThanOrEqual(40);
