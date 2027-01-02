@@ -506,12 +506,12 @@ export class MedicalStage {
     for (const v of this.sc.vehicles) if (v?.state === V_PARKED) v.seated = 0; // those who came with it are the people in the picture now
     if (this.k > 1 && this.sc.upside) this._onWheels(); else if (h) this._setDown(h);
     this.t = 0; this.events.length = this.each.length = 0; this._eventAt = 0; this.go = this.seatedIn = null;
-    for (const p of this.people) { p.liftingBed = p.bears = p.bracing = p.supportsShoulder = p.besideSill = p.used = p.behind = p.late = p.beside = false; if (p.actor) this.prop(p, null); for (const h of p.hands) h.clear(); p.lookFn = null; p.onEnd = null; }
+    for (const p of this.people) { p.liftingBed = p.bracing = p.supportsShoulder = p.besideSill = p.used = p.behind = p.late = p.beside = false; if (p.actor) this.prop(p, null); for (const h of p.hands) h.clear(); p.lookFn = null; p.onEnd = null; }
     this.kit?.hideAll(); this.bed.on = this.bed.cover = this.bed.sheet = this.bed.blocks = this.collar = this.mask = this.pieceOn = false; this.sparks = 0; this.drip = this.keeper = null; this.bed.pitch = this.bed.roll = 0; this.dYaw = undefined; if (this.m) this.m.gazeX = 0;
     Object.assign(this.at, this.home); this._set = 0;
     const shot = this.shots[this.k], r = shot.play(this) || {};
     this.d = r.d ?? shot.d ?? 8; this.shot = r; r.name = shot.name;
-    this.room.steadyHands = !!r.steadyHands;
+    this.room.steadyHands = !!r.steadyHands; this.room.upright = !!r.upright;
     for (let k = 0; k < this.each.length; k++) this.each[k](0, 1e-3);
     if (!this.hidden) this.warmDriver(3); // he sits or lies as this shot wants him before anybody reaches for him
     if (this.lain) this._bedFrame();

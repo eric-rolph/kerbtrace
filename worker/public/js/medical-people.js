@@ -71,7 +71,7 @@ export class Person {
     this.clear();
   }
   clear() {
-    this.supportsShoulder = this.besideSill = this.bears = false;
+    this.supportsShoulder = this.besideSill = false;
     this.openKnee = 0;
     this.reachStep = 0.46;
     this.actor = null; this.used = false; this.shown = true; this.seed = 0; this.scale = 1;
@@ -173,10 +173,10 @@ export class Person {
     this.gait = (this.gait + (way + (turning && v < 0.3 ? Math.min(Math.abs(this.turn), 3) * 0.13 * dt : 0)) / (2 * S)) % 1;
     if (this.gait < 0) this.gait += 1;
     const T = BODY.THIGH, C = BODY.SHIN, R = duty * 2 * S, k = ease(this.legs);
-    // The hips pass high over the leg that carries them, its knee nearly straight, and are lowest just after the other heel has come down; only who runs keeps his knees bent,
-    // and who bears a stretcher: he walks softly and lower, so that it stays level and his hands reach the rail.
+    // The hips pass high over the leg that carries them, its knee nearly straight, and are lowest just after the other heel has come down; only who runs keeps his knees bent.
+    // That is for the walk beside the driver (`upright` of the shot). Where somebody is lifted or carried they walk softly and lower, so that the bed stays level and the hands reach it.
     const L = T + C - 0.004, top = L - 0.008, dip = Math.min(top - 0.014, Math.sqrt(Math.max(0.5, L * L - (0.44 * R) ** 2)) + 0.010), beat = Math.cos((this.gait - 0.05) * TAU * 2);
-    const low = this.bears ? 0.796 - 0.035 * run + 0.010 * Math.cos(this.gait * TAU * 2) : mix((top + dip) / 2 - (top - dip) / 2 * beat, 0.761 + 0.010 * Math.cos(this.gait * TAU * 2), run);
+    const low = !this.upright ? 0.796 - 0.035 * run + 0.010 * Math.cos(this.gait * TAU * 2) : mix((top + dip) / 2 - (top - dip) / 2 * beat, 0.761 + 0.010 * Math.cos(this.gait * TAU * 2), run);
     for (let i = 0; i < 2; i++) {
       let p = (this.gait + i * 0.5) % 1, x, y;
       const f0 = mix(0.44, 0.40, run) * R, f1 = f0 - R;
@@ -239,6 +239,7 @@ export class Person {
     P[SB] += 0.010 * Math.sin(t * 1.55 + s); // breath
     if (this.life) sway(P, this.life, t, this.seed % 1, (this.hands[0].on || this.hands[1].on ? 0.4 : this.life === "wait" ? 0.8 : 0.6) * (1 - this.legs), this.free ? 0.6 : 0); // with a hand on somebody he stays with him
     if (!snap) this._planted(ease(this.legs)); else this.foot = NaN;
+    this.upright = !!room.upright;
     this._step(dt, way, snap && this.free && this.legs > 0 ? this.v : undefined);
     // Resolve moving targets before the hand solver reuses its scratch space.
     const at = this.lookFn?.();

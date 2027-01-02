@@ -71,3 +71,4 @@ Last result, **2 January 2027**, ten rescues on `gp`, before (`033229c`) and aft
 | foot of the helper who begins to lean with one foot in the air, fastest | 10.2 m/s | under 6.2 m/s |
 
 Still open, by how much one sees of it: the doctor holds a hand over the driver's head at the door of the medical car and does not reach it by up to 35 cm (closer, the arm goes into the car); the one who shuts that door loses it for a moment; hands at the car and at the stretcher miss by 8 to 13 cm for short moments; hands reach for a cab handle at up to 8 m/s.
+- `upright` of a shot (away in medical-scenes.js) gives the walk with nearly straight knees. Do not switch it on where somebody is lifted or carried: 2 cm more height and the hands leave the rail (`helmet-contact.mjs`, `rescue-grips.mjs --banks`), and a walk in the shot before shifts the lift after it.
