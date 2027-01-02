@@ -54,7 +54,7 @@ def build(S, q=1.0):
         rest = a
         for name, fn in S.livery(S): hit, rest = cut(rest, fn); C.add(hit, name)
         C.add(rest, "body")
-    openings(C, S, g, q); lights(C, S, g, q); aero(C, S, q); wheels(C, S, q); small(C, S, q)
+    openings(C, S, g, q); cowl(C, S); lights(C, S, g, q); aero(C, S, q); wheels(C, S, q); small(C, S, q)
     try: from gt_in import cockpit
     except ImportError: cockpit = None
     if cockpit: cockpit(C, S, g, q)
@@ -71,6 +71,10 @@ def openings(C, S, g, q):
             elif kind == "glass": # a dark border printed on every pane, on the screen also the band against the sun
                 view, poly, _ = cutouts(S)[k]; ins = inside(poly); wd = .026 if k in ("screen", "back") else .016; clear = lambda P: np.minimum(-ins(look(view, P)) - wd, (P[:, 2] - S.glassZ[0] - .150 + .05 * (P[:, 0] / .55) ** 2) if k == "screen" else 9.0); a, b = cut(p, clear); C.add(a, "glass", see=False); C.add(b, "band", see=False); C.add(flange(p, r=.0005, deep=.020).flip(), "seal", see=False)
             elif kind == "louvre": C.add(back(p, d, v), "dark"); C.add(flange(p, r=.0005, deep=d, along=v).flip(), "trim", see=False); blades(C, p, v)
+def cowl(C, S):
+    """What lies under the lower edge of the screen: without it one looks out beneath the bonnet."""
+    zc, yc = S.cowl; view, poly, _ = cutouts(S)["screen"]; ins = inside(poly); f = lambda P: np.maximum(np.maximum(np.abs(S.body(P) + .020) - .005, -(ins(look(view, P)) - .002)), np.maximum(np.abs(P[:, 2] - zc + .08) - .30, .72 - P[:, 1]))
+    C.add(mesh(lambda P: f(P) - .001, (-.86, .70, zc - .40), (.86, 1.12, zc + .24), .0075, 2600), "trim")
 def blades(C, p, v):
     """Slats across an opening, lying back like scales."""
     lo, hi = p.V.min(0), p.V.max(0); ok = cKDTree(p.V); n = max(2, int((hi[2] - lo[2]) / .045))
@@ -97,14 +101,14 @@ def hexes(C, S, k, d, v, a=.0125):
 
 def lights(C, S, g, q):
     f = S.body
-    for name, view, deep, head in (("lamp", S.holes["lamp"][0], .085, True), ("tail", S.holes["tail"][0], .050, False)):
+    for name, view, deep, head in (("lamp", S.holes["lamp"][0], getattr(S, "lampDeep", .075), True), ("tail", S.holes["tail"][0], .050, False)):
         L = thin(g[name], f, 900); C.add(L, "lens" if head else "lensRed", see=False); a = abs(view); d0 = np.array([np.sin(a), -.10 if head else 0, np.cos(a) if view > 0 else -np.cos(a)]); d0 /= np.linalg.norm(d0)
         for s in (1, -1):
             l, _ = cut(L, lambda P: P[:, 0] * s); d = d0 * [s, 1, 1]; C.add(l.shift(-d * deep), "lampIn" if head else "tailIn", see=False); C.add(flange(l, r=.0005, deep=deep + .003, along=-d).flip(), "lampIn" if head else "tailIn", see=False); x = unit(np.cross([0, 1, 0], d)); R = np.c_[x, unit(np.cross(d, x)), d]
             def at(u, v, back_): c, n_ = np.cos(a), np.sin(a); sg = np.sign(view); o = np.array([u * c * s, v, -sg * u * n_]); r = np.array([s * n_, 0, sg * c]); P = (o + r * 3.2)[None]; \
                 P = _march(f, P, r); return P[0] - d * back_
             if head:
-                for u, v, r in S.bulbs: C.add(mesh(turned([[0, -.046], [r * 1.25, -.046], [r * 1.25, -.004], [r * 1.10, 0], [r * 1.03, -.006], [r * .96, -.028], [0, -.028]], "z"), (-r * 1.4, -r * 1.4, -.055), (r * 1.4, r * 1.4, .008), .002, 900).turn(R, at(u, v, .016)), "chrome", see=False); C.add(mesh(less(sphere((0, 0, -.020), r * .96), lambda P: -.028 - P[:, 2]), (-r * 1.2, -r * 1.2, -.032), (r * 1.2, r * 1.2, r), .0025, 260).turn(R, at(u, v, .016)), "bulb", see=False)
+                for u, v, r in S.bulbs: bowl(C, r, R, at(u, v, .024))
                 for l_ in S.drl: C.add(tube(np.array([at(u, v, .010) for u, v in way(l_, 24)]), .0042, 8), "drl", see=False)
             else:
                 for l_ in S.bars: C.add(tube(np.array([at(u, v, .014) for u, v in way(l_, 30)]), .0052, 8), "tailBar", see=False)

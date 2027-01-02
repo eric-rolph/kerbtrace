@@ -35,18 +35,19 @@ Common to all: 2,000 to 2,050 mm wide, slicks 300/680 R18 in front and 310/710 R
 | id | car | layout, engine | wheelbase | in front | weight with driver | power | what it is good at |
 |---|---|---|---|---|---|---|---|
 | `falken` | Aurach 6R | flat six 4.2 l in the tail | 2.51 m | 40 % | 1,345 kg | 400 kW | braking, traction out of slow corners; the front washes out |
-| `lupo` | Tessaro T6 | V6 turbo 3.0 l amidships | 2.66 m | 43 % | 1,345 kg | 405 kW | quick changes of direction |
-| `toro` | Vantor V10 | V10 5.2 l amidships | 2.65 m | 42 % | 1,340 kg | 405 kW | fast corners, a narrow window of balance |
-| `bison` | Stratton GT | V8 5.4 l in front | 2.72 m | 49 % | 1,370 kg | 410 kW | straights, kind to its tyres |
-| `lance` | Carrow Lance | V8 5.5 l flat-plane amidships | 2.72 m | 42 % | 1,355 kg | 405 kW | traction, calm over kerbs |
+| `lupo` | Tesvaro T6 | V6 turbo 3.0 l amidships | 2.66 m | 43 % | 1,345 kg | 405 kW | quick changes of direction |
+| `toro` | Toravento V10 | V10 5.2 l amidships | 2.65 m | 42 % | 1,340 kg | 405 kW | fast corners, a narrow window of balance |
+| `bison` | Straxton GT | V8 5.4 l in front | 2.72 m | 49 % | 1,370 kg | 410 kW | straights, kind to its tyres |
+| `lance` | Larrick Lance | V8 5.5 l flat-plane amidships | 2.72 m | 42 % | 1,355 kg | 405 kW | traction, calm over kerbs |
 | `sabre` | Norwick Sabre | V8 turbo 4.0 l in front | 2.70 m | 49 % | 1,360 kg | 405 kW | torque, stable under braking |
 | `isen` | Isenau 30 | six in line, turbo 3.0 l in front | 2.86 m | 49 % | 1,365 kg | 410 kW | kerbs, long corners; slow to turn in |
 
-Names are provisional until somebody has checked that no car maker uses them. All numbers E until the balancing (B).
+The names were looked up on 2 January 2027: no car maker was found under any of them. Look up a new name before using it. All numbers E until the balancing (B).
 
 - Downforce: lift area 2.5 to 2.8 m², drag area 1.05 to 1.20 m², 38 to 46 % on the front axle: about a tonne at 260 km/h. Top speed 275 to 290 km/h.
 - Target for a lap: 1.5 g in slow, 2.0 g in fast corners, 1.7 g on the brakes from 250 km/h.
 - No boost button, no movable wing.
+- From the public rules for 2027, in our own words (S): a whole wheel at most 14 inches wide and 28 inches high, and its upper half hidden from above and from ahead; at least 50 mm between car and road with the driver aboard, and nothing may change that height while driving; white headlamps, a rain light, lamps that work all the time; lids held by two marked quick fasteners; door windows that come out with a key from outside, each with an optional scoop; a small opening in each mirror for air to the cockpit; connector for the air jacks flush with the skin; brake ducts only to the inner face of the disc; door and centre nets; ballast in a sealed box inside; tyres with 20 % sustainable material from 2028.
 
 ## In the kernel
 
@@ -62,7 +63,18 @@ Done so far (2 January 2027): steps 1 and 4, lock and traction control without t
 
 `node tools/class-check.mjs 1` measures a car against its targets. First draft of the roadster: 1,130 kg, 51.9 % in front, 0 to 100 km/h in 6.3 s, 219 km/h, 31.5 m from 100 km/h, 1.24 g at 54 and 1.19 g at 144 km/h, the front lets go first.
 
+## The seven GT cars in the kernel
+
+`tools/gt_tables.py` writes `physics/src/car_gt.inc`. What sets a car apart is one line there: wheelbase, weight and its share in front, power, limit, the way the engine gets there, lift, drag and balance of the air, springs, bars, differential, where the engine sits. Springs, dampers, ride height, gears, places of the masses and brake torques follow from that. Kernel numbers: 2 `falken`, 3 `lupo`, 4 `toro`, 5 `bison`, 6 `lance`, 7 `sabre`, 8 `isen`.
+
+First drafts measured (`node tools/class-check.mjs 2` to `8`): 0 to 100 km/h in 2.7 to 3.1 s, 0 to 200 in 8.5 to 9.2 s, 273 to 282 km/h, 24 to 25 m from 100 km/h, 1.42 to 1.50 g at 54 km/h, 1.83 to 2.0 g at 216 km/h. The cars with the engine in front let go in front first, the others with both axles together.
+
+Controls while driving (GT only): brake balance, lock control and traction control (`SIM_CTL_ABS`, `SIM_CTL_TC`): 0 is step 7 of 12, +5 helps most, -7 is off. `sim_set_rolling(speed)` sets a car rolling with wheels, gear and engine together.
+
 ## On the screen
+
+**Since 2 January 2027 the cars are modelled by `tools/carshop/` (recipe: `docs/recipes/cars.md`).** What follows is the first plan.
+
 
 `gt-build.js` builds the bodies with the tools of the rescue vehicles (`fleet-kit.js`, `fleet-body.js`, `fleet-tyres.js`): doors, glass, cage, seat, wing, splitter, diffuser, lamps. Seven GT shapes that one can tell apart by their outline alone; one roadster with many liveries. First person: the cockpit of each class, with the wheel, the display and the hands that exist already.
 
