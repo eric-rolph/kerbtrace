@@ -49,8 +49,8 @@ export class RoomNotes {
 /** The letter of the tyres on a car of a race with rules. */
 export const tyresOn = (world, i) => world.full ? TYRES[(world.full.fitted[i] || 2) - 1] : "M";
 
-/** The line under the place: lap, stops, penalty, next tyres. */
-export function raceLine(world, seat, lap, laps, next = "") {
+/** The line under the place: lap, stops, penalty. */
+export function raceLine(world, seat, lap, laps) {
   const f = world.full;
   if (f?.crossed[seat]) {
     const added = f.added[seat] / TICK_RATE;
@@ -61,7 +61,6 @@ export function raceLine(world, seat, lap, laps, next = "") {
   if (f) {
     const [off, speeding] = world.penalties(seat);
     if (off + speeding) parts.push(`+${(off + speeding) / TICK_RATE} s`);
-    if (next) parts.push(`Next: ${TYRE_WORDS[next]}`);
   }
   return parts.join(" · ");
 }

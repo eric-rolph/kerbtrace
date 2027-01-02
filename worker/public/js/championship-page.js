@@ -156,18 +156,22 @@ export class Championship {
     const km = Math.round(LENGTHS.find(([k]) => k === pick.length)[2] * GRAND_PRIX_M / 1000);
     return [
       make("p.csLead", "Twenty-two drivers, eleven teams, twelve circuits. Four teams have a seat for a newcomer."),
+      make("h3", "Choose your team"),
       make("div.csOffers", ...cards),
+      make("div.csTerms", make("div", make("h3", "Your season"),
       choice("Rules", "style", Object.entries(STYLES).map(([id, s]) => [id, s.name]), (id) => { pick.rounds = SEASONS[id].rounds; pick.length = SEASONS[id].length; }),
       make("p.csNote.csUnder", SEASONS[pick.style].words),
       choice("Races", "rounds", [[6, "6"], [12, "12"], [24, "24"]]),
       choice("Length", "length", LENGTHS.map(([k, text]) => [k, text])),
-      make("p.csNote", `About ${km} km a race. The rivals drive at the level you chose on the race page.`),
+      make("p.csNote.csUnder", `About ${km} km a race. The rivals drive at the level you chose on the race page.`),
       make("div.csActions", button("Sign the contract", () => {
         const offer = offers.find((o) => o.teamId === pick.teamId), share = LENGTHS.find(([k]) => k === pick.length)[2];
         const circuits = this.circuits.map(({ id, name, venue, lengthM, turns, rainShare }) => ({ id, name, venue, lengthM, turns, rainShare }));
         this._keep(newCampaign({ seed, name: this.nameOf() || "You", number: resolveTeamLivery(pick.teamId).number, teamId: offer.teamId, circuits, rounds: pick.rounds, raceKm: Math.round(share * GRAND_PRIX_M / 1000), care: { ...SEASONS[pick.style].care }, book: cleanBook({ style: pick.style }) }));
         this.draw();
-      }, { kind: "primary" })),
+      }, { kind: "primary" }))),
+      make("div.csTour", make("h3", "Where you will race"), make("ol", ...this.circuits.map((x) => make("li", plan(x.outline), make("b", x.name), make("small", `${(x.lengthM / 1000).toFixed(2)} km`))))),
+      ),
     ];
   }
 

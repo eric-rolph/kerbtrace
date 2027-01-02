@@ -158,6 +158,7 @@ try {
       await page.setViewportSize({ width: 1366, height: 820 });
     }
   }
+  if (output) { await page.waitForTimeout(400); await page.screenshot({ path: join(output, "race-table.png") }); }
   await button.scrollIntoViewIfNeeded();
   if (output) await page.screenshot({ path: join(output, "race-results.png") });
   const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);

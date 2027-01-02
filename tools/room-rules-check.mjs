@@ -200,11 +200,21 @@ try {
   // The longest line of a race with stops has to fit as well
   const hud = await guest.evaluate(() => {
     const box = document.getElementById("onlineHud"), gap = document.getElementById("onlineGap"), was = gap.textContent;
-    box.setAttribute("data-multi", ""); gap.textContent = "Lap 10/15 · 1/2 stops · +10 s · Next: medium";
+    box.setAttribute("data-multi", ""); gap.textContent = "Lap 10/15 · 1/2 stops · +10 s";
     const r = document.getElementById("onlineHud").getBoundingClientRect(); box.removeAttribute("data-multi"); gap.textContent = was;
     return [r.left, r.right];
   });
   assert.ok(hud[0] >= 0 && hud[1] <= 390, "race strip on the phone: " + hud);
+  // It covers neither a pedal nor the steering, and a tap on it names the next tyres
+  const over = await guest.evaluate(() => {
+    const strip = document.getElementById("onlineHud").getBoundingClientRect();
+    return [...document.querySelectorAll("#touchPad *, #timing, #dockBR")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > strip.left && r.left < strip.right && r.bottom > strip.top && r.top < strip.bottom && getComputedStyle(e).pointerEvents !== "none"; }).map((e) => e.id || e.className);
+  });
+  assert.deepEqual(over, [], "under the race strip on the phone");
+  const before = await button(guest, "Next").textContent();
+  await button(guest, "Next").tap();
+  await guest.waitForFunction((was) => document.getElementById("onlineNext").textContent !== was, before);
+  console.log("PASS  the strip leaves the pedals free, next tyres by a tap:", before, "->", await button(guest, "Next").textContent());
   // The quickest is home and waits. The two others give up, so nobody is left on the road
   while (third.phase === "live" && !third.world.full.flag[0]) await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(third.world.result, null);

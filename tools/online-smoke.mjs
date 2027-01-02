@@ -581,6 +581,7 @@ try {
   await both(async page => {
     await page.locator("#onlineTab").click();
     await page.locator("#onlineRoom[open]").waitFor();
+    await page.locator("#onlineDuel > summary").click();
     await page.locator("#onlineStun").uncheck();
   });
   if (values.grid || values.three) {

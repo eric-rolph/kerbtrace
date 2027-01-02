@@ -8,7 +8,7 @@ import { OnlineTape, saveReview, lastSavedReview, clearReview, readReviewFile, d
   reviewTarget, stageReview, takeReview } from "./online-review.js";
 import { GridPractice } from "./grid-practice.js";
 import { decodeRules, encodeRules, ROOM_LIMIT_MS } from "./online-rules.js";
-import { raceLine, resultWords } from "./online-notes.js";
+import { raceLine, resultWords, TYRE_WORDS } from "./online-notes.js";
 import { roomRulesPage } from "./online-rules-page.js";
 import { RoomTape, downloadRoomRace, readRoomFile } from "./online-room-tape.js";
 import { GRID_COLOURS, gridLabel, waitCount } from "./online-field.js";
@@ -53,7 +53,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
   }
   let pinned = false;
   const localHint = el("Local").textContent;
-  const describeGrid = () => { practice.textContent = el("Bots").checked ? "Race 3 AI" : "Race AI"; };
+  const describeGrid = () => { practice.lastElementChild.textContent = el("Bots").checked ? "Alone, against three AI drivers" : "Alone, against an AI driver"; };
   el("Bots").onchange = describeGrid;
   let link, race, busy = false, preparing = false;
   if (replayOnly) {
@@ -507,7 +507,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
         if (quick) {
           clearDuel();
           busy = false;
-          el("Title").textContent = "Direct duel";
+          el("Title").textContent = "Duel with a friend";
         }
         race = new OnlineRace({ event, seat: assignedSeat, cars: el("Bots").checked ? 4 : 2,
           laps: three.checked ? 3 : 1, relayed: l.relayed, send: p => l.send(p), change, sample });
@@ -524,7 +524,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     if (invite) el("Stun").checked = el("DuelStun").checked;
     const l = connect(invite ? 1 : 0, true);
     busy = true;
-    el("Title").textContent = "Direct duel";
+    el("Title").textContent = "Duel with a friend";
     el("Pair").hidden = relay.hidden = true;
     controls();
     status(invite ? "Checking your invitation…" : "Creating a private link…");
@@ -604,7 +604,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     el("Pair").hidden = replayOnly;
     setManual(!quickAvailable());
     el("Multi").hidden = replayOnly;
-    el("Multi").open = false;
+    el("Multi").open = el("Duel").open = false;
     el("ClassicRows").hidden = false;
     el("RoomBar").hidden = el("HostBar").hidden = el("Seats").hidden = true;
     try {
@@ -799,6 +799,13 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     el("Retire").disabled = true;
     el("Retire").textContent = "Retiring";
   };
+  // The tyres for the next stop: the pit key, or a tap on the strip
+  const mayChoose = () => race?.choosesTyres && race.phase === "live" && !!race.world?.pits && !race.world.out[race.seat] && !race.world.done(race.seat);
+  function nextTyres() {
+    if (!mayChoose()) return "";
+    return race.tyres.next = { S: "M", M: "H", H: "S" }[race.tyres.next];
+  }
+  el("Next").onclick = nextTyres;
   window.addEventListener("pagehide", () => {
     if (link || race || box.open) leave();
   });
@@ -858,6 +865,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       controls();
     },
     get open() { return box.open; },
+    nextTyres,
     showStandings(board, now) {
       if (!race || el("Hud").hidden) {
         if (interval.textContent) interval.textContent = "";
@@ -867,7 +875,9 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       const place = row.out ? "Out" : "P" + row.pos + " / " + race.cars;
       const seen = race.rollback?.world ?? race.world;
       const gap = race.phase === "confirm" ? "Checking finish" : !seen?.full && row.finished && race.world?.flagTick?.[race.seat] ? "Stop missing" :
-        seen ? raceLine(seen, race.seat, row.lap, race.laps, race.choosesTyres && seen.pits ? race.tyres.next : "") : "";
+        seen ? raceLine(seen, race.seat, row.lap, race.laps) : "";
+      const next = mayChoose() ? "Next: " + TYRE_WORDS[race.tyres.next] : "";
+      if (el("Next").textContent !== next) { el("Next").textContent = next; el("Next").hidden = !next; }
       const over = !!race.world?.full?.crossed[race.seat];
       if (el("Retire").hidden !== over) el("Retire").hidden = over; // his result stands, there is nothing to retire from
       if (el("Place").textContent !== place) el("Place").textContent = place;
