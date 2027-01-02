@@ -14443,7 +14443,7 @@ function warmUp() {
     warming = false;
     loadMeter.cover(1, 80);
     await seePicture("rest");
-    document.body.classList.remove("loading");
+    loadMeter.reveal();
     setStatus("");
   })();
 }
@@ -15103,7 +15103,7 @@ try { await seePicture("first"); } finally { pitFigures?.setPrewarm(false); }
 onRetry(null);
 await loadMeter.done();
 $("drive").disabled = graphicsLost;
-document.body.classList.remove("loading");
+loadMeter.reveal();
 setStatus(plainWorld ? "Some of the scenery did not arrive. The game works without it." : "");
 if (!wet && new URLSearchParams(location.search).get("review") === "1") {
   const path = new URL(location.href);

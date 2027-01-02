@@ -35,6 +35,11 @@ const KEY = "sttr-load-times";
 const mean = (now, last) => Object.fromEntries(Object.entries(now).map(([k, v]) => [k, last?.[k] > 0 ? Math.round((v + last[k]) / 2) : v]));
 const isCode = (url) => /\.js(\?|$)/.test(url);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const scale = (x) => `scaleX(${x.toFixed(4)})`, shift = (x) => `translateX(${(100 * x).toFixed(3)}%)`;
+/** What moves with the bar (index.html, #loadWord). The paint slides in while the letters in it slide back as fast, so they stand still. */
+export const RUNS = { paint: (x) => shift(x - 1), still: (x) => shift(1 - x), car: shift };
+/** How many of the five start lights are on in each step. */
+export const LIT = { data: 1, car: 2, land: 3, shaders: 4, grid: 5 };
 
 /** How long the remaining steps take. Pure numbers, no page. */
 export class LoadEstimate {
@@ -95,6 +100,8 @@ export class LoadCurve {
 class LoadMeter {
   constructor() {
     this.bar = document.querySelector("#loadBar i");
+    this.movers = [[this.bar, scale], ...[...document.querySelectorAll?.("#splash [data-run]") ?? []].map((e) => [e, RUNS[e.dataset.run]])];
+    this.lights = document.querySelector("#loadLights");
     this.curve = new LoadCurve();
     this.over = !this.bar;
     this.hidden = document.hidden;
@@ -169,10 +176,17 @@ class LoadMeter {
     if (this.over || this.halted) return;
     const now = performance.now(), c = this.curve;
     c.plan(now, ...this.estimate.left(now));
-    const was = this.run, all = c.ms + c.slowMs, at = (x) => `scaleX(${x.toFixed(4)})`;
-    this.run = this.bar.animate([{ transform: at(c.from) }, { transform: at(c.aim), offset: c.ms / all }, { transform: at(c.slow) }], { duration: all, fill: "both" });
-    was?.cancel();
+    const all = c.ms + c.slowMs;
+    this._run([[c.from], [c.aim, c.ms / all], [c.slow]], all);
   }
+  /** Bar, paint and car go through the same places at the same time: [share of the bar, when]. */
+  _run(places, duration) {
+    const was = this.run;
+    this.run = this.movers.map(([e, at]) => e.animate(places.map(([x, offset]) => offset === undefined ? { transform: at(x) } : { transform: at(x), offset }), { duration, fill: "both" }));
+    was?.forEach((r) => r.cancel());
+    return this.run[0];
+  }
+  _light(n) { if (this.lights) this.lights.dataset.lit = n; }
   /** Begin a step. Resolves when the page has drawn it, so that the work that follows may block. */
   start(id) {
     if (this.over) return Promise.resolve();
@@ -189,6 +203,7 @@ class LoadMeter {
       if (!same && rate > 0 && this.seen.wire > 200_000) e.expected.assets = Math.max(20, BYTES.assets / rate - e.expected.track);
     }
     e.start(id, now);
+    if (LIT[id]) this._light(LIT[id]);
     clearTimeout(this.waiting);
     performance.mark(`load:${id}`);
     if (id === "assets") this.progress(this.seen.assets / BYTES.assets); else this._move();
@@ -208,19 +223,28 @@ class LoadMeter {
       const { version, first } = this.saved, keep = { version: this.version, first: this.again ? first : took, again: this.again ? mean(took, this.saved.again) : undefined };
       if (this.again || version !== this.version) try { localStorage.setItem(KEY, JSON.stringify(keep)); } catch { /* the next visit uses typical times */ }
     }
-    const from = this.curve.value(now), was = this.run;
+    const from = this.curve.value(now);
     this.over = true;
-    this.run = this.bar.animate([{ transform: `scaleX(${from.toFixed(4)})` }, { transform: "scaleX(1)" }], { duration: 110, fill: "both" });
-    was?.cancel();
-    await Promise.race([this.run.finished, new Promise((r) => setTimeout(r, 200))]).catch(() => {});
+    await Promise.race([this._run([[from], [1]], 110).finished, new Promise((r) => setTimeout(r, 200))]).catch(() => {});
   }
   /** The bar once more, for what is still to do when the player wants to drive: shares from 0 to 1, each reached in about `ms`. */
   cover(share, ms = 250) {
     if (!this.bar) return;
-    const from = share > 0 && this.covered || 0, was = this.run;
+    const from = share > 0 && this.covered || 0;
     this.covered = Math.max(from, share);
-    this.run = this.bar.animate([{ transform: `scaleX(${from.toFixed(4)})` }, { transform: `scaleX(${this.covered.toFixed(4)})` }], { duration: ms, fill: "both" });
-    was?.cancel();
+    this._light(Math.min(5, 1 + Math.floor(this.covered * 5)));
+    this._run([[from], [this.covered]], ms);
+  }
+  /** Lights out: the loading picture tears open along the slant of the name, and the game is behind it. Nothing waits for this. */
+  reveal() {
+    const body = document.body, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this._light(0);
+    if (body.classList.contains("loading") && !document.hidden && !still) {
+      body.classList.add("unveiling");
+      clearTimeout(this.unveil);
+      this.unveil = setTimeout(() => body.classList.remove("unveiling"), 620);
+    }
+    body.classList.remove("loading");
   }
   /** Loading has failed: the bar stays where it is, unless another step begins after all. */
   stop() {
@@ -229,8 +253,8 @@ class LoadMeter {
     const now = performance.now(), c = this.curve;
     c.from = c.aim = c.slow = c.value(now); c.at = now;
     this.halted = true;
-    this.run?.cancel();
-    this.bar.style.transform = `scaleX(${c.from.toFixed(4)})`;
+    this.run?.forEach((r) => r.cancel());
+    for (const [e, at] of this.movers) e.style.transform = at(c.from);
     this.bar.parentElement.classList.add("stopped");
     this._offer();
   }
