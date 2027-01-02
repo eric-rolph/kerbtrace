@@ -32,6 +32,7 @@ import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
 import { acquainted, companions } from "./spectator-witness.js";
 import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
+import { reachRails } from "./spectator-boarding.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -97,7 +98,7 @@ const PROP_NAMES = ["balloons", "long-lens cameras", "smartphones", "cups", "bea
 // Several shapes share one mesh; Prop.sub picks which one an instance shows (see KIT_VERTEX)
 const H_OPEN = 0, H_FULL = 1, H_FIRE = 2;
 const T_BROOM = 0, T_BAG = 1, T_SCREEN = 2, T_CUTTER = 3, T_MAP = 4, T_FRISBEE = 5, T_BOOK = 6, T_SACK = 7, T_LEASH = 8,
-  T_STRETCHER = 9, T_SHEET = 10, T_COVER = 11, T_COLLAR = 12, T_CLOTH = 13, T_BELTS = 14, T_PEN = 15;
+  T_STRETCHER = 9, T_SHEET = 10, T_COVER = 11, T_COLLAR = 12, T_CLOTH = 13, T_BELTS = 14, T_PEN = 15, T_ENDS = 16;
 const ROADSIDE = 10; // A case on the road belongs to this rescue until recovered.
 // Detached kit, retained on its door until the vehicle finishes its trip.
 // The handle rests on the stop below the arm rest in fleet-build.js.
@@ -650,7 +651,7 @@ class Actor {
     this.cupWrist = new Float32Array(6);
     this.signFit = 0;
     this.breath = this.effort = this.calling = 0; this.speaking = false;
-    this.fig = -1; this.look = -1; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
+    this.fig = -1; this.look = -1; this.railGrip = null; this.loadingSteps = false; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
     this.pose = new Float32Array(NPOSE); this.speeds = new Float32Array(NPOSE); this.aim = new Float32Array(NPOSE); this.eased = false; this.wasV = this.wasYaw = this.wasSpun = 0; this.wasDt = 0; this.worked = -9;
     this.tgt = new Float32Array(NPOSE);
     this.fin = new Float32Array(NPOSE); this.was = new Float32Array(NPOSE);
@@ -671,6 +672,7 @@ class Actor {
     this.shown = true;        // castDraw
     this.balance = false;      // stabilize head roll only when free of the load
     this.fixation = null;      // exact gaze specified by the medical rig
+    this.lids = 0;
     this.sight = new Float64Array(3); this.tracking = false; // world point resolved with the animated head
     this.taken = 0;           // 1 hurt, 2 helping: casualties.js moves them, nobody else gives them orders
     this.spin = 0;            // turned about their own length while lying: 0 on the back, pi on the face
@@ -1512,12 +1514,22 @@ if (iTrim.w < -0.5 || (aAux.x > 1.5 && iTrim.w < 0.5)) transformed = vec3(0.0);
 // Prop meshes with several shapes: iKit = (shape, phase, swing, aux). Motion classes: 1 cloth, 2 and 3 legs in
 // opposite step (about the x axis at height z, depth w), 4 tail, 5 head turned by aux,
 // 6 fixed colour, 7 filling eaten along the bitten edge, 8 ink revealed by the pen.
+// -1 is stationary fabric. It shares a draw with polished tools and rails.
 const KIT_VERTEX_PARS = `attribute vec4 aAux;
 attribute vec4 iKit;
+varying float vFabric;
 `;
-const KIT_COLOR = `if (aAux.y > 5.5) vColor.xyz = color;
+const KIT_COLOR = `vFabric = step(0.5, -aAux.y);
+if (aAux.y > 5.5) vColor.xyz = color;
 `;
-const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5) transformed = vec3(0.0);
+// The fine mesh has rails but no crossbars. Keep the same two end tubes
+// through every level of detail, including the hand-over-hand turn.
+const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
+else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
+  // The belt and the blanket underneath it rise together at the chest.
+  float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
+  transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
+}
 else if (aAux.y > 8.5) {
   // Hinge each outer leaf at its own upright. The centre and both
   // handles stay rigid. A folded panel is lifted clear of the ground.
@@ -1889,8 +1901,27 @@ function signatureInk(THREE) {
   return g;
 }
 
+// The orange end stop on the detailed cot is above the crown. Give
+// the head a thin, dished pad, leaving both ears clear and the rails
+// exposed. Its centre sits 15 mm above the canvas.
+function headPad(THREE) {
+  const g = new THREE.BoxGeometry(.39, .044, .347, 12, 2, 10);
+  const a = g.attributes.position;
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+    const side = x / .195, end = z / .1735, top = y / .044 + .5;
+    const rim = Math.pow(side, 8) + Math.pow(end, 8);
+    const pillow = .045 - .031 * Math.exp(-105 * x * x - 74 * z * z);
+    a.setXYZ(i, x * (1 - .081 * end ** 6), -.005 + top * (pillow + .005 - .009 * rim),
+      z * (1 - .09 * side ** 6) - 1.631);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function buildHandToolGeo(THREE) {
-  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind, kind === T_SCREEN ? 9 : 0);
+  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind,
+    kind === T_SCREEN ? 9 : kind === T_COVER || kind === T_SHEET || kind === T_CLOTH ? -1 : 0);
   const tiltX = (g, a) => { g.rotateX(a); return g; };
   return mergeGeos(THREE, [
     // Broom: handle along +y from the lower hand, head about 0.95 m below it
@@ -1943,13 +1974,25 @@ function buildHandToolGeo(THREE) {
     part(box(THREE, 0.5, 0.03, 1.9, 0, -0.015, -0.92), 0.72, 0.36, 0.12, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(-0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
+    finishGeo(THREE, headPad(THREE), .59, .68, .74, T_ENDS, -1),
+    // At each end the lead can slide an inside hand across this
+    // tube while stepping out from between the handles to load.
+    ...[-1.113, 1.113].map(z => part(cyl(THREE, .016, .016, .54, 6, 0, 0, 0)
+      .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .32, .35, .37, T_ENDS)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
-    part(drape(THREE, 0.375, 0.1, -1.93, 34), 0.80, 0.81, 0.80, T_SHEET),
-    part(drape(THREE, 0.37, 0.095, -1.24, 24), 0.55, 0.58, 0.62, T_COVER),
-    part(drape(THREE, 0.372, -1.13, -1.25, 3, 0.007), 0.86, 0.88, 0.90, T_COVER), // turned down at the top
-    ...[-0.42, -0.92].map((z) => part(drape(THREE, 0.34, z + 0.026, z - 0.026, 1, 0.009), 0.05, 0.052, 0.06, T_BELTS)), part(drape(THREE, 0.34, -1.33, -1.382, 1, -0.012), 0.05, 0.052, 0.06, T_BELTS),
-    ...[-0.42, -0.92].map((z) => part(box(THREE, 0.055, 0.016, 0.046, 0.10, overHim(0.10, z) + 0.016, z), 0.62, 0.12, 0.08, T_BELTS)), part(box(THREE, 0.055, 0.016, 0.046, 0.05, overHim(0.05, -1.356) - 0.004, -1.356), 0.62, 0.12, 0.08, T_BELTS),
+    part(drape(THREE, .375, .126, -1.93, 39), .80, .81, .80, T_SHEET),
+    part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
+    part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
+    part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
+    ...[-.42, -.92, -1.35].flatMap(z => {
+      const x = z < -1.2 ? .07 : .1, top = z < -1.2 ? .022 : .012;
+      return [
+        part(drape(THREE, .376, z + .026, z - .026, 2, top), .041, .044, .05, T_BELTS),
+        part(box(THREE, .074, .018, .057, x, overHim(x, z) + top + .004, z), .18, .20, .23, T_BELTS),
+        part(box(THREE, .042, .01, .04, x, overHim(x, z) + top + .016, z), .64, .09, .046, T_BELTS),
+      ];
+    }),
     part(cyl(THREE, 0.068, 0.082, 0.085, 12, 0, 0, 0, 1, 1.05), 0.86, 0.85, 0.80, T_COLLAR),
     part(box(THREE, 0.05, 0.05, 0.03, 0, -0.01, 0.082), 0.25, 0.45, 0.7, T_COLLAR),
     // A blanket held up between two hands
@@ -2004,16 +2047,32 @@ function both(THREE, g) {
 }
 // Along somebody who lies on his back, from the toes to the crown: height of a cloth over him, how far from the middle its ridge
 // runs (the legs), where it comes down, how deep it hangs between the ridges
-const OVER_HIM = [[0.10, 0.02, 0.10, 0.16, 0], [0.07, 0.30, 0.108, 0.18, 0.05], [0.02, 0.36, 0.110, 0.19, 0.09], [-0.05, 0.35, 0.108, 0.185, 0.09], [-0.09, 0.275, 0.102, 0.17, 0.06], [-0.15, 0.265, 0.102, 0.175, 0.052], [-0.30, 0.262, 0.102, 0.18, 0.056],
-  [-0.48, 0.265, 0.101, 0.21, 0.058], [-0.62, 0.265, 0.10, 0.285, 0.05], [-0.76, 0.28, 0.10, 0.335, 0.03], [-0.86, 0.29, 0.09, 0.335, 0.006], [-0.96, 0.302, 0.09, 0.335, 0], [-1.10, 0.295, 0.09, 0.34, 0], [-1.26, 0.292, 0.10, 0.34, 0], [-1.42, 0.27, 0.07, 0.31, 0],
-  [-1.50, 0.24, 0.03, 0.24, 0], [-1.58, 0.25, 0, 0.165, 0], [-1.66, 0.285, 0, 0.135, 0], [-1.75, 0.285, 0, 0.128, 0], [-1.84, 0.20, 0, 0.11, 0], [-1.93, 0.02, 0, 0.09, 0]];
+// The close spectator model has wider trousers and shoes than the
+// background figure. Leave room for both and taper below the ankles.
+const OVER_HIM = [
+  [.126, .008, .10, .216, 0], [.095, .212, .11, .229, .052],
+  [.061, .322, .11, .245, .064], [.018, .37, .11, .252, .06],
+  [-.053, .36, .11, .256, .075], [-.15, .306, .103, .25, .059],
+  [-.31, .262, .101, .242, .047], [-.48, .265, .101, .238, .058],
+  [-.62, .265, .10, .303, .05], [-.76, .28, .10, .343, .03],
+  [-.86, .29, .09, .35, .006], [-.96, .302, .09, .35, 0],
+  [-1.10, .302, .09, .35, 0], [-1.26, .304, .10, .348, 0],
+  [-1.42, .293, .09, .33, 0], [-1.5, .248, .05, .255, 0],
+  [-1.58, .25, 0, .165, 0], [-1.66, .285, 0, .135, 0],
+  [-1.75, .285, 0, .128, 0], [-1.84, .20, 0, .11, 0], [-1.93, .02, 0, .09, 0],
+];
 function overHim(x, z) {
   let i = 0; while (i < OVER_HIM.length - 2 && z < OVER_HIM[i + 1][0]) i++;
   const A = OVER_HIM[i], B = OVER_HIM[i + 1], q = Math.min(1, Math.max(0, (A[0] - z) / (A[0] - B[0]))), u = q * q * (3 - 2 * q), at = (k) => A[k] + (B[k] - A[k]) * u;
   const H = at(1), c = at(2), w = at(3), a = Math.abs(x), out = Math.min(1, Math.max(0, (a - 0.30) / 0.07));
   const y = a < c ? H - at(4) * (1 - (a / c) ** 2) ** 1.4 : a < w ? H * Math.sqrt(1 - ((a - c) / (w - c)) ** 2.4) : 0, flat = 0.014 - 0.085 * out * out * (3 - 2 * out); // tucked in at the edge
   const fold = Math.sin(z * 27 + x * 11) * Math.sin(z * 9 - x * 23) + 0.6 * Math.sin(x * 58 + z * 19) + 0.5 * Math.sin(z * 47 - x * 17);
-  return Math.max(y, flat + 0.022 * Math.exp(-(((a - w) / 0.035) ** 2)) * Math.min(1, H / 0.2)) + 0.0055 * fold;
+  // Loose fabric gathers between the straps. Use the very same
+  // ridges under each band, including the folded top edge.
+  const slack = Math.min(1, 9 * Math.min(Math.abs(z + .42), Math.abs(z + .92), Math.abs(z + 1.35)));
+  const tuck = Math.cos(32 * z + 4 * Math.sin(10 * x) + 1.5 * Math.sin(12 * z - 9 * x));
+  const ridges = (.005 + .005 * slack) * fold + .016 * slack * Math.max(tuck, 0) ** 2;
+  return Math.max(y, flat + .022 * Math.exp(-(((a - w) / .035) ** 2)) * Math.min(1, H / .2)) + ridges;
 }
 /** A cloth that lies on him: a blanket up to the chest, a sheet over all of him, a belt. */
 function drape(THREE, half, z0, z1, nz, up = 0) {
@@ -2250,11 +2309,17 @@ export class CrowdLife {
             ? "\nvec3 palmPosition = position;\nif (aAux.y > 0.5) posePalm(palmPosition, objectNormal);\n" : ""))
           .replace("#include <color_vertex>", "#include <color_vertex>\n" + color)
           .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + vertex);
+        if (pars === KIT_VERTEX_PARS && typeof shader.fragmentShader === "string") {
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying float vFabric;")
+            .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .94, vFabric);")
+            .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - vFabric;");
+        }
       };
       return m;
     };
     this._bodyMat = mkMat("ApexCrowdLifeBody2026_v5", { color: 0xffffff, roughness: 0.84, metalness: 0.02, vertexColors: true }, BODY_VERTEX_PARS, BODY_COLOR, BODY_VERTEX);
-    this._propMat = mkMat("ApexCrowdLifeProp2026_v4", { color: 0xffffff, roughness: 0.46, metalness: 0.18, vertexColors: true }, KIT_VERTEX_PARS, KIT_COLOR, KIT_VERTEX);
+    this._propMat = mkMat("ApexCrowdLifeProp2026_v5", { color: 0xffffff, roughness: 0.46, metalness: 0.18, vertexColors: true }, KIT_VERTEX_PARS, KIT_COLOR, KIT_VERTEX);
     this._balloonMat = mkMat("ApexCrowdLifeBalloon2026_v1", { color: 0xffffff, roughness: 0.24, metalness: 0.06, vertexColors: true });
     // These are filled at draw time, after the grid has chosen its visible meshes.
     this._bodyMat.userData.atOnce = this._propMat.userData.atOnce = true;
@@ -2349,7 +2414,7 @@ export class CrowdLife {
     } catch (error) { console.warn("[crowd-life] rescuers keep their simple bodies:", error); }
 
     if (scene && typeof scene.add === "function") scene.add(this._root);
-    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
+    this.casualties = new Casualties(this, { applyWorldAtmosphere, acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
     this._unbindMarshals = ambience?.userData?.bindMarshalSolids?.(this.casualties.solids);
   }
 
@@ -2594,6 +2659,7 @@ export class CrowdLife {
   dispose() {
     if (!this._enabled) return;
     this._unbindMarshals?.();
+    this.casualties.posts?.dispose();
     if (this._root.parent) this._root.parent.remove(this._root);
     this.figures?.dispose();
     for (const m of this._body) m.geometry.dispose();
@@ -3200,6 +3266,7 @@ export class CrowdLife {
   _giveBack(a, now = false) {
     if (!a.active || !a.taken) return;
     a.fixation = null;
+    a.lids = 0;
     a.taken = 0; a.own = false; a.spin = 0; a.moving = false;
     this._handProp(a, null, true); this._handProp(a, null, false);
     if (now) { this._freeActor(a); return; }
@@ -4552,7 +4619,9 @@ export class CrowdLife {
     if (!a) return;
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
-    a.hands = a.returnTo = null;
+    a.lids = 0;
+    a.railGrip = a.hands = a.returnTo = null;
+    a.loadingSteps = false;
     forgetContact(a);
     a.experience.reset();
     a.calling = a.hearAt = 0;
@@ -8500,7 +8569,11 @@ export class CrowdLife {
           continue;
         }
         a.lodAcc += dt;
-        if (!a.inView && a.posed && !attached && !security && a.dist > 12) {
+        // One end can be outside the camera while the other end of
+        // the same board is visible. Keep the patient and both sets
+        // of hands on the current prop, including their shadows.
+        const aboard = a.railGrip || a.taken === 1 && a.lift > .05;
+        if (!a.inView && a.posed && !attached && !security && !aboard && a.dist > 12) {
           // A responder can walk in and out of the picture while
           // carrying something. Keep the stride on its way, including
           // the final settling step. A parked responder needs no work.
@@ -8511,7 +8584,7 @@ export class CrowdLife {
             continue;
           }
         }
-        if (a.dist > 70 && a.posed && !security && ((i & 1) !== lodFrame)) continue;
+        if (a.dist > 70 && a.posed && !security && !aboard && ((i & 1) !== lodFrame)) continue;
         // Gesture velocities need a finite sample interval even for the
         // first still of a paused replay. The actor's clock stays frozen.
         this._evalPose(a, a.lodAcc || 1 / 60);
@@ -8544,7 +8617,7 @@ export class CrowdLife {
       a.simple = false; a.figT = this._time;
       this._simple(a, false);
     }
-    F.pose(a.fig, a.fr, F_PELV, F_ROOT, a.fin, a.leftHand, a.rightHand, (a.tgt[HY] - a.fin[HY]) * 1.6, (a.fin[HP] - a.tgt[HP]) * 1.6, clamp(this._time - a.figT, 0, 0.5), a.tread.leg, F_BASE, true, a.fixation ?? (a.tracking ? a.sight : null), a.tracking || !!(a.fixation && a.balance));
+    F.pose(a.fig, a.fr, F_PELV, F_ROOT, a.fin, a.leftHand, a.rightHand, (a.tgt[HY] - a.fin[HY]) * 1.6, (a.fin[HP] - a.tgt[HP]) * 1.6, clamp(this._time - a.figT, 0, 0.5), a.tread.leg, F_BASE, true, a.fixation ?? (a.tracking ? a.sight : null), a.tracking || !!(a.fixation && a.balance), a.lids);
     if (a.speaking) F.talk(a.fig);
     a.figT = this._time;
   }
@@ -8559,7 +8632,9 @@ export class CrowdLife {
       if (!p.active) continue;
       const thing = p.sub === T_STRETCHER ? THING.STRETCHER : p.sub === T_CUTTER ? THING.CUTTER : p.sub === T_BAG ? THING.BAG : -1;
       if (thing < 0) continue;
-      const show = this._held(p, all) && !F.thing(thing, this._propArr[P_KIT], i * 16, p.cab ? p : null) || !F.ready ? p.sub : -9; // no simple shape has this number
+      const held = this._held(p, all);
+      const fine = held && F.thing(thing, this._propArr[P_KIT], i * 16, p.cab ? p : null);
+      const show = !F.ready || (held && !fine) ? p.sub : fine && p.sub === T_STRETCHER ? T_ENDS : -9;
       if (at.array[i * 4] !== show) { at.array[i * 4] = show; at.needsUpdate = true; }
     }
     for (let i = 0; i < MAX_ACTORS; i++) { const a = this._actors[i]; if (a.active && a.fig >= 0 && a.act === A_RADIO && !a.own && a.propL < 0) F.radio(a.fig); }
@@ -9262,9 +9337,11 @@ export class CrowdLife {
     const G = a.tread;
     const rail = a.railSlot >= 0 && this._vigs[a.vig]?.type === V_PIT_HIGHFIVE ? this._vigs[a.vig] : null;
     G.sideStep = rail?.phase === 3 && !a.panicStage && !a.dodge;
-    // Keep ordinary turns separate from timed or supported steps.
-    G.walkRoute = a.routeD > 0 && !a.cast && !a.own && !a.set && !a.taken && !a.dodge &&
-      !a.panicStage && a.railSlot < 0 && a.stand < 0 && !isRescueRole(a.role);
+    // The cot rolls on its own frame at the loading table. Let both
+    // carriers take inside steps as they turn around the door leaves.
+    G.loadingSteps = a.loadingSteps;
+    G.walkRoute = a.loadingSteps || (a.routeD > 0 && !a.cast && !a.own && !a.set && !a.taken && !a.dodge &&
+      !a.panicStage && a.railSlot < 0 && a.stand < 0 && !isRescueRole(a.role));
     G.clock(a.x, a.z, a.yaw, a.scale, dt);
     // Only standing spectators with their hands free. Seated, working,
     // scripted and emergency poses keep their own timing and contacts.
@@ -11043,6 +11120,7 @@ export class CrowdLife {
       this.medical?.supportHelmet?.(a, F_TORSO);
     }
     a.cupWrist.fill(0);
+    if (a.railGrip && a.own && a.taken === 2) reachRails(a, F_TORSO);
     if (a.kitGrip && a.own && !a.taken && !a.dodge) reachKit(a, a.kitGrip);
     if (a.propR >= 0 && a.cast && !a.dodge && !a.taken && !a.panicStage) {
       const bag = this._props[a.propR];

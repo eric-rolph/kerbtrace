@@ -678,6 +678,166 @@ describe("a driver who cannot leave the car", () => {
   });
 });
 
+describe("public transport after triage", () => {
+  it("keeps both end grips on a detailed stretcher and restores the whole prop on fallback", () => {
+    const { cl, C } = rig(), kind = C.kitKind;
+    const bed = cl._props[cl._allocProp(kind, -1, 0, C.kits.STRETCHER)];
+    bed.zeroed = false;
+    const kit = cl._propKit[kind].array;
+    const geometry = cl._propMesh[kind].geometry;
+    const aux = geometry.getAttribute("aAux"), pos = geometry.getAttribute("position");
+    const original = cl.figures;
+    cl.figures = { ready: true, thing: () => true };
+    cl._things(true);
+    const ends = kit[bed.idx * 4];
+    expect(ends).not.toBe(bed.sub);
+    for (const end of [-1, 1]) {
+      const xs = [];
+      for (let i = 0; i < aux.count; i++) {
+        if (aux.getX(i) === ends && Math.abs(pos.getZ(i) + .92 - end * 1.113) < .02)
+          xs.push(pos.getX(i));
+      }
+      expect(Math.min(...xs)).toBeCloseTo(-.27, 3);
+      expect(Math.max(...xs)).toBeCloseTo(.27, 3);
+    }
+    cl.figures.thing = () => false;
+    cl._things(true);
+    expect(kit[bed.idx * 4]).toBe(C.kits.STRETCHER);
+    cl.figures = original;
+    cl.dispose();
+  });
+
+  it("loads either end first, stays on the poles and keeps everyone visible through the last door", () => {
+    const { R, C } = crowdedScene();
+    const lodged = new Set(), loaded = new Set(), left = new Set();
+    const held = new Set(), orientations = new Set();
+    const closes = [0, 0];
+    let hinge = 0, stale = 0, boots = 1, checked = 0, high = 0, low = 1;
+    let hop = 0, kick = 0, trail = 0;
+    const carrier = new Person();
+    const pt = new THREE.Vector3(), handle = new THREE.Vector3();
+    let worst = 0, drift = 0, progress = 0, unsafe = 0;
+    // Budget the slower final turn, both handles and the pause
+    // after the operators have stepped clear.
+    run(R, 165, () => {
+      for (const v of C.posts?.bays || []) {
+        if (v.phase === "off") continue;
+        if (v.speed && v.door || v.loaded && v.owner) unsafe++;
+        if (v.speed) for (const a of R.cl._actors) {
+          if (a.active && Math.abs((a.x - v.x) * v.c - (a.z - v.z) * v.s) < v.spec.W / 2 + .23 &&
+              Math.abs((a.x - v.x) * v.s + (a.z - v.z) * v.c) < v.spec.L / 2 + .23) unsafe++;
+        }
+        const h = v.owner;
+        if (h?.phase === K.SLIDE) {
+          orientations.add(h.back);
+          if (h.a.lids !== (h.state >= STATE.STILL ? 1 : 0)) unsafe++;
+          if (h.kit >= 0 && h.belts >= 0) {
+            const height = id => R.cl._propKit[C.kitKind].array[R.cl._props[id].idx * 4 + 3];
+            const chest = height(h.kit);
+            if (height(h.belts) !== chest || !h.signs.breathing && chest !== 0) unsafe++;
+            high = Math.max(chest, high);
+            low = Math.min(chest, low);
+          }
+          if (!h.a.active || h.bed < 0 || !h.boarding.secured && v.door < 1) unsafe++;
+          if (h.t >= 6.5) {
+            // Recover the stretcher centre from the visible prop and
+            // transform it into the loading table's pitched frame.
+            const bed = R.cl._props[h.bed], o = bed.idx * 16;
+            const mat = R.cl._propArr[bed.kind];
+            const p = new THREE.Vector3().fromArray(mat, o + 12);
+            p.addScaledVector(new THREE.Vector3().fromArray(mat, o + 8), -.92);
+            p.applyMatrix4(v.skin.origin.clone().invert());
+            drift = Math.max(drift, p.distanceTo(new THREE.Vector3(-.20, 1.065, -1.60)));
+            lodged.add(h.id);
+          }
+          // An end leaving the camera must not leave that person in
+          // the previous frame, including their cast shadow.
+          if (h.a.lodAcc) stale++;
+          const b = h.boarding;
+          if (b.secured && v.door > 0 && v.door < 1) {
+            progress++;
+            for (const [i, side] of [[0, 1], [1, -1]]) {
+              if (v.doors[i + 2] <= .01 || v.doors[i + 2] >= .99) continue;
+              const operator = side === b.near ? b.first : b.last;
+              if (!operator?.active || !operator.railGrip) { unsafe++; continue; }
+              const j = side > 0 ? 69 : 57;
+              pt.fromArray(operator.fr, j);
+              handle.set(side * .095, 1.22, -2.99).applyMatrix4(v.skin.bones[7 + i].matrixWorld);
+              hinge = Math.max(hinge, handle.distanceTo(pt));
+              // Inspect both finished soles in the ground frame. A
+              // planted toe can hide a very high heel on the other leg.
+              const f = operator.fr;
+              let bottom = Infinity;
+              for (const o of [72, 84]) for (const z of [-.055, .115, .19]) {
+                const y = z === .19 ? -.0825 : -.097;
+                const at = j => f[o+9+j] + y * f[o+3+j] + z * f[o+6+j];
+                const air = at(1) - R.cl._floor(operator, at(0), at(2));
+                if (z < 0) kick = Math.max(kick, air);
+                bottom = Math.min(bottom, air);
+              }
+              hop = Math.max(hop, bottom);
+              // Both heels can be down while the pelvis gets too far
+              // ahead. Measure to the segment connecting the ankles.
+              const x = f[81] - f[93], z = f[83] - f[95];
+              const dx = f[21] - f[93], dz = f[23] - f[95];
+              const u = Math.max(0, Math.min(1, (dx * x + dz * z) / (x * x + z * z || 1)));
+              trail = Math.max(trail, Math.hypot(dx - u * x, dz - u * z));
+              closes[i]++;
+            }
+          }
+        }
+        if (h?.phase === K.CARRY || h?.phase === K.SLIDE) {
+          for (const job of [K.MEDIC2, K.BEARER]) {
+            const a = h.who[job].a, g = a.railGrip;
+            if (h.phase === K.SLIDE && h.t > .05 && a.posed) {
+              readPerson(R.cl, a, carrier);
+              const p = carrier.C;
+              boots = Math.min(boots, segSeg(p, 12 * 7, p, 15 * 7) - p[12 * 7 + 6] - p[15 * 7 + 6]);
+              checked++;
+              if (!a.loadingSteps) unsafe++;
+            }
+            if (!a.posed || !g) continue;
+            for (const i of [0, 4]) if (g[i+3] === 1) {
+              const j = i ? 69 : 57;
+              worst = Math.max(worst, Math.hypot(a.fr[j] - g[i], a.fr[j+1] - g[i+1], a.fr[j+2] - g[i+2]));
+              held.add(h.id);
+            }
+          }
+        }
+        if (v.loaded) {
+          loaded.add(v.unit.patient);
+          if (v.phase === "out") left.add(v.unit.patient);
+        }
+      }
+      if (left.size >= 2 && orientations.size === 2) return false;
+    });
+    expect(unsafe).toBe(0);
+    expect(orientations.size).toBe(2);
+    expect(checked).toBeGreaterThan(500);
+    expect(low).toBeLessThan(.001);
+    expect(high).toBeGreaterThan(.011);
+    expect(boots).toBeGreaterThan(0);
+    expect(hop).toBeLessThan(.02);
+    expect(kick).toBeLessThan(.21);
+    expect(trail).toBeLessThan(.33);
+    expect(progress).toBeGreaterThan(20);
+    expect(stale).toBe(0);
+    expect(Math.min(...closes)).toBeGreaterThan(60);
+    expect(hinge).toBeLessThan(.092);
+    expect(worst).toBeLessThan(.028);
+    expect(drift).toBeLessThan(.002);
+    expect(left.size).toBeGreaterThanOrEqual(2);
+    for (const id of left) {
+      expect(held.has(id) && lodged.has(id) && loaded.has(id)).toBe(true);
+    }
+    const meshes = C.posts.bays.flatMap(v => v.skin ? [v.skin.mesh] : []);
+    R.cl.reset();
+    expect(C.posts).toBeNull();
+    expect(meshes.every(m => !m.parent)).toBe(true);
+    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps || a.tread?.pushDoor || a.lids)).toBe(false);
+  });
+});
+
 describe("privacy and reinforcement", () => {
   function scene() {
     const R = rig("gp", 9), p = meadow(R, 40, 8);
@@ -688,6 +848,33 @@ describe("privacy and reinforcement", () => {
       { seed: 18 + i * 7, region: i % 5, ais: i < 3 ? 6 : 4, vx: 0, vz: 0 });
     return { R, p, place };
   }
+  it("opens a blocked approach without breaking another team's care or support", () => {
+    const R = rig("gp", 9), { C } = R, p = meadow(R, 40, 8);
+    camera(R, p, 14); run(R, .2);
+    const h = C.place(STATE.STILL, p.x, p.z + 1.32, { seed: 11, region: 1, ais: 4 });
+    C.response.peak = 2;
+    const [medic, witness] = C.help;
+    Object.assign(medic, { on: true, h, service: true, job: K.MEDIC2,
+      a: { ...p, z: p.z - 1.9 }, gx: p.x, gz: p.z });
+    const other = { on: true, h: {}, service: true, job: K.WATCH, phase: 1,
+      a: { ...p, x: p.x + .2 }, k: 0, mate: null, pause: null };
+    const blocked = change => {
+      Object.assign(witness, other, change);
+      medic.gx = p.x; medic.gz = p.z;
+      C._otherSide(medic, h);
+      return witness.phase === 1;
+    };
+    for (const role of [{ job: K.AID }, { k: 1 }, { mate: {} }, { pause: {} },
+      { a: { ...other.a, experience: { contact: {} } } }]) expect(blocked(role)).toBe(true);
+    R.cl._hazards.push({ ...p, active: true, level: 1, radius: 2.5 });
+    expect(blocked({})).toBe(true);
+    R.cl._hazards.pop();
+    expect(blocked({})).toBe(false);
+    expect(witness.a).toBe(other.a);
+    expect(Math.abs(witness.gx - p.x)).toBeGreaterThan(1.3);
+    expect(witness.v).toBeLessThan(1.5);
+  });
+
   it("plants distinct screens between the bank and each of two treatment spots", () => {
     const { R, place } = scene();
     const h = [place(0), place(1)];

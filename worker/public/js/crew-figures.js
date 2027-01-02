@@ -758,7 +758,7 @@ worldPosition = figHere;
   }
 
   /** @param pelvis frame of the pelvis (12 numbers at o), @param P the 20 angles, @param root frame at the feet (12 numbers at q), @param legs and base: see bones() */
-  pose(i, frames, o, q, P, handL, handR, gazeX, gazeY, dt, legs = null, base = -1, handsReady = false, target = null, balance = !!target) {
+  pose(i, frames, o, q, P, handL, handR, gazeX, gazeY, dt, legs = null, base = -1, handsReady = false, target = null, balance = !!target, lids = 0) {
     const r = this.rows[i], f = this._f, d = this.data, B = this._rest, k = handsReady || r.fresh ? 1 : 1 - Math.exp(-9 * dt);
     for (let n = 0; n < 12; n++) f[n] = frames[o + n];
     const s = Math.hypot(frames[q + 3], frames[q + 4], frames[q + 5]) || 1;
@@ -805,7 +805,7 @@ worldPosition = figHere;
     }
     const j = r.fresh ? 1 : 1 - Math.exp(-28 * dt), l = (i * WIDE + LOOK + 3) * 4;
     r.gx += (clamp(gazeX + drift * (r.jx || 0), -1, 1) - r.gx) * j; r.gy += (clamp(gazeY + drift * (r.jy || 0), -1, 1) - r.gy) * j;
-    d[l] = r.gx; d[l + 1] = r.gy; d[l + 2] = Math.max(r.squint, r.blink < 0 ? 1 - Math.abs(r.blink + 0.085) / 0.085 : 0);
+    d[l] = r.gx; d[l + 1] = r.gy; d[l + 2] = Math.max(lids, r.squint, r.blink < 0 ? 1 - Math.abs(r.blink + 0.085) / 0.085 : 0);
     r.time += dt; r.talk = Math.max(0, r.talk - dt * 5); d[l + 8 - 1] = r.talk;
     r.on = true; r.fresh = false; this._dirty = true;
   }

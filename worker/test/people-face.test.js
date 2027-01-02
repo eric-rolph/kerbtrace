@@ -36,6 +36,19 @@ it("keeps each blink paired, brief, deterministic and out of step with neighbour
   assert.equal(blink(0.5, undefined), 0);
 });
 
+it("holds a patient's lids still through a handover and frees them on reuse", () => {
+  const p = new Float32Array(16);
+  const a = { own: true, taken: 1, lids: 1, seed: .81, actT: .65 };
+  faceCue(a, null, p, 8);
+  assert.deepEqual([p[11], p[15]], [0, 1]);
+  a.lids = .375;
+  faceCue(a, null, p, 8);
+  assert.equal(p[15], .375);
+  a.taken = 0;
+  faceCue(a, null, p, 8);
+  assert.equal(p[15], 0);
+});
+
 it("works the jaw only for a matching action, never with a straw against the lips", () => {
   const pose = new Float32Array(12).fill(1);
   const a = { seed: 0.4, actT: 0.31, act: 73 };

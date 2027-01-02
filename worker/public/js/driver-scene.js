@@ -1526,7 +1526,9 @@ class Actor {
     m.air.to(0.6, 2);
     m.onFeet(0.9);
     m.bend(0.05, 0, 0, 0.9);
-    this.arms(0.7);
+    // Lift the palms off the edge of the sidepod before the arms
+    // hang down, particularly when the verge is below the car.
+    for (let i = 0; i < 2; i++) m.rest(i, .7 + .06 * i, { arc: [0, .10, 0] });
     yield 0.8;
     m.lookAt(AT.CAR, 0, 0.2, this.pick(1.6, -1.6), 3);
     yield this.s(1.1);

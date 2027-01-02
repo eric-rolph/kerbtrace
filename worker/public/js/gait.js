@@ -85,6 +85,8 @@ export class Gait {
 
   reset() {
     this.walkRoute = false;
+    this.loadingSteps = false;
+    this.pushDoor = 0;
     this.cut = true;
     this.fixedLift = false;
     this.leaningIn = false;
@@ -391,6 +393,22 @@ export class Gait {
       // the landing heel scrub back towards the hips under load.
       const radius = Math.hypot(ox, oz);
       if (radius > .435 * s) oz *= 1 - smooth(1, 2.6, spin) * (1 - .435 * s / radius);
+    }
+    if (this.loadingSteps && this.U[j] <= 0) {
+      // On a sideways push the trailing boot may still be outside
+      // the hip. Land ahead of that toe instead of crossing ankles.
+      // At the end bar, allow for the angle of both soles at rest.
+      const px = this.X[j] - bx, pz = this.Z[j] - bz;
+      const side = g * (c * px - n * pz) / s, fore = (n * px + c * pz) / s;
+      const old = this.W[j] - yaw, angle = wd - yaw;
+      const reach = g * Math.sin(old), toe = g * Math.sin(angle);
+      const need = .128 + Math.max(HEEL * reach, TOE * reach) - Math.min(HEEL * toe, TOE * toe);
+      const pass = smooth(.14, .24, side) * (1 - smooth(-.19, -.06, fore));
+      const overlap = 1 - smooth(.18, .34, Math.abs(fore - oz / s));
+      const wide = Math.max(g * ox, Math.min(.29, side + need) * s);
+      ox = mix(ox, g * wide, overlap * (1 - pass));
+      const clear = fore + TOE * Math.cos(old) + .11 - HEEL * Math.cos(angle);
+      oz = mix(oz, Math.max(oz, Math.min(.27, clear) * s), pass);
     }
     let tx = bx + c * ox + n * oz, tz = bz - n * ox + c * oz;
     if (!this.NEW[i]) { // under way already: another place is reached by a bend, not by a jump
@@ -714,7 +732,11 @@ export class Gait {
         // Accelerating from a short step, both feet can already
         // trail the body before the next scheduled swing. Pick up
         // the rear one while the other can still carry the weight.
-        const urgent = this.walkRoute && behind > .475 && this.v > .75 * s && this.AGE[i] > .18 && this.AGE[j] > .027;
+        // With a hand pushing the door the hips turn inside the
+        // arc. Transfer earlier, before both boots trail the pelvis.
+        const shift = this.pushDoor > .85 && behind > .21 && this.v > .4 * s &&
+          this.AGE[i] > .135 && this.AGE[j] > .023;
+        const urgent = shift || this.walkRoute && behind > .475 && this.v > .75 * s && this.AGE[i] > .18 && this.AGE[j] > .027;
         const trailing = behind > .44 && this.AGE[i] > .30 && this.v > 1.05 * s &&
           (this.x - this.X[j]) * this.vx + (this.z - this.Z[j]) * this.vz > .15 * this.v * s;
         if ((away || caught) && this.U[j] >= 0) {
@@ -832,6 +854,13 @@ export class Gait {
       const turn = this.WT[i] - this.W0[i];
       this.W[i] = this.W0[i] + (this.walkRoute ? turn : wrap(turn)) * smooth(0.05, 0.9, u);
       this.P[i] = this._through(i, u, span / this.s);
+      if (this.pushDoor > 0) {
+        // Under load at the handle keep the moving boot low. Let the
+        // last planted toe unwind before limiting heel lift.
+        this.C[i] *= 1 - .5 * this.pushDoor;
+        const cap = Math.max(.21, this.P0[i] - .33);
+        this.P[i] = mix(this.P[i], Math.min(this.P[i], cap), this.pushDoor * smooth(0, .27, u));
+      }
       if (this.walkRoute && u > .5 && this.going) {
         // Transfer the load sooner if the supporting leg is at the
         // end of its reach. Keep the sole clear during the transfer.
@@ -1077,7 +1106,7 @@ export class Gait {
           const room = u > .5 ? mix(1, smooth(0, .046, this.C[i]), pivot * (1 - running)) : 1;
           flex = mix(.115, .142, this.run) * smooth(0, .23, u) * smooth(0, mix(.32, .23, running), 1 - u) * room;
         } else flex = (.024 + .052 * this.run) * smooth(0, .17, Math.min(u, 1 - u));
-        flex *= 1 - smooth(0, 1, this.bow);
+        flex *= (1 - .38 * this.pushDoor) * (1 - smooth(0, 1, this.bow));
         D = LONGEST - .5 * (margin + Math.sqrt(margin * margin + flex * flex));
       }
       if (D > LONGEST) { if (this.U[i] < 0 && D > LONGEST + 0.012) this.miss++; D = LONGEST; }

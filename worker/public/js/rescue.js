@@ -2368,6 +2368,24 @@ void main() {
       const x = w * (k === 1 ? hw + 0.02 : k === 2 && b ? b.x : hw + DOOR_CLEAR[0]), z = k < 3 ? bz : Math.min(bz, q[2] - DOOR_CLEAR[1]);
       W[k * 2] = v.x + cy * x + sy * z; W[k * 2 + 1] = v.z - sy * x + cy * z;
     }
+    // The last step puts them behind the door leaf. Between two
+    // parked vehicles they also need room to turn their shoulders
+    // and boots before walking back in. Shorten only that last step.
+    if (v.state === V_PARKED) {
+      for (const u of this.vehicles) {
+        if (u === v || u.state !== V_PARKED) continue;
+        const x = W[6] - u.x, z = W[7] - u.z;
+        const a = Math.cos(u.yaw), d = Math.sin(u.yaw);
+        const across = x * a - z * d, along = x * d + z * a;
+        const gap = Math.abs(across) - u.spec.W / 2;
+        if (gap >= .46 || Math.abs(along) > u.spec.L / 2 + .46) continue;
+        const gain = -w * (cy * a + sy * d) * Math.sign(across);
+        if (gain <= .55) continue;
+        const step = Math.min(.26, (.46 - gap) / gain);
+        W[6] -= step * w * cy; W[7] += step * w * sy;
+        break;
+      }
+    }
     O4[0] = v.yaw + w * (b ? b.turn : Math.PI / 2);
   }
   _doorFree(v, door) {

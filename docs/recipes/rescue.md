@@ -74,3 +74,25 @@ Still open, by how much one sees of it: hands at the car and at the stretcher mi
 - `upright` of a shot (away in medical-scenes.js) gives the walk with nearly straight knees. Do not switch it on where somebody is lifted or carried: 2 cm more height and the hands leave the rail (`helmet-contact.mjs`, `rescue-grips.mjs --banks`), and a walk in the shot before shifts the lift after it.
 - At the door of the medical car the hand lies on the near shoulder, not over the head: from beside the door an arm is 20 to 35 cm too short for the head, and closer stands the car. Look at shoulder, hand and target in numbers before moving anybody.
 - A door that somebody pushes follows his hand (`door.v` in medical-ride.js), not a clock.
+
+## Spectator transport
+
+Can the team leave the enclosure together with both doors secured? From `worker` run
+`node node_modules/vitest/vitest.mjs run test/casualties.test.js test/spectator-posts.test.js`.
+Follow the GP fixture from dispatch to departure. Check the actual hand and door matrices after gait, the stretcher centre in the sprung vehicle frame, both ends first and a blocked lane. A moving vehicle touching a person, an open door at departure or an abandoned patient fails the check. The 2 mm deck tolerance checks a rigid transform. It says nothing about how a hand looks.
+
+- The packed stretcher has two long handles and no tube between them. Keep the simple end tubes and head pad visible even on a detailed cot. View the turn from above, then look through the rear doors.
+- Freeze the circuit fleet's clock and check a spectator transfer at dusk. Its beacons must keep flashing and the work strip must light the crew until the doors shut.
+- Run `node tools/crew_clip.mjs --runs 32 --tracks club,gp` from the repository root. Reverse the circuit order for a different set of cases. The order changes both the seed and which circuit receives each case.
+
+2 January 2027, e4727283. During two twelve-person GP layouts at 24, 30, 60 and 120 Hz all 25 local vehicles left loaded. No moving contacts or full grip errors over 20 mm in 164,612 samples. Lowering the poles another 22 mm caused 1,098 misses in the same test. These are local scene checks. A safe lane is not available at every location.
+
+### Hand-off at the rear doors
+
+Start on a grade with the loading table off centre. Watch the first change of grip, both wheel pairs, the last door swing and the feet of both carriers. The operator on the far side may be hidden by the bodywork. Take one view from beside the cot and one from inside, using the vehicle's bank and pitch for the cabin view.
+
+- Run `spectator-cot`, `spectator-posts`, `casualties`, `people-face` and `crew-clearance` in the worker tests. Check both ends leading. A caster needs the height under that wheel, even in a bench scene.
+- Support the cot until the first roller is on the table. Fold each pair independently. The crew slows down over the two catches. Check the centres against ground and deck through both folds. See the [manufacturer's loading illustrations](https://www.ferno.com/getattachment/48f4d334-7489-4f48-9c58-5ad30079789d/um_inx-users-en-latest.pdf?lang=en-US#page=19) for how the load passes to the vehicle. The model and linkage here are original.
+- Use the ankle frames for contact. The two boots can project across one another on a turn but still clear. Turn tests need low frame rates too. Start the last step from the offset table. A fixed point at the rear doors caused a 4 mm overlap at 90 Hz.
+- Check the heel and ball of each foot as the door turns. With one sole still touching, the other heel rose 30 cm. Six timings on the GP slope gave the best pair of steps at 4.6 seconds for both doors. Peak lift fell to 17.4 cm at 24, 30, 60 and 120 Hz. Measure the actual soles again after a change to gait. The boot shadows follow the heel and toe separately.
+- Check the attendant's right glove on the cabinet rail and left glove on the cot at seat height. Keep the covers and webbing together. Check the spectator lids through `people-face.js` and staff through `crew-figures.js`. Each uses a different head. Reuse the actors afterwards.
