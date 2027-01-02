@@ -158,10 +158,10 @@ export const CLASS_CARS = Object.freeze({
     // what the driver has before them, metres over the road: [x, y, z, tilt, ...]. Bone 9 is the steering wheel, 10 the lever
     cockpit: { eye: [0.355, 1.045, -0.34], wheel: [0.355, 0.790, 0.085, 0.34, 0.158], lever: [0.035, 0.40, 0.10], dash: [0.355, 0.836, 0.2565, 0.16, 0.160, 0.092], mirror: [0.06, 1.092, -0.040, 0.365, 0.050], side: [0.905, 0.935, 0.369, 0.150, 0.090] }, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
   falken: gtSpec("falken", 4.60, 2.51, { body: 0xe3e5e2, band: 0x16508c, ink: 0x14171a, pin: 0xd23a1e, n: 92, team: "AURACH" }),
-  lupo: gtSpec("lupo", 4.63, 2.66, { body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESSARO" }),
-  toro: gtSpec("toro", 4.63, 2.65, { body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "VANTOR" }),
-  bison: gtSpec("bison", 4.81, 2.72, { body: 0x17356e, band: 0xe9e8e2, ink: 0xe9e8e2, pin: 0xc42820, n: 64, team: "STRATTON" }),
-  lance: gtSpec("lance", 4.74, 2.72, { body: 0xe6b012, band: 0x17191c, ink: 0x15181b, pin: 0xf0f0ea, n: 81, team: "CARROW" }),
+  lupo: gtSpec("lupo", 4.63, 2.66, { body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESVARO" }),
+  toro: gtSpec("toro", 4.63, 2.65, { body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "TORAVENTO" }),
+  bison: gtSpec("bison", 4.81, 2.72, { body: 0x17356e, band: 0xe9e8e2, ink: 0xe9e8e2, pin: 0xc42820, n: 64, team: "STRAXTON" }),
+  lance: gtSpec("lance", 4.74, 2.72, { body: 0xe6b012, band: 0x17191c, ink: 0x15181b, pin: 0xf0f0ea, n: 81, team: "LARRICK" }),
   sabre: gtSpec("sabre", 4.77, 2.70, { body: 0x8c1420, band: 0xe8e6df, ink: 0xf2f2ee, pin: 0x14171a, n: 63, team: "NORWICK" }),
   isen: gtSpec("isen", 4.92, 2.86, { body: 0x1c1f24, band: 0xd9541a, ink: 0xe9e8e2, pin: 0xe9e8e2, n: 32, team: "ISENAU" }),
 });

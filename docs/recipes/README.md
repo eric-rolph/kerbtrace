@@ -11,6 +11,7 @@ How we find things out, so that nobody has to invent it twice. One page per subj
 | Sound: does it fit what happens? | [sound.md](sound.md) |
 | Rescue crews: seats, doors, and nobody run over | [rescue.md](rescue.md) |
 | Rescue vehicles: building, photographing, hydraulics that stay attached | [vehicles.md](vehicles.md) |
+| Race cars in detail, inside and out: the workshop `tools/carshop` | [cars.md](cars.md) |
 | Race weekend: qualifying in rounds | [weekend.md](weekend.md) |
 | A career: seasons, teams, contracts, messages | [campaign.md](campaign.md) |
 | Rules of a race: Arcade, Sport, Grand Prix and single rules | [rules.md](rules.md) |
