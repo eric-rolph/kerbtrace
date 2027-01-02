@@ -2984,6 +2984,10 @@ export class Lighting {
       }
       for (const { x, y, z, n } of cells.values()) if (n >= 12) strips.push({ pos: new THREE.Vector3(x / n, y / n + 7, z / n), color: STAND_LIGHT, normal: NO_SIDE, level: 1, reach: STAND_REACH, power: STAND_POWER, own: true });
     }
+    // Festoon lights, booth and ride share the stand channel, away from the racing surface.
+    for (const l of this.scene.children.find((o) => o.userData.fairground)?.userData.fairground.pools ?? []) {
+      strips.push({ pos: new THREE.Vector3(l.x, l.y, l.z), color: STAND_LIGHT, normal: NO_SIDE, level: 1, reach: l.reach, power: l.power, own: true, rise: 3 });
+    }
     // The street lamps of a town light the people who stand below them (ground and walls have a map of their own for it, street-city.js)
     for (const l of this.scene.children.find((o) => o.userData.layout)?.userData.layout.city?.lamps ?? []) {
       if (!track?.center?.some((c) => Math.abs(c[0] - l.x) < 26 && Math.abs(c[2] - l.z) < 26)) continue; // those by the circuit

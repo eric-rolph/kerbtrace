@@ -7,6 +7,8 @@
 
 import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere, atmoCacheKey, WORLD_ATMO } from "./lighting.js";
+import { deckParty, pitchOf, weekendOf } from "./race-weekend.js";
+import { fairLanes, picnicSeats, poleRows } from "./trackside-fair.js";
 import { createJumbotronKit } from "./info-boards.js";
 import { CAR_SHEET, CARS, carShell, onSheet } from "./trackside-cars.js";
 import { carSheet } from "./trackside-tex.js";
@@ -188,7 +190,8 @@ const HIPS = { LR: -0.59, LA: 0.27, LE: 1.67, LT: 0.14 };
 const TONGS = { RR: 0.52, RA: -0.14, RE: 0.77, RT: 0.12 };
 const CROSS = { LR: 0.42, LA: 0.04, LE: 1.69, LT: 1.28, RR: 0.34, RA: 0.04, RE: 1.50, RT: 1.32 }; // level forearms, the left one on top
 const DRINK_DOWN = { RR: 0.25, RA: 0.12, RE: 1.35, RT: 0.25 };
-const DRINK_UP = { RR: 1.45, RA: 0.30, RE: 2.15, RT: 0.75, HP: -0.10 };
+// The rolled lip meets the mouth in the seated and standing clips.
+const DRINK_UP = { RR: 1.014, RA: 0.02, RE: 2.289, RT: 0.465, HP: 0.165 };
 
 const CHAT_KEYS = [
   [0, { ...HANG, ...HIPS }],
@@ -229,7 +232,7 @@ const CLIPS = [
   ["queue", 11, 33, [[0, { ...HANG }], [2.4, { ...HANG, SR: -0.04, KL: 0.18, HL: 0.10, HY: 0.45 }], [4.2, { ...HANG, SR: 0.02, HY: 0.0 }], [5.4, { ...CROSS, SB: -0.03 }], [8.2, { ...CROSS, SB: -0.02, HY: -0.5 }], [9.6, { ...HANG, KR: 0.18, HR: 0.10, SR: 0.04 }]]],
   ["eatstand", 7.0, 35, [[0, { SB: 0.06, HP: 0.12, LR: 0.19, LA: -0.05, LE: 1.21, LT: 0.26, RR: 0.35, RE: 1.5, RT: 0.4 }], [2.2, { SB: 0.06, HP: 0.25, LR: 0.19, LA: -0.05, LE: 1.21, LT: 0.26, RR: 0.35, RE: 1.4, RT: 0.5 }], [3.0, { SB: 0.08, HP: 0.10, LR: 0.20, LE: 1.21, LT: 0.26, RR: 1.45, RA: 0.36, RE: 2.24, RT: 0.95 }], [4.0, { SB: 0.08, HP: 0.12, LR: 0.20, LE: 1.21, LT: 0.26, RR: 1.45, RA: 0.36, RE: 2.24, RT: 0.95 }], [5.0, { SB: 0.05, HP: 0.05, LR: 0.19, LA: -0.05, LE: 1.21, LT: 0.26, RR: 0.35, RE: 1.4, RT: 0.4 }]]],
   ["sitEat", 10, 50, [[0, { ...SITTING, SB: 0.22, HP: 0.35, LR: 0.35, LA: 0.18, LE: 1.71, LT: 0.24, RR: 0.48, RA: 0.12, RE: 1.65, RT: 0.35 }], [2.6, { ...SITTING, SB: 0.24, HP: 0.42, LR: 0.38, LA: 0.18, LE: 1.66, LT: 0.24, RR: 0.55, RA: 0.12, RE: 1.55, RT: 0.35 }], [3.4, { ...SITTING, SB: 0.26, HP: 0.18, LR: 0.46, LA: 0.20, LE: 1.70, LT: 0.30, RR: 1.40, RA: -0.06, RE: 2.25, RT: 0.70 }], [4.6, { ...SITTING, SB: 0.26, HP: 0.20, LR: 0.46, LA: 0.20, LE: 1.70, LT: 0.30, RR: 1.40, RA: -0.06, RE: 2.25, RT: 0.70 }], [5.6, { ...SITTING, SB: 0.18, HP: 0.05, HY: 0.45, LR: 0.38, LA: 0.18, LE: 1.66, LT: 0.24, RR: 0.5, RA: 0.12, RE: 1.62, RT: 0.35 }], [8.4, { ...SITTING, SB: 0.16, HP: 0.02, HY: 0.5, LR: 0.38, LA: 0.18, LE: 1.66, LT: 0.24, RR: 0.62, RA: 0.2, RE: 1.35, RT: 0.3 }]]],
-  ["sitTalk", 9.0, 36, [[0, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.42, RA: 0.14, RE: 1.58, RT: 0.35, HY: -0.4 }], [2.2, { ...SITTING, SB: 0.08, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.85, RA: 0.25, RE: 1.25, RT: 0.1, HY: -0.45, HP: -0.05 }], [3.2, { ...SITTING, SB: 0.12, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.6, RA: 0.15, RE: 1.55, RT: 0.3, HY: -0.4 }], [5.2, { ...SITTING, SB: 0.16, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, ...DRINK_UP }], [6.2, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, ...DRINK_UP }], [7.4, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.42, RA: 0.14, RE: 1.58, RT: 0.35, HY: 0.2 }]]],
+  ["sitTalk", 9.0, 36, [[0, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.56, RA: 0.18, RE: 1.78, RT: 0.25, HY: -0.4 }], [2.2, { ...SITTING, SB: 0.08, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.85, RA: 0.25, RE: 1.25, RT: 0.1, HY: -0.45, HP: -0.05 }], [3.2, { ...SITTING, SB: 0.12, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.62, RA: 0.15, RE: 1.66, RT: 0.26, HY: -0.4 }], [5.2, { ...SITTING, SB: 0.16, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, ...DRINK_UP }], [6.2, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, ...DRINK_UP }], [7.4, { ...SITTING, SB: 0.14, LR: 0.45, LA: 0.18, LE: 1.55, LT: 0.4, RR: 0.56, RA: 0.18, RE: 1.78, RT: 0.25, HY: 0.2 }]]],
   ["chair", 14, 42, [[0, { ...LOUNGE, LR: -0.21, LA: 0.30, LE: 1.33, LT: 0.42, RR: -0.20, RA: 0.20, RE: 1.36, RT: 0.10 }], [5.5, { ...LOUNGE, LR: -0.21, LA: 0.30, LE: 1.33, LT: 0.42, RR: -0.20, RA: 0.20, RE: 1.36, RT: 0.10, HY: 0.25 }], [6.6, { ...LOUNGE, LR: -0.21, LA: 0.30, LE: 1.33, LT: 0.42, RR: 1.05, RA: 0.25, RE: 2.25, RT: 0.7, HP: 0.02 }], [7.8, { ...LOUNGE, LR: -0.21, LA: 0.30, LE: 1.33, LT: 0.42, RR: 1.05, RA: 0.25, RE: 2.25, RT: 0.7, HP: 0.02 }], [9, { ...LOUNGE, LR: -0.21, LA: 0.30, LE: 1.33, LT: 0.42, RR: -0.20, RA: 0.20, RE: 1.36, RT: 0.10, HY: -0.2 }]]],
   ["rope", 9.0, 27, [[0, { SB: 0.16, LR: 0.62, LA: 0.18, LE: 0.55, RR: 0.62, RA: 0.18, RE: 0.55, KL: 0.10, HL: 0.02 }], [3.4, { SB: 0.20, LR: 0.66, LA: 0.18, LE: 0.55, RR: 0.66, RA: 0.18, RE: 0.55, SR: 0.03, KR: 0.20, HR: 0.12, HY: 0.35 }], [6.4, { SB: 0.17, LR: 0.63, LA: 0.18, LE: 0.55, RR: 0.63, RA: 0.18, RE: 0.55, SR: -0.03, KL: 0.18, HL: 0.10, HY: -0.4 }]]],
   ["toss", 4.4, 44, [[0, { RR: 0.75, RE: 1.35, LR: 0.7, LE: 1.4, KL: 0.15, KR: 0.15, HL: 0.1, HR: 0.1 }], [0.6, { SY: 0.45, SB: -0.08, RR: 2.75, RA: 0.44, RE: 1.55, LR: 1.09, LE: 0.67, LT: 0.6, HR: -0.12, KR: 0.25 }], [0.85, { SY: -0.35, SB: 0.18, RR: 1.80, RA: -0.15, RE: 0.5, RT: 0.3, LR: 0.2, LE: 0.6, HL: 0.25, KL: 0.2 }], [1.3, { SY: -0.15, SB: 0.10, RR: 0.6, RE: 0.4, LR: 0.2, LE: 0.5 }], [2.9, { RR: 0.72, RE: 1.3, LR: 0.72, LE: 1.3, KL: 0.25, KR: 0.25, HL: 0.16, HR: 0.16, RT: 0.26, LT: 0.23 }], [3.95, { SB: 0.05, RR: 0.9, RE: 1.2, LR: 0.9, LE: 1.2, RT: 0.26, LT: 0.23, KL: 0.3, KR: 0.3, HL: 0.2, HR: 0.2 }], [4.18, { SB: 0.08, RR: 0.72, RE: 1.42, LR: 0.72, LE: 1.42, RT: 0.26, LT: 0.23, KL: 0.35, KR: 0.35, HL: 0.22, HR: 0.22 }]]],
@@ -405,7 +408,32 @@ function personGeometry(low) {
       for (const [nn, tt] of F) { const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => v(m[0] + d[0] * ln * s + nn[0] * r + tt[0] * r * t, m[1] + d[1] * ln * s + nn[1] * r + tt[1] * r * t, m[2] + d[2] * ln * s + nn[2] * r + tt[2] * r * t, nn[0], nn[1], nn[2], g, 1, col, vari)); idx.push(q[0], q[1], q[2], q[0], q[2], q[3], q[0], q[2], q[1], q[0], q[3], q[2]); } };
     bar(H, [0.004, y + 0.04, 0.01], [0.004, y - 0.33, -0.06], 0.006, C_STEEL, 16 + P_TONGS); box(H, 0.004, y - 0.355, -0.066, 0.07, 0.09, 0.008, 1, C_STEEL, 16 + P_TONGS);
     bar(H, [0, y + 0.02, 0.0], [0, y - 0.05, -0.01], 0.010, C_BLACK, 16 + P_KNIFE); box(H, 0, y - 0.13, -0.022, 0.004, 0.17, 0.030, 1, C_STEEL, 16 + P_KNIFE);
-    { const ids = [], sd = 9; for (const [z, r] of [[-0.05, 0.028], [0.065, 0.038]]) for (let k = 0; k <= sd; k++) { const a = (k / sd) * TAU; ids.push(v(Math.cos(a) * r, y + 0.012 + Math.sin(a) * r, z + 0.02, Math.cos(a), Math.sin(a), 0, H, 1, C_CUP, 16 + P_CUP)); } for (let k = 0; k < sd; k++) idx.push(ids[k], ids[k + 1], ids[k + sd + 2], ids[k], ids[k + sd + 2], ids[k + sd + 1]); const c0 = v(0, y + 0.012, 0.075, 0, 0, 1, H, 1, C_WHITE, 16 + P_CUP); const rim = []; for (let k = 0; k < sd; k++) { const a = (k / sd) * TAU; rim.push(v(Math.cos(a) * 0.036, y + 0.012 + Math.sin(a) * 0.036, 0.075, 0, 0, 1, H, 1, C_WHITE, 16 + P_CUP)); } for (let k = 0; k < sd; k++) idx.push(c0, rim[k], rim[(k + 1) % sd]); }
+    // In elbow space the fingers close on (77.5, -331, 0) mm. This is
+    // the same grip centre as lifeGripCenter(-1, 1) on the detailed hands.
+    {
+      const option = 16 + P_CUP, steps = 12, u = .0775, h = -.28 - .331;
+      const loop = (z, radius, colour, top = false) => {
+        const ring = [];
+        for (let i = 0; i < steps; i++) {
+          const a = i * TAU / steps, x = Math.cos(a), y = Math.sin(a);
+          ring.push(v(u + radius*x, h + radius*y, z, top ? 0 : x, top ? 0 : y,
+            top ? 1 : 0, H, 1, colour, option));
+        }
+        return ring;
+      };
+      const side = (a,b) => {
+        for (let i = 0; i < steps; i++) {
+          const j = (i+1) % steps;
+          idx.push(a[i], a[j], b[j], a[i], b[j], b[i]);
+        }
+      };
+      side(loop(-.061,.033,C_CUP), loop(.065,.040,C_CUP));
+      side(loop(.065,.041,C_WHITE), loop(.072,.041,C_WHITE));
+      side(loop(.072,.041,C_WHITE,true), loop(.072,.035,C_WHITE,true));
+      const base = loop(-.061,.033,C_CUP,true), drink = loop(.068,.036,C_HAIR,true);
+      side(loop(.072,.035,C_WHITE), loop(.068,.036,C_WHITE));
+      for (let i = 1; i < steps - 1; i++) idx.push(base[0],base[i+1],base[i],drink[0],drink[i],drink[i+1]);
+    }
     box(H, 0.012, y - 0.04, 0.03, 0.075, 0.012, 0.150, 1, C_BLACK, 16 + P_PHONE);
     { const sd = 11, pl = G_ARML, ids = []; for (const [r, z] of [[0.075, 0.012], [0.115, 0.026]]) for (let k = 0; k <= sd; k++) { const a = (k / sd) * TAU; ids.push(v(Math.cos(a) * r, y - 0.07 + Math.sin(a) * r, z, 0, 0, 1, pl, 1, C_WHITE, 16 + P_PLATE)); } for (let k = 0; k < sd; k++) idx.push(ids[k], ids[k + sd + 2], ids[k + 1], ids[k], ids[k + sd + 1], ids[k + sd + 2], ids[k], ids[k + 1], ids[k + sd + 2], ids[k], ids[k + sd + 2], ids[k + sd + 1]); blob(pl, 0, y - 0.07, 0.03, 0.05, 0.05, 0.03, 7, 4, 1, C_HAIR, 16 + P_PLATE); }
     blob(H, 0.06, y - 0.09, 0.05, 0.105, 0.105, 0.105, 10, 6, 1, C_CUP, 16 + P_BALL, 0, Math.PI);
@@ -455,6 +483,9 @@ vec3 pedY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c +
 vec3 pedZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
 float pedHash(float a, float b) { return fract(sin(a * 91.17 + b * 37.71) * 43758.5453); }
 vec3 pedRgb(float c) { vec3 s = vec3(floor(c / 65536.0), floor(mod(c, 65536.0) / 256.0), mod(c, 256.0)) / 255.0; return s * s * (0.3 * s + 0.7); }
+#ifdef PED_POSES
+float pedCupGrip = 0.0;
+#endif
 struct PedPose { vec4 a, b, c, d, e; };
 PedPose pedClip(vec2 clip, float u) {
   float f = fract(u) * clip.y, i = floor(f), k = f - i;
@@ -469,6 +500,16 @@ PedPose pedClip(vec2 clip, float u) {
 }
 PedPose pedMix(PedPose x, PedPose y, float k) { x.a = mix(x.a, y.a, k); x.b = mix(x.b, y.b, k); x.c = mix(x.c, y.c, k); x.d = mix(x.d, y.d, k); x.e = mix(x.e, y.e, k); return x; }
 float pedWrap(float a) { return a - 6.2831853 * floor(a / 6.2831853 + 0.5); }
+// Integrate the same smooth speed envelope that brings in the stride.
+// The middle of a leg keeps its original pace and the two ends meet
+// the standing pose at zero velocity and zero acceleration.
+vec2 pedStep(float age, float leg) {
+  float ramp = min(0.54, leg), edge = min(age, leg - age);
+  float q = clamp(0.5 + edge / ramp, 0.0, 1.0);
+  float dist = edge >= ramp * 0.5 ? edge : ramp * q * q * q * (1.0 - 0.5 * q);
+  float u = dist / leg;
+  return vec2(age < leg * 0.5 ? u : 1.0 - u, q * q * (3.0 - 2.0 * q));
+}
 float pedLaneY(float u) { // ground under the lane, piecewise between five samples
   float s = clamp(u, 0.0, 1.0) * 4.0;
   return s < 1.0 ? aLane.x * s : s < 2.0 ? mix(aLane.x, aLane.y, s - 1.0) : s < 3.0 ? mix(aLane.y, aLane.z, s - 2.0) : mix(aLane.z, aLane.w, s - 3.0);
@@ -534,8 +575,9 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
       // there and back along a lane that was checked against every solid object
       float leg = len / max(0.35, aPath.z), rest = 3.0 + 5.0 * fract(seed * 17.3), half0 = leg + rest;
       float cyc = fract(T / (2.0 * half0) + aJob.w) * 2.0, back = step(1.0, cyc), h = fract(cyc) * half0;
-      float u = clamp((h - 0.5 * rest) / leg, 0.0, 1.0), along = mix(u, 1.0 - u, back);
-      moving = smoothstep(0.0, 0.35, h - 0.5 * rest) * (1.0 - smoothstep(-0.35, 0.0, h - 0.5 * rest - leg));
+      vec2 stride = pedStep(h - 0.5 * rest, leg);
+      float u = stride.x, along = mix(u, 1.0 - u, back);
+      moving = stride.y;
 #ifdef CROWD_PARS
       // Stop a walker where they were when the fire started. Otherwise the
       // walking cycle carries the origin of their escape back through it.
@@ -544,7 +586,7 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
         float v = clamp(dot(H.xy - at0.xz, aPath.xy) / (len * len), 0.0, 1.0);
         if (distance(H.xy, at0.xz + aPath.xy * v) > H.z + 1.6 || abs(at0.y + pedLaneY(v) - uCrowdHeatInfo[i].x) > 2.8) continue;
         float was = fract((T - uCrowdHeatInfo[i].z) / (2.0 * half0) + aJob.w) * 2.0;
-        float then = clamp((fract(was) * half0 - 0.5 * rest) / leg, 0.0, 1.0);
+        float then = pedStep(fract(was) * half0 - 0.5 * rest, leg).x;
         // Keep choosing the same escape ray during recovery. Interpolate
         // the lane position separately, even for a fire put out early.
         float hold = smoothstep(0.0, 1.0, uCrowdHeatInfo[i].w);
@@ -568,8 +610,8 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
         stepRise = (floor(raw) + smoothstep(0.25, 0.75, fract(raw)) - raw) * aLane.w / n;
         off.y += stepRise;
       }
-      float turnIn = smoothstep(0.0, 0.8, h - 0.5 * rest + 0.8), head0 = dirYaw + 3.14159 * back;
-      yaw = head0 - 3.14159 * 0.55 * (1.0 - turnIn) + 3.14159 * 0.45 * smoothstep(0.2, 1.2, h - 0.5 * rest - leg);
+      float turnIn = smoothstep(-1.09, -0.27, h - 0.5 * rest), head0 = dirYaw + 3.14159 * back;
+      yaw = head0 - 3.14159 * 0.55 * (1.0 - turnIn) + 3.14159 * 0.45 * smoothstep(0.27, 1.27, h - 0.5 * rest - leg);
       if (aside) {
         off += ax * aFlee.z - az * (.18 * smoothstep(.0, .65, abs(aFlee.z)));
         yaw = dirYaw - 4.0 - aFlee.x;
@@ -711,6 +753,21 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
         staff = pedZ(pedX(vec3(p.x, p.z, -(p.y + 0.605)), 0.22), sin(T * (1.6 + 2.2 * act) + seed * 30.0) * (0.10 + 0.38 * act));
         p = vec3(0.0, -0.605, 0.0);
       }
+      // Turn the cup and the hand about the wrist, 241 mm past the elbow.
+      // A raised elbow tips the drink only after the wrist runs out of travel.
+      if (s < 0.0 && prop == ${num(P_CUP)}) {
+        float pitch = clamp(raise + elbow - P.a.x - 1.5707963, -0.65, 0.70);
+#ifdef PED_POSES
+        // Alpha on the forearm origin. Zero when the cup has been put down.
+        pedCupGrip = 2.0 + sin(pitch);
+#else
+        float hand = opt == ${num(16 + P_CUP)} ? 1.0 : smoothstep(0.515, 0.567, -p.y);
+        if (opt < 0.5) p.x += 0.026 * hand;
+        vec3 wrist = vec3(0.0, -0.521, 0.0);
+        p = wrist + pedX(p - wrist, pitch * hand);
+        n = pedX(n, pitch * hand);
+#endif
+      }
       vec3 e = vec3(0.0, -0.28, 0.0), q = e + pedX(p - e, -elbow);
       p = mix(p, q, flex); n = mix(n, pedX(n, -elbow), flex);
       p = pedX(pedZ(pedY(p, -s * tw), s * abd), -raise); n = pedX(pedZ(pedY(n, -s * tw), s * abd), -raise);
@@ -765,7 +822,7 @@ function peopleMaterial(U) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.0, envMapIntensity: 0.75 });
   mat.name = "Trackside people";
   mat.userData.hasAtmo = true;
-  mat.customProgramCacheKey = () => "ApexPedestrianWalk2026_v1";
+  mat.customProgramCacheKey = () => "WeekendPedestrianWalk2027_v2";
   mat.onBeforeCompile = (shader) => {
     bindPeople(shader, U);
     shader.uniforms.uVenueLamp = U.lamp || { value: 0 };
@@ -805,7 +862,7 @@ vAtmoSplashY = 1.0;
 }
 function peopleDepthMaterial(U) {
   const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  mat.customProgramCacheKey = () => "ApexPedestrianDepth2026_v1";
+  mat.customProgramCacheKey = () => "WeekendPedestrianDepth2027_v2";
   mat.onBeforeCompile = (shader) => {
     bindPeople(shader, U);
     shader.vertexShader = shader.vertexShader
@@ -4817,6 +4874,51 @@ const COACH_LOADS = ["ac", "solar", "kayaks", "box", "hatch", "boards"];
  * Motorhome or caravan. The door side faces +Z of the model. Sides are made of four panels each that can be
  * torn off; behind them is a simple furnished interior, so an opened coach shows rooms and not a hole.
  */
+
+// These pieces belong to the deck part, so when a coach is hit they
+// follow the same rigid transform and LOD as the railing and viewers.
+function dressDeck(k, opt, xs, y, z0, z1, door) {
+  const { field, stripe, fly, roof, tie } = opt.pitch;
+  const length = z1 - z0, x = door * xs, mid = (z0 + z1) * .5;
+  if (fly) {
+    const steps = opt.far ? 4 : 12, n = tie === 1 ? 2 : 3;
+    for (let band = 0; band < n; band++) {
+      const t = band / n, b = (band + 1) / n;
+      const line = v => Array.from({ length: steps + 1 }, (_, i) => {
+        const u = i / steps, bow = Math.sin(Math.PI * u);
+        return [x + door * (.038 + .042 * bow + .028 * v + .014 * Math.sin(13 * u)), y + .97 - .65 * v - .105 * bow, mixN(z0 + .12, z1 - .12, u)];
+      });
+      k.paint(band === 1 ? stripe : field, .86, 0, { kind: K_CLOTH });
+      const a = line(t), c = line(b);
+      for (const flip of [true, false]) k.loft([a, c], { flip });
+    }
+    if (!opt.far) {
+      steelOf(k);
+      for (const z of [z0 + .12, z1 - .12]) k.rod([x, y + .98, z], [x + door * .05, y + .935, z], .026, .018, 4);
+    }
+  }
+  if (!roof) return;
+  const top = y + 2.39, peak = top + .26;
+  const p = (a, b) => [a * xs, top + (a === 0 ? .26 : 0), mixN(z0, z1, b)];
+  steelOf(k);
+  for (const a of [-1, 1]) {
+    for (const b of [0, 1]) {
+      const z = b ? z1 - .04 : z0 + .04;
+      k.rod([xs * a, y + .96, z], [xs * a, top, z], .034, .028, 5);
+      if (!opt.far) k.rod([xs * a, top - .37, z], [xs * a, top, z + (b ? -.38 : .38)], .017, .017, 4);
+    }
+    k.rod([xs * a, top, z0], [xs * a, top, z1], .024, .024, 4);
+  }
+  for (const z of [z0, z1]) for (const a of [-1, 1]) k.rod([xs * a, top, z], [0, peak, z], .025, .025, 4);
+  for (let j = 0; j < 6; j++) {
+    k.paint(j % 2 ? field : stripe, .85, 0, { kind: K_CLOTH });
+    const panel = [j / 6, (j + 1) / 6].map(b => [p(-1, b), p(0, b), p(1, b)]);
+    for (const flip of [true, false]) k.loft(panel, { flip });
+  }
+  k.paint(field, .86, 0, { kind: K_CLOTH });
+  for (const a of [-1, 1]) k.box(xs * a, top - .065, mid, .027, .145, length);
+}
+
 function modelCoach(k, w, h, d, variant, opt) {
   const kind = opt.kind || (variant % 2 ? "trailer" : "classA"), L = w, W = d, door = opt.flip ? -1 : 1, lod = opt.far;
   const camper = MOTORED.has(kind), boxed = kind === "alcove" || kind === "expedition" || kind === "truckcamper", bus = kind === "bus", hivan = kind === "hivan", silver = kind === "silver", expo = kind === "expedition", retro = kind === "retro", carrier = kind === "truckcamper";
@@ -4954,6 +5056,7 @@ function modelCoach(k, w, h, d, variant, opt) {
     for (const a of arches) for (const s of [-1, 1]) k.box(s * (W / 2 - 0.2), a.y, a.z, 0.24, a.y * 1.9, a.y * 1.9);
     if (opt.deck) {
       const y = opt.deck - 0.02, z0 = opt.dz0, z1 = opt.dz1, xs = W / 2 - 0.22, zm = (z0 + z1) / 2;
+      if (opt.pitch) dressDeck(k, opt, xs, y, z0, z1, door);
       woodOf(k).box(0, y - 0.02, zm, W - 0.36, 0.06, z1 - z0); steelOf(k);
       for (const s of [-1, 1]) { for (const yy of [0.5, 0.98]) k.box(s * xs, y + yy, zm, 0.045, 0.045, z1 - z0); for (const z of [z0 + 0.04, z1 - 0.04]) k.box(s * xs, y + 0.49, z, 0.045, 0.98, 0.045); }
       for (const z of [z0 + 0.04, z1 - 0.04]) k.box(0, y + 0.98, z, xs * 2, 0.045, 0.045);
@@ -5121,6 +5224,8 @@ function modelCoach(k, w, h, d, variant, opt) {
     for (const z of [z0 + 0.12, (z0 + z1) / 2, z1 - 0.12]) for (const s of [-1, 1]) k.box(s * (W / 2 - 0.34), (roof + ry) / 2 - 0.03, z, 0.06, Math.max(0.05, ry - roof), 0.06);
     steelOf(k);
     const xs = W / 2 - 0.22, ps = [];
+    if (opt.pitch) dressDeck(k, opt, xs, ry, z0, z1, door);
+    steelOf(k);
     for (const s of [-1, 1]) for (let q = 0; q <= 3; q++) ps.push([s * xs, mixN(z0 + 0.04, z1 - 0.04, q / 3)]);
     for (const [x, z] of ps) k.rod([x, ry, z], [x, ry + 0.98, z], 0.02, 0.02, 5, { caps: false });
     for (const yy of [0.5, 0.98]) {
@@ -5937,7 +6042,7 @@ class TemplateStore {
   constructor(map = new Map()) { this.map = map; }
   get(tag, w, h, d, variant, opt) {
     const M = VENUE_MODELS[tag];
-    const key = [tag, w.toFixed(2), h.toFixed(2), d.toFixed(2), variant, opt.far ? 1 : 0, opt.flip ? 1 : 0, opt.deck ? opt.deck.toFixed(2) + opt.dz0.toFixed(1) + opt.dz1.toFixed(1) : "", opt.kind ? [opt.kind, opt.load, opt.bikes, opt.name, opt.trim, opt.tv ?? ""].join() : opt.look ?? "", tag === "pickup" || tag === "parked_car" ? (opt.seed | 0) % 6 : 0].join("|");
+    const key = [tag, w.toFixed(2), h.toFixed(2), d.toFixed(2), variant, opt.far ? 1 : 0, opt.flip ? 1 : 0, opt.deck ? opt.deck.toFixed(2) + opt.dz0.toFixed(1) + opt.dz1.toFixed(1) + (opt.pitch?.seed ?? "") : "", opt.kind ? [opt.kind, opt.load, opt.bikes, opt.name, opt.trim, opt.tv ?? ""].join() : opt.look ?? "", tag === "pickup" || tag === "parked_car" ? (opt.seed | 0) % 6 : 0].join("|");
     let t = this.map.get(key);
     if (!t) {
       const k = new VenueKit();
@@ -6503,10 +6608,12 @@ const CAMP_DUST = { moab: 0x9a6a48, alpine: 0x6a5c48, other: 0x5c4c38 };
 export const venueTemplates = (layout, track) => buildVenues(layout, null, null, track, new Map(), true);
 
 /** onlyModels: places everything, and gives back the models it takes instead of a world. */
-function buildVenues(layout, windUniform, U0, track, templates = new Map(), onlyModels = false) {
+function buildVenues(layout, windUniform, U0, track, templates = new Map(), onlyModels = false, fair = null) {
   const root = new THREE.Group();
   root.name = "Trackside venues";
   const sites = layout.raceDaySites || {}, given = layout.items || [];
+  const weekend = weekendOf(layout);
+  const pitches = new Map((sites.rvCamps || []).map((camp, i) => [camp, pitchOf(weekend, camp, i)]));
   const gy = (x, z) => { const h = layout.groundHit ? layout.groundHit(x, z) : null, y = h ? h.point.y : layout.sampleGroundHeight(x, z); return Number.isFinite(y) ? y : 0; };
   const pad = sites.medicalBay ? medicalPad(layout, gy) : null;
   const roofed = given.concat(missingCanopies(layout, given, gy)), items = roofed.concat(campExtras(layout, roofed, gy));
@@ -6565,6 +6672,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
       const roofs = (camp?.stations?.roofs || []).filter((r) => { const dx = r.pos[0] - it.pos[0], dz = r.pos[2] - it.pos[2], c = Math.cos(it.yaw), s = Math.sin(it.yaw); return Math.abs(dx * c - dz * s) < it.half[0] && Math.abs(dx * s + dz * c) < it.half[2]; });
       if (roofs.length && it.half[0] < 3.7) opt.kind = "trailer"; // the only short one that carries a deck
       if (roofs.length) {
+        opt.pitch = pitches.get(camp);
         // the deck lies where the layout says people may stand
         const y = clampN(roofs.reduce((a, r) => a + r.pos[1], 0) / roofs.length - it.pos[1], 3.02, 3.62), L = Math.max(w, d);
         opt.deck = y; opt.dz0 = -L * 0.36; opt.dz1 = L * 0.18;
@@ -6584,6 +6692,15 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
     if (it.tag === "awning") { const c = looks.get(it.own ?? -1) || looks.get(nearest(coaches.filter((q) => q.owner === it.owner), it)?.index); opt.look = roll(5) + (c && COACH_SHORT.includes(c.kind) && c.kind !== "trailer" ? 10 : 0); } // round shoulders: the rail sits lower
     if (it.tag === "pickup" || it.tag === "parked_car") opt.look = roll(4, 2) === 0 ? "tent" : "";
     const o = { it, tag: it.tag, venue: V, p, q, turn, w, h, d, opt, variant: vk, tints: tintsOf(COACH_PAINT[opt.kind] ? { tints: COACH_PAINT[opt.kind] } : M, it), tpl: null, ground: under(it.pos[0], it.pos[2]), broken: false, links: [], people: [] };
+    if (camp && ["awning", "camp_chair", "gazebo", "windbreak", "rug", "camp_flagpole"].includes(it.tag)) {
+      const pitch = pitches.get(camp);
+      if (pitch.fly || roll(4, 7) === 0) {
+        o.tints[0] = hexLin(pitch.field);
+        o.tints[1] = hexLin(pitch.stripe);
+      }
+    } else if (fan && ["umbrella", "gazebo", "awning"].includes(it.tag) && roll(3, 9) !== 0) {
+      o.tints[0] = hexLin(weekend.body); o.tints[1] = hexLin(weekend.accent);
+    }
     o.tpl = store.get(it.tag, w, h, d, vk, opt);
     o.p0 = p.clone(); o.q0 = q.clone(); o.ground0 = o.ground;
     V.objs.push(o); objOf.set(it.index, o);
@@ -6687,6 +6804,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
     if (!V) return;
     const C = newCrowd("camp:" + ci, "Camp " + ci, new THREE.Vector3(camp.pos[0], camp.pos[1], camp.pos[2]), 17), add = (o) => C.batch.add(o), R = makePrng((camp.seed ^ 0x3c6ef372) >>> 0);
     C.camp = camp; C.idx = ci;
+    const pitch = pitches.get(camp);
     const T = camp.toTrack, X = camp.right, W = (o, z) => [camp.pos[0] + X[0] * o + T[0] * z, 0, camp.pos[2] + X[2] * o + T[2] * z];
     const roadYaw = Math.atan2(T[0], T[2]), g = (p) => spot(p[0], p[2]);
     if (S) {
@@ -6710,8 +6828,10 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
         const a = S.rope.a, b = S.rope.b, len = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / len, uz = (b[2] - a[2]) / len;
         for (let s = 0.7; s < len - 0.5; s += 0.62 + R() * 1.25) {
           const x = a[0] + ux * s - T[0] * 0.36, z = a[2] + uz * s - T[2] * 0.36, m = Math.abs(s / len - 0.5) * len;
-          if (R() < 0.12 || !solids.free(x, z, 0.24) || S.chairs?.some((q) => Math.hypot(q.pos[0] - x, q.pos[2] - z) < 0.95)) continue; // nobody stands on the feet, or in the view, of those in the camp chairs
-          const kid = R() < 0.14, lean = !kid && R() < 0.62, flag = !lean && R() < 0.35;
+          if (R() < (pitch.group === "spotters" ? .39 : pitch.group === "club" ? .05 : .15) || !solids.free(x, z, 0.24) || S.chairs?.some((q) => Math.hypot(q.pos[0] - x, q.pos[2] - z) < 0.95)) continue; // nobody stands on the feet, or in the view, of those in the camp chairs
+          const kid = R() < (pitch.group === "family" ? .30 : .08);
+          const lean = !kid && R() < (pitch.group === "spotters" ? .34 : .62);
+          const flag = !lean && R() < (pitch.group === "club" ? .65 : .22);
           add({ pos: spot(x, z), yaw: roadYaw + (R() - 0.5) * 0.25, clip: lean ? "rope" : flag ? "cup" : R() < 0.5 ? "cross" : "idle", prop: flag ? P_FLAG : 0, react: flag ? 2 : 1, look: 0.95, live: m < 5.0, scale: kid ? 0.68 + R() * 0.1 : undefined, turns: true });
         }
       }
@@ -6721,9 +6841,16 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
         if (!o || Math.hypot(o.p.x - q.pos[0], o.p.z - q.pos[2]) > 5) return;
         // stand on the boards as drawn, tilt and all
         const inv = o.turn.clone().premultiply(o.q).invert(); _v0.set(q.pos[0], q.pos[1], q.pos[2]).sub(o.p).applyQuaternion(inv); _v0.y = o.opt.deck + 0.01;
-        const hw = (o.d / 2) - 0.45; _v0.z = clampN(_v0.z, -hw, hw); _v0.applyQuaternion(o.turn).applyQuaternion(o.q).add(o.p);
-        const cup = R() < 0.4, flag = !cup && R() < 0.5;
-        rideOn(o, add({ pos: [_v0.x, _v0.y, _v0.z], yaw: q.yaw + (R() - 0.5) * 0.5, clip: cup || flag ? "cup" : i % 2 ? "cross" : "idle", prop: cup ? P_CUP : flag ? P_FLAG : 0, react: cup || flag ? 2 : 1, look: 0.95, stays: true, turns: true }));
+        const party = deckParty(pitch, i % 3, Math.floor(i / 3));
+        const hw = (o.d / 2) - .45;
+        _v0.z = clampN(_v0.z - party.back, -hw, hw);
+        _v0.applyQuaternion(o.turn).applyQuaternion(o.q).add(o.p);
+        const task = party.activity, flag = task === "flag" && !pitch.roof;
+        const prop = flag ? P_FLAG : task === "cup" ? P_CUP : task === "phone" ? P_PHONE : 0;
+        const clip = task === "watch" || task === "flag" && !flag ? "idle" : flag ? "cup" : task;
+        rideOn(o, add({ pos: [_v0.x, _v0.y, _v0.z], yaw: q.yaw + party.turn + (R() - .5) * .14,
+          clip, prop, scale: party.scale, react: flag || task === "cup" ? 2 : 1,
+          look: task === "chat" ? .48 : .95, stays: true, turns: true }));
       });
       if (S.lane) {
         // people strolling between the rope line and the tables: every stretch of that gap that is really free
@@ -6753,6 +6880,72 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
     for (let k = 0; k < 60 && made < 5; k++) { const p = W((R() - 0.5) * 27, k % 3 === 0 ? -6 - R() * 5 : 3.6 + R() * 3.2); if (solids.free(p[0], p[2], 1.0) && layout.clearOfTrack(p[0], p[2], 9) && !C.batch.list.some((q) => Math.hypot(q.pos[0] - p[0], q.pos[2] - p[2]) < 1.9)) made += chatRing(C, p[0], p[2], 2 + Math.floor(R() * 2.4)) > 0 ? 1 : 0; }
   });
 
+  // A separate batch puts the visitors on the actual modular deck.
+  // No generic cross-traffic through the moving machinery or the gates.
+  if (fair) {
+    const frame = new THREE.Vector3(fair.x, fair.high, fair.z);
+    const C = newCrowd("midway", "Midway", frame, 16);
+    const R = makePrng((weekend.seed ^ 0x71de484d) >>> 0);
+    const visitor = (x, z, yaw, clip, prop, scale = 1, level = .76) => C.batch.add({
+      pos: [fair.x + x * fair.c + z * fair.s, fair.high + level, fair.z - x * fair.s + z * fair.c],
+      yaw: fair.yaw + yaw, clip, prop, scale, turns: true, stays: true, look: .34,
+      seed: R(), react: .8,
+      ...((clip === "deskClerk" || clip === "deskHost") && {
+        shirt: clip === "deskHost" ? weekend.accent : weekend.body, pants: weekend.ink,
+        apron: clip === "deskClerk", hat: V_CAP, bare: 0, react: 0,
+      }),
+    });
+    // Operator watches the gate from the protected side, separate
+    // from the proof-of-entry line and the booth at the other end.
+    visitor(.44, -2.93, Math.PI, "deskHost", 0);
+    visitor(4.07, -3.84, -Math.PI / 2, "deskClerk", 0);
+    for (let i = 0; i < 6; i++) {
+      const phone = i === 1 || i === 5;
+      visitor(-3.57 - i * 1.12, -4.1 + .23 * (R() - .5), 1.34,
+        phone ? "phone" : i === 4 ? "chat" : "queue", phone ? P_PHONE : 0, i === 3 ? .79 : .94 + R() * .1);
+    }
+    visitor(-.57, -4.04, .48, "queue", 0);
+    visitor(2.49, -4.12, 1.53, "queue", 0);
+    visitor(1.37, -4.01, 1.25, "chat", 0);
+    for (const { x, z, i, high, side, picnic } of fair.pitches) {
+      const deck = high - fair.high + .123;
+      if (picnic) {
+        const group = picnicSeats(weekend.phase);
+        for (const [j, place] of group.entries()) {
+          const a = x + side * place.z, b = z - side * place.x;
+          C.batch.add({
+            pos: [fair.x + fair.c*a + fair.s*b, high + .122, fair.z - fair.s*a + fair.c*b],
+            yaw: fair.yaw + side * Math.PI / 2 + place.yaw, stays: true, seated: true,
+            clip: j%2 ? "sitEat" : "sitTalk", prop: j%2 ? 0 : P_CUP,
+            seed: R(), phase: R(), look: .5, react: 2, scale: .97 + .06 * R(),
+          });
+        }
+        continue;
+      }
+      visitor(x + .025*side, z-.26*side, -side*1.57, "deskClerk", 0, 1, deck);
+      // The walkway and spur meet on the same line. Stand people on
+      // that ramp, not on the lower ground under the modular flooring.
+      const [a, b, y, slope] = fair.walk[i];
+      const customer = (d, t, clip, prop = 0) => {
+        const floor = y - fair.high + 1.51 * side * slope + .052;
+        visitor(a + d*side, b + t, side*1.57, clip, prop, .99, floor + (deck-floor)*(d-1.51)/2.725);
+      };
+      customer(3.94, -.14, "queue");
+      customer(2.69, .36, "phone", P_PHONE);
+    }
+    const rows = poleRows(fair);
+    for (let i = 2; i + 1 < fair.walk.length; i += 4) {
+      if (rows.includes(i)) continue;
+      const [x, z, y, slope] = fair.walk[i], side = i % 8 === 2 ? 1 : -1;
+      if (fair.pitches.some(p => side === p.side && Math.abs(p.i-i) <= 1)) continue;
+      visitor(x + 1.21 * side, z, -.84 * side, i % 3 ? "idle" : "phone", i % 3 ? 0 : P_PHONE, 1, y - fair.high + slope * 1.21 * side + .047);
+    }
+    for (const { pos, path } of fairLanes(fair, layout.sampleGroundHeight)) {
+      const seed = R();
+      C.batch.add({ pos, yaw: Math.atan2(path.dx, path.dz), seed, phase: R(), turns: true,
+        clip: seed < .38 ? "chat" : "idle", look: .6, path: { ...path, speed: .91 + R() * .45 } });
+    }
+  }
   const concessions = [];
   (sites.fanZones || []).forEach((f, fi) => {
     const windows = [];
@@ -7340,7 +7533,7 @@ export function* buildRaceDaySections(layout, windUniform, carPosUniform, crowdC
   };
   const made = shared?.models && (yield { wait: shared.models() });
   if (made) takeVehicles(made.vehicles);
-  const world = buildVenues(layout, windUniform, peopleUniforms, track, made?.templates);
+  const world = buildVenues(layout, windUniform, peopleUniforms, track, made?.templates, false, shared?.fair);
   const { pedestrians, rvCamps, fanZone, movables, campPeople } = world;
   root.add(pedestrians, world.root);
 

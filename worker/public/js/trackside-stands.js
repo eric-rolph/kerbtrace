@@ -2,6 +2,8 @@
 import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere } from "./lighting.js";
 import { BANK_BOARD_H } from "./world-colliders.js";
+import { fairground } from "./trackside-fair.js";
+import { drape, printWeekend, sectionOf, weekendOf } from "./race-weekend.js";
 import { standAisles } from "./crowd-mesh.js";
 import { betweenDoors, buildDoors, clearPost, StandDoors } from "./stand-doors.js";
 import { fenceMaterial } from "./trackside-steel.js";
@@ -373,8 +375,6 @@ if (vHurt.x > 0.02) {
 // A finish is the alpha of the vertex colour: bare zinc, paint, or dark glass
 const ZINC = { metal: 1 }, PAINT = { metal: 0 }, GLASS = { metal: 0.25 };
 const PLANK = 0xf2f3f2, TREAD = 0xd9dbda, SHEET = 0xb4b8b8, PALE = 0xd3d4d0, WHITE = 0xffffff, PANE = 0x2b3338, FRAME = 0x565c60;
-/** Colours of roof edges and rear sheets. Most stands are plain. */
-const TRIMS = [0xc9ccca, 0x32597d, 0xc9ccca, 0x8f3a2e, 0x4b5155, 0x3a6450];
 /** Everything of a stand but its front panels. s = { sd, L, tiers, depth, topY, skirt, segs, ground, trim, venueName }. */
 function drawStand(vb, fr, s, design) {
   const { L, tiers, depth, topY, skirt, segs } = s, solid = design === "hall", wood = design === "timber";
@@ -651,7 +651,7 @@ function roofOver(vb, fr, s, design, backZ) {
       const xa = ((i + k / m) / bays - 0.5) * (L + 0.3), xb = ((i + (k + 1) / m) / bays - 0.5) * (L + 0.3), ha = bow(k / m), hb = bow((k + 1) / m), za = front - 0.25, zb = backZ + 0.95;
       const A = [xa, yAt(za) + ha, za], B = [xb, yAt(za) + hb, za], C = [xb, yAt(zb) + hb * 0.8, zb], E = [xa, yAt(zb) + ha * 0.8, zb];
       const lean = (t, way) => { const dx = (3.8 * (2 * t - 1) * bays) / (L + 0.3), l = Math.hypot(dx, 1, sn); return [(dx / l) * way, way / l, (sn / l) * way]; }; // the bow is smooth across its strips
-      vb.quad("steel", fr, B, A, E, C, 0xeceae2, { ...PAINT, normals: [lean((k + 1) / m, 1), lean(k / m, 1), lean(k / m, 1), lean((k + 1) / m, 1)] });
+      vb.quad("steel", fr, B, A, E, C, i % s.style.span ? s.style.linen : s.trim, { ...PAINT, normals: [lean((k + 1) / m, 1), lean(k / m, 1), lean(k / m, 1), lean((k + 1) / m, 1)] });
       vb.quad("soffit", fr, A, B, C, E, 0xf1efe6, { normals: [lean(k / m, -1), lean((k + 1) / m, -1), lean((k + 1) / m, -1), lean(k / m, -1)] });
       vb.bar("steel", fr, ...A, ...B, 0.045, 0xe4e5e2, { sides: 4, ...PAINT });
       vb.bar("fine", fr, ...E, ...C, 0.04, 0xe4e5e2, { sides: 4, ...PAINT });
@@ -678,6 +678,153 @@ function flagPoles(vb, fr, s, roofAt) {
     const dx = site.p[0] - fr.o[0], dz = site.p[2] - fr.o[2], x = dx * fr.r[0] + dz * fr.r[1], z = dx * fr.f[0] + dz * fr.f[1];
     if (Math.abs(x) > s.L * 0.5 + 1 || z < 0 || z > s.depth + 3) continue;
     vb.bar("steel", fr, x, roofAt ? roofAt(z) - 0.2 : -s.skirt, z, x, site.p[1] - fr.o[1] + 0.05, z, 0.045, PLANK, { sides: 5, ...ZINC });
+  }
+}
+
+
+// Tie the cantilever back to the roof. All coordinates are in the raked
+// roof frame, including the feet over the columns. Leave the rear service
+// strip, flags, clock and the sign on the leading edge clear.
+function roofLine(vb, fr, s, D, at) {
+  const { L, style } = s, { roof, ink, body, linen, accent, span } = style;
+  const edge = -D / 2 + .1, rear = .08 * D;
+  const point = (x, h, z) => [x, ...at(h, z)];
+  const spar = (p, q, r, c) => vb.bar(r < .06 ? "fine" : "steel", fr, ...p, ...q, r, c, { sides: 5 });
+  const membrane = (a, b, c, d, hex) => vb.quad("steel", fr, a, b, c, d, hex, { both: true });
+  const count = Math.max(3, Math.round(L / (9 + span * 1.6))), width = (L + 2.7) / count;
+  const height = Math.min(4.2, width * .23);
+  for (let i = 0; i < count; i++) {
+    const x = (i - count * .5) * width, end = x + width, mid = (x + end) / 2;
+    const foot = (a, z = edge) => point(a, .32, z);
+    if (roof === "stays") {
+      // Raked masts in pairs with a fan of tension members.
+      const peak = point(mid, height * 1.84, -1.7);
+      for (const dx of [-.86, .86]) spar(foot(mid + dx, rear), peak, .135, body);
+      for (const dx of [-.46, 0, .46]) spar(peak, foot(mid + dx * width), .047, linen);
+      for (const dx of [-.25, .25]) spar(peak, foot(mid + dx * width, D * .425), .056, ink);
+      spar(peak, point(mid, height * 1.84 + .46, -1.7), .15, accent);
+    } else if (roof === "folds") {
+      // Folded metal peaks. A recessed coloured gable under each eave.
+      const peak = point(mid, height, edge), ridge = point(mid, height * .68, rear);
+      for (const a of [x, end]) {
+        membrane(foot(a), peak, ridge, foot(a, rear), a === x ? linen : 0xb9c5c6);
+        spar(foot(a), peak, .11, body);
+        spar(foot(a), ridge, .048, 0x788690);
+      }
+      const inset = .42;
+      const tip = point(mid, height - .17, edge + inset);
+      membrane(foot(x + .25, edge + inset), tip, foot(end - .25, edge + inset), foot(end - .25, edge + inset), ink);
+      spar(foot(mid, edge + .28), tip, .095, accent);
+    } else if (roof === "sails") {
+      // Double curvature with a high front corner and a low rear one.
+      const surface = (u, v) => {
+        const wave = (2 * u - 1) ** 2;
+        return point(x + width * u, .50 + height * (.18 + (wave - .18) * (1 - v) + .52 * v * (1 - wave)), edge + v * (rear - edge));
+      };
+      // Low corners tension the fabric against the rear crossbeam.
+      // Each join has just one pair of supports, shared by two bays.
+      for (let k = i ? 1 : 0; k <= 1; k++) {
+        const atX = k ? end : x;
+        spar(foot(atX), surface(k, 0), .115, body);
+        spar(foot(atX, rear), surface(k, 1), .093, ink);
+        spar(surface(k, 0), point(atX, .31, rear + 1.1), .048, 0x98a5ab);
+      }
+      spar(foot(mid, rear), surface(.5, 1), .09, ink);
+      for (let k = 0; k < 8; k++) {
+        const a = k / 8, b = (k + 1) / 8;
+        for (let j = 0; j < 3; j++) {
+          const c = j / 3, d = (j + 1) / 3;
+          membrane(surface(a, c), surface(b, c), surface(b, d), surface(a, d), i % span ? linen : 0xd5b98b);
+        }
+        spar(surface(a, 0), surface(b, 0), .069, i % span ? body : accent);
+        spar(surface(a, 1), surface(b, 1), .045, ink);
+      }
+    } else if (roof === "bows") {
+      // Twin bowstring girders with alternating diagonal bracing.
+      const rib = (u, z) => point(x + u * width, .32 + 4 * height * u * (1 - u), z);
+      for (let k = 0; k < 8; k++) {
+        const a = k / 8, b = (k + 1) / 8;
+        for (const z of [edge, rear]) {
+          spar(rib(a, z), rib(b, z), .104, body);
+          if (k) spar(foot(x + width * a, z), rib(a, z), .04, linen);
+        }
+        if (k % 2 === 0 && k) spar(rib(a, edge), rib(a, rear), .073, ink);
+        spar(rib(a, edge), foot(x + width * b, edge), .04, 0xadb9bd);
+      }
+    } else {
+      // At a club meet, a striped awning clipped to the front fascia.
+      const parts = Math.ceil(width / 1.4);
+      for (let k = 0; k < parts; k++) {
+        const a = x + k * width / parts, b = a + width / parts;
+        const valance = (u, v) => point(u, .28 - v, edge - .26 - v * .14);
+        membrane(valance(a, 0), valance(b, 0), valance(b, .45), valance(a, .45), k % 2 ? body : linen);
+      }
+    }
+  }
+}
+
+// Cloth lashed at both ends to the rail. The lower hem sags a little
+// more than the cord. A section by the stairs is left clear.
+function railColours(vb, fr, s) {
+  const { L, style } = s, { dress, body, accent, ink, linen, id } = style;
+  if (!dress) return;
+  const n = Math.round(L / 2.05), pitch = L / n;
+  const aisles = standAisles(L);
+  for (let k = id % 4, i = 0; k < n - 1; k += 4 + (id % 3), i++) {
+    const x = (k - n * .5) * pitch, w = pitch * 2;
+    if (aisles.some(a => a > x - .3 && a < x + w + .3)) continue;
+    if (dress !== 4 && (i + (id >>> 6)) % 2) {
+      drape(vb, fr, 6 + (i + id) % 6, x + w * .5, 1.61, -.20, w, .56, .075);
+      continue;
+    }
+    const main = (i + id) % 3 ? body : ink, edge = i % 2 ? linen : accent;
+    const point = (u, v) => [x + w * u, 1.61 - v * .48 - (.09 + v * .045) * u * (1 - u) * 4, -.195 - .052 * Math.sin(u * 9.42) ** 2 - .05 * v];
+    for (let j = 0; j < 8; j++) {
+      const a = j / 8, b = a + .125;
+      const stripe = (p, q, colour) => vb.quad("steel", fr, point(a, p), point(b, p), point(b, q), point(a, q), colour, { both: true });
+      if (dress === 1) stripe(0, 1, j % 2 ? main : edge);
+      else if (dress === 2) {
+        stripe(0, .5, j % 2 ? ink : linen);
+        stripe(.5, 1, j % 2 ? linen : ink);
+      } else if (dress === 3) {
+        stripe(0, .34, main); stripe(.34, .68, linen); stripe(.68, 1, accent);
+      } else {
+        const p = point(a, 0);
+        vb.quad("steel", fr, p, point(b, 0), point(a + .0625, .84), p, j % 2 ? main : edge, { both: true });
+      }
+    }
+    if (dress === 4) for (let j = 0; j < 4; j++) vb.bar("fine", fr, ...point(j / 4, 0), ...point((j + 1) / 4, 0), .011, linen, { sides: 3 });
+    for (const u of [0, 1]) vb.bar("fine", fr, ...point(u, 0), x + w * u, 1.62, -.14, .025, ink, { sides: 4 });
+  }
+}
+
+
+// A pair of standard bearers at the ends leave the clock and fascia
+// unobscured. A restrained frieze follows the stand's own structure.
+function homeEnd(vb, fr, s, D, at) {
+  const { L, style } = s, { ink, accent, body, linen } = style;
+  const [y,z] = at(-.06,-D * .5 - .3), half = L * .5;
+  const w = Math.min(7.6, L * .19);
+  for (const a of [-1, 1]) {
+    const x = a * L * .304;
+    for (const dx of [-1, 1]) {
+      const X = x + dx * w * .5;
+      vb.bar("steel", fr, X, y + .19, z, X, y - 1.43, z, .047, ink, { sides: 6 });
+      vb.bar("steel", fr, X, y + .15, z, X, y + .15, z + .35, .061, ink, { sides: 5 });
+    }
+    vb.box("steel", fr, x, y, z, w, .085, .09, body);
+    drape(vb, fr, a < 0 ? 0 : 2, x, y, z - .024, w, 1.38, .15);
+    const X = a * (half - .55);
+    vb.box("steel", fr, X, y + 1.93, z + .48, .14, 3.86, .13, ink);
+    vb.box("steel", fr, X - a * .38, y + 3.72, z + .48, .82, .093, .095, accent);
+    vb.box("steel", fr, X, y + .16, z + .48, .45, .39, .45, body);
+    // Narrow, split vertical pennant with a woven foot.
+    const point = (u, t) => [X - a * (.07 + u * .72), y + 3.7 - t * (2.9 - .41 * (1 - Math.abs(2 * u - 1))), z + .48 + .095 * Math.sin(5 * t + u)];
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) {
+      const p = j / 2, q = (j + 1) / 2;
+      vb.quad("steel", fr, point(p, i / 6), point(q, i / 6), point(q, (i + 1) / 6), point(p, (i + 1) / 6),
+        [body, body, linen, accent, body, body][i], { both: true });
+    }
   }
 }
 
@@ -777,6 +924,8 @@ function hall(vb, fr, s) {
     conc(x, (roofH + floors[2]) * 0.5, out - 0.5, 0.4, roofH - floors[2] + 0.5, 0.4, { faces: "xXzZ" });
   }
   { const [y, z] = at(-0.42, 1.4 - mid); roofFittings(vb, fr, L, bays * 2, y, z); }
+  roofLine(vb, fr, s, D, at);
+  homeEnd(vb, fr, s, D, at);
   // Machines on the roof
   for (let i = 0; i < 4; i++) { const x = (i / 3 - 0.5) * L * 0.7, [Y, Z] = at(0.9, D * 0.28); vb.box("fine", fr, x, Y, Z, 2.2, 1.1, 1.3, 0xbfc2c0, { ao: [0.75, 1], ...PAINT }); }
   // A clock hangs from the nose of the roof at either end, square to the road
@@ -794,8 +943,8 @@ function hall(vb, fr, s) {
  * Draws the structure of every stand, grass bank and rail area. extra(vb, ground) may add more to the same meshes. Returns
  * { panels, boards, meshes, wreck, update(dt), smash(x, y, z, frame), lod(cam), reset() }; panels[] = { id, stand, parts, ... }.
  */
-export function buildVenues(parent, layout, { mats, glowMaterials, venueName, draw, extra = null }) {
-  const vb = venueBuilder();
+export function buildVenues(parent, layout, { mats, glowMaterials, venueName, draw, extra = null, midway }) {
+  const vb = venueBuilder(), weekend = weekendOf(layout);
   const wreck = {
     at: { value: Array.from({ length: WRECK_SLOTS }, () => new THREE.Vector4(0, -9999, 0, 1)) },
     dir: { value: Array.from({ length: WRECK_SLOTS }, () => new THREE.Vector4(0, 1, 0, 0)) },
@@ -809,22 +958,23 @@ export function buildVenues(parent, layout, { mats, glowMaterials, venueName, dr
   const doors = parent.userData.standDoors = new StandDoors();
 
   for (const sd of layout.standDefs) {
-    const fr = venueFrame(sd);
+    const fr = venueFrame(sd), style = sectionOf(weekend, sd);
     const { L, tiers, isMain } = sd, skirt = sd.skirtDepth || 3.6, design = designOf(sd, Boolean(layout.city));
     const s = {
       sd, L, tiers, skirt, ground, aisles: standAisles(L), roof: sd.roof !== false, depth: tiers * STEP_D, topY: tiers * STEP_H, segs: Math.max(4, Math.round(L / 0.9)),
-      trim: isMain ? 0x35566f : TRIMS[Math.floor(hashOf(sd.id >> 1, 3) * TRIMS.length)],
+      style, trim: style.trim,
       flags: (layout.flagSites || []).filter((q) => !q.isGround),
     };
     drawStand(vb, fr, s, design);
     buildDoors(vb, fr, s, design === "hall", doors);
+    railColours(vb, fr, s);
     for (const c of s.clocks ?? []) clocks.push(new THREE.Matrix4().makeRotationY(Math.atan2(fr.f[0], fr.f[1])).setPosition(fr.o[0] + fr.r[0] * c.x + fr.f[0] * c.z, fr.o[1] + c.y, fr.o[2] + fr.r[1] * c.x + fr.f[1] * c.z));
     if (isMain && draw) {
       const { y, z, w } = s.sign(), sign = new THREE.Group();
       sign.position.set(fr.o[0], fr.o[1], fr.o[2]);
       sign.rotation.y = Math.atan2(fr.f[0], fr.f[1]);
       draw.printedFascia(sign, 0, y, z, w, 0.62, draw.printPanel(1536, 64, (g, pw, ph) => {
-        g.fillStyle = "#1d3344"; g.fillRect(0, 0, pw, ph);
+        g.fillStyle = "#" + style.ink.toString(16).padStart(6, "0"); g.fillRect(0, 0, pw, ph);
         draw.wordmark(g, 24, 31, 56, true);
         g.font = "bold 44px Arial, sans-serif"; g.fillStyle = "#f1efec";
         g.fillText(venueName + "   /   GRANDSTAND", 300, 47, 1180);
@@ -942,7 +1092,23 @@ export function buildVenues(parent, layout, { mats, glowMaterials, venueName, dr
     color: 0x161b22, emissive: 0xfff1d6, emissiveIntensity: 0.72, roughness: 0.25, metalness: 0.1,
   }), 0.72, 0.20);
   const plates = venueMaterial({ map: draw.printPanel(1024, 512, paintPlates), roughness: 0.55, metalness: 0.05 }, wreck, {});
+  // The moving meshes use local coordinates. They share the steel
+  // program, with no displaced vertices at the site of a stand impact.
+  const fair = weekend.ride ? fairground(parent, layout, weekend, vb, venueBuilder,
+    venueMaterial({ color: 0xffffff, envMapIntensity: 1.0 }, { ...wreck, dir: { value: Array.from({ length: WRECK_SLOTS }, () => new THREE.Vector4(0, 1, 0, 0)) } }, { steel: true }), led, midway) : null;
+  const rally = venueMaterial({
+    map: draw.printPanel(1536, 512, (g, w, h) => printWeekend(g, w, h, weekend, venueName)),
+    roughness: .86, metalness: 0,
+  }, wreck, {});
+  // The light boxes use the same print sheet as the cloth. Only the
+  // ticket panel and the kiosk headers have light behind the print.
+  const litPrint = fair && draw.registerGlow(glowMaterials, venueMaterial({
+    map: rally.map, emissiveMap: rally.map, emissive: 0xffedcd,
+    roughness: .43, metalness: 0,
+  }, wreck, {}), .62, .015);
   const meshes = vb.build(parent, {
+    litPrint: [litPrint, "Midway light boxes"],
+    rally: [rally, "Race weekend cloth"],
     concrete: [concrete, "Venue concrete"],
     steel: [steel, "Venue steelwork"],
     fine: [steel, "Venue fittings"],
@@ -1145,6 +1311,6 @@ export function buildVenues(parent, layout, { mats, glowMaterials, venueName, dr
     hurt.setXYZW(pn.index, 0, 0, 0, 0);
     hurt.needsUpdate = true;
   };
-  return { panels, boards, parts, meshes: meshes.map((e) => e[1]), wreck, hurt, update, smash, shove, mend, lod, reset, dropFence, fences };
+  return { fair, panels, boards, parts, meshes: meshes.map((e) => e[1]), wreck, hurt, update, smash, shove, mend, lod, reset, dropFence, fences };
 }
 
