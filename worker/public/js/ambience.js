@@ -34,6 +34,8 @@ import {
   perimeterMeshHeight, perimeterSubdivisions, MESH_BASE_Y, MESH_FULL_H,
   rockRing,
 } from "./world-colliders.js";
+import { fairSite } from "./trackside-fair.js";
+import { sectionOf, weekendOf } from "./race-weekend.js";
 import { createCrowdSystem } from "./crowd-mesh.js";
 import { walkingSpace } from "./crowd-hazards.js";
 import { createForest } from "./nature-trees.js";
@@ -3894,6 +3896,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
 
   yield 0.08;
   const layout = plannedLayout ?? buildWorldLayout(track, hash);
+  const weekend = weekendOf(layout);
   yield 0.20;
   const worldColliders = layout.worldColliders;
   // Everything that can be knocked over, pushed about or broken, by collider id. parts = [InstancedMesh, index]
@@ -4030,6 +4033,18 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
 
   // Where people stand, sit or camp (nothing is ever made to fall among them), and where else something stands
   const peopleAt = [], placedAt = [];
+  const midway = fairSite(layout, weekend);
+  // Reserve the footprint before drawing the dunes or scattering grass.
+  // All the measurements stay on the same ground as the existing village.
+  if (midway) {
+    const { x, z, c, s, width, depth, walk } = midway;
+    const reserve = (a, b) => placedAt.push(x + a * c + b * s, z - a * s + b * c);
+    for (let i = -4; i <= 4; i++) for (let k = -2; k <= 2; k++) reserve(width * i / 4, depth * k / 2);
+    for (const [a, b] of walk) reserve(a, b);
+    for (const p of midway.pitches) for (const dx of [-2, 0, 2]) {
+      for (const dz of [-1.6, 0, 1.6]) reserve(p.x + dx, p.z + dz);
+    }
+  }
   {
     const scenery = new Set(["stand_panel", "floodlight", "marshal_post", "flag_pole", "windsock", "foam_board", "flex_bollard", "pit_bollard"]);
     for (const it of layout.items || []) (scenery.has(it.tag) && it.tag !== "marshal_post" ? placedAt : peopleAt).push(it.pos[0], it.pos[2]);
@@ -4341,6 +4356,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
   const pitWindsockSite = layout.pitWindsockSite;
   // One set of merged meshes draws every stand, terrace, grass bank and rail area of the circuit
   const venues = buildVenues(group, layout, {
+    midway,
     mats: { maps: archConcMaps, soffit: grandstandSoffitMat, sponsor: sponsorMat, sponsorTex, wire: fenceMaterial(2.24, { bend: (sh) => applyFenceRippleShader(sh, null, 1.45) }), bars: fenceMaterial(2.24, { bars: BARS, bend: (sh) => applyFenceRippleShader(sh, null, 1.45) }) },
     glowMaterials, venueName: venue, draw: { registerGlow, printedFascia, printPanel, wordmark },
     extra: (vb, ground) => placeThings(vb, work, ground),
@@ -4368,7 +4384,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
       const { base, out, L, tiers, isMain } = sd;
       const { rightAlong, fwdOut } = buildingBasis(v3(sd.th), v3(sd.sh), out);
       grandstands.push({ x: base[0], y: base[1], z: base[2], radius: Math.max(24, L * 0.55 + 14), isMain: !!isMain });
-      const seated = crowdSystem.seatStand(sd, { seed: baseSeed ^ Math.round(base[0] * 200), groundAt: layout.sampleGroundHeight });
+      const seated = crowdSystem.seatStand(sd, { style: sectionOf(weekend, sd), seed: baseSeed ^ Math.round(base[0] * 200), groundAt: layout.sampleGroundHeight });
       // Read-only stand description for CrowdLife anchors and the crowd reactions
       crowdStands.push({
         id: sd.id, kind: sd.kind || (isMain ? "main" : "wing"), roof: sd.roof !== false, idx: sd.idx,
@@ -5363,6 +5379,8 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
 
     const flagGeo = new THREE.PlaneGeometry(1.42, 0.78, 14, 6);
     flagGeo.translate(0.71, 0, 0); // hoist pinned cleanly at x = 0
+    const cuts = new THREE.InstancedBufferAttribute(new Float32Array(flagSites.length), 1);
+    flagGeo.setAttribute("tailCut", cuts);
     const flagMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: flagClothTexture(),
@@ -5370,11 +5388,11 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
-    flagMat.customProgramCacheKey = () => "ApexWaveFlag2026_v1";
+    flagMat.customProgramCacheKey = () => "WeekendWaveFlag2027_v2";
     flagMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = windUniform;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uWindTime;\nvarying vec2 vFlagUv;\nvarying float vFlagWave;\nvarying float vFlagSlope;")
+        .replace("#include <common>", "#include <common>\nuniform float uWindTime;\nattribute float tailCut;\nvarying float vCut;\nvarying vec2 vFlagUv;\nvarying float vFlagWave;\nvarying float vFlagSlope;")
         .replace("#include <beginnormal_vertex>", `
           #include <beginnormal_vertex>
           float fPhaseN = 0.0;
@@ -5392,6 +5410,14 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
         .replace("#include <begin_vertex>", `
           #include <begin_vertex>
           vFlagUv = uv;
+          vCut = tailCut;
+          // Rectangles, long pennants and swallowtails share one cloth.
+          if (tailCut > 1.5) {
+            transformed.y *= 1.0 - .90 * uv.x;
+            transformed.x *= 1.28;
+          } else if (tailCut > .5) {
+            transformed.x *= 1.0 - .33 * (1.0 - abs(2.0 * uv.y - 1.0)) * uv.x;
+          }
           float w1 = sin(uv.x * 6.4 - uWindTime * 3.1 + fPhaseN);
           float w2 = sin(uv.x * 11.8 - uWindTime * 5.4 + uv.y * 2.2 + fPhaseN * 1.7) * 0.32;
           float flutter = (w1 + w2) * 0.14 * fFlexSq;
@@ -5402,9 +5428,13 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
           transformed.x -= abs(flutter) * 0.16 * fFlexN;
         `);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec2 vFlagUv;\nvarying float vFlagWave;\nvarying float vFlagSlope;")
+        .replace("#include <common>", "#include <common>\nvarying float vCut;\nvarying vec2 vFlagUv;\nvarying float vFlagWave;\nvarying float vFlagSlope;")
         .replace("#include <color_fragment>", `
           #include <color_fragment>
+          float u = vFlagUv.x, v = vFlagUv.y;
+          float band = abs(u - .31 + .22 * (v - .5));
+          float trim = 1.0 - smoothstep(.049, .049 + max(.005, fwidth(band)), band);
+          if (vCut > .5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.92, .89, .76), trim * .90);
           diffuseColor.rgb *= (0.62 + 0.50 * vFlagSlope);
         `)
         .replace("#include <lights_fragment_end>", `
@@ -5436,7 +5466,10 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
     // Shared prevailing cross-circuit breeze heading so all circuit flags stream coherently
     const windYaw = 0.62;
     fq.setFromAxisAngle(upY, windYaw);
+    const fly = [weekend.body, weekend.ink, weekend.accent, weekend.body, weekend.linen];
     flagSites.forEach((site, idx) => {
+      const n = idx + weekend.phase, useHome = n % 5 !== 0 && !site.isGround;
+      cuts.setX(idx, useHome ? (Math.floor(n / 3) + weekend.section) % 3 : 0);
       const siteP = v3(site.p);
       fm4.compose(siteP, fq, fs.set(1, site.poleH, 1));
       poleMesh.setMatrixAt(idx, fm4);
@@ -5444,7 +5477,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
       fp.y += site.poleH * 0.88 - 0.44 * site.scale;
       fm4.compose(fp, fq, fs.set(site.scale, site.scale, site.scale));
       flagMesh.setMatrixAt(idx, fm4);
-      flagMesh.setColorAt(idx, fc.setHex(site.colorHex));
+      flagMesh.setColorAt(idx, fc.setHex(useHome ? fly[n % fly.length] : site.colorHex));
       if (site.isGround) {
         const fCid = site.colliderId;
         if (fCid > 0) {
@@ -7333,6 +7366,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
     const t = timeSec || 0;
     const w = wetness > 1 ? 1 : wetness < 0 ? 0 : (wetness || 0);
     windUniform.value = t;
+    venues.fair?.update(t);
     const rDt = fenceRippleLastTime >= 0 ? Math.max(0, Math.min(0.05, t - fenceRippleLastTime)) : 0;
     fenceRippleLastTime = t;
     if (fenceRippleAmp > 0.0002) {
@@ -9411,7 +9445,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
   prepare?.(group);
   yield 0.76;
   const raceDayWorld = yield* buildRaceDaySections(layout, windUniform, carPosUniform, crowdCheerUniform, track, venue, {
-    models,
+    models, fair: venues.fair?.site,
     crowdReaction,
     uCrowdCars: crowdSystem.uniforms.cars,
     uCrowdClear: crowdSystem.uniforms.clear,
@@ -9471,6 +9505,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
   group.userData.tyreBelts = tyreBelts;
   group.userData.layout = layout;
   group.userData.grandstands = grandstands;
+  group.userData.fairground = venues.fair;
   group.userData.pitLane = layout.pitLane || null;
   group.userData.raceDaySites = layout.raceDaySites || null;
   group.userData.raceDayWorld = raceDayWorld;
@@ -9577,6 +9612,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
     if (camera?.position) {
       camPos.copy(camera.position);
       venues.lod(camPos, 120 * step.tyres);
+      venues.fair?.focus(camera);
       tyreLod(camPos);
     }
     verge?.(camera);

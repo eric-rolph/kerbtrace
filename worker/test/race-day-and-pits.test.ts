@@ -586,13 +586,13 @@ describe("Race-day spectators, trackside venues & driveable pit lane", () => {
       });
       expect(pointLights).toBe(0);
 
-      // Walking pedestrians exist OUTSIDE Spectators LOD and have valid ApexPedestrianWalk2026_v1 shader
+      // Walking pedestrians exist OUTSIDE Spectators LOD and have valid WeekendPedestrianWalk2027_v2 shader
       const peds = amb.getObjectByName("Pedestrians");
       expect(peds).toBeTruthy();
       expect(peds.userData.walkerCount).toBeGreaterThan(80);
       const pedShirt = peds.getObjectByName("Walking fans shirts");
       expect(pedShirt?.isInstancedMesh).toBe(true);
-      expect(pedShirt.material.customProgramCacheKey?.()).toBe("ApexPedestrianWalk2026_v1");
+      expect(pedShirt.material.customProgramCacheKey?.()).toBe("WeekendPedestrianWalk2027_v2");
 
       const pedShader: { vertexShader: string; fragmentShader: string; uniforms: Record<string, any> } = {
         vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -602,6 +602,7 @@ describe("Race-day spectators, trackside venues & driveable pit lane", () => {
       pedShirt.material.onBeforeCompile(pedShader);
       expect(pedShader.vertexShader).toContain("apexEvalPedestrian");
       expect(pedShader.vertexShader).toContain("stepRise");
+      expect(pedShader.vertexShader).toContain("pedCupGrip");
       expect(pedShader.uniforms.uWindTime).toBeDefined();
       expect(pedShader.uniforms.uCarPos).toBeDefined();
       expect(pedShader.uniforms.uCrowdCheer).toBeDefined();

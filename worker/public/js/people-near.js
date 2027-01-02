@@ -264,6 +264,7 @@ int nFrom = 0;   // who carries the pose: 0 a figure of the stands, 1 one of cro
 float nCurl = 0.0;
 vec2 nLap = vec2(0.0);
 vec2 nWrist = vec2(0.0);
+float nDayCup = 0.0;
 void nearBone(int k, int row, out vec3 o, out mat3 M) {
   vec3 y, z;
   if (nFrom == 0) {
@@ -273,7 +274,13 @@ void nearBone(int k, int row, out vec3 o, out mat3 M) {
     o = origin.xyz; y = up.xyz; z = ahead.xyz;
     nCurl = origin.w; nLap = vec2(up.w, ahead.w);
   }
-  else if (nFrom == 2) { o = texelFetch(uPoseDay, ivec2(k * 3, row), 0).xyz; y = texelFetch(uPoseDay, ivec2(k * 3 + 1, row), 0).xyz; z = texelFetch(uPoseDay, ivec2(k * 3 + 2, row), 0).xyz; }
+  else if (nFrom == 2) {
+    vec4 origin = texelFetch(uPoseDay, ivec2(k * 3, row), 0);
+    o = origin.xyz;
+    y = texelFetch(uPoseDay, ivec2(k * 3 + 1, row), 0).xyz;
+    z = texelFetch(uPoseDay, ivec2(k * 3 + 2, row), 0).xyz;
+    nDayCup = origin.w;
+  }
   else {
     vec4 origin = texelFetch(uPoseLife, ivec2(k * 3, row), 0);
     vec4 up = texelFetch(uPoseLife, ivec2(k * 3 + 1, row), 0);
@@ -407,14 +414,15 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
     // The negative right-hand channel belongs to the pit wall.
     bool releasing = nFrom == 1 && nWrist.y >= 11.0;
     float clap = nFrom == 1 && nWrist.y > 6.5 ? max(0.0, nCurl - 1.0) : 0.0;
-    if (nFrom == 0 && k == 6 && ((fl & ${F.CUP}) != 0 || nCurl > 1.0) && arm > 1.91) {
+    bool dayCup = nFrom == 2 && nDayCup > 1.0;
+    if (k == 6 && arm > 1.91 && (dayCup || (nFrom == 0 && ((fl & ${F.CUP}) != 0 || nCurl > 1.0)))) {
       // A seated patron keeps the serving in hand from rest to the lips.
       // Here the alpha carries wrist pitch. The prop scales with its owner.
       // A shaft has the same wrist pivot as a cup but a tighter grip.
-      bool pole = nCurl > 1.0;
+      bool pole = !dayCup && nCurl > 1.0;
       if (pole) lifePole(body, bindHand, bindNormal, l, ln);
       else lifeGrasp(body, -1.0, 1.0, 1.0, bindHand, bindNormal, l, ln);
-      float s = (pole ? nCurl - 2.0 : nCurl) * smoothstep(1.91, 2.20, arm);
+      float s = (dayCup ? nDayCup - 2.0 : pole ? nCurl - 2.0 : nCurl) * smoothstep(1.91, 2.20, arm);
       float c = sqrt(max(0.0, 1.0 - s*s));
       mat2 bend = mat2(c, s, -s, c);
       l.yz = bend * (l.yz + vec2(0.241, 0.0)) - vec2(0.241, 0.0);
@@ -861,7 +869,7 @@ const OPTS = { cloudShadows: true, dualCascade: true, aerialPerspective: true, c
 function nearMaterial(uniforms, atmosphere) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0, side: THREE.DoubleSide });
   mat.name = "People close by";
-  mat.customProgramCacheKey = () => `ApexNearPeople2027_v9|${atmoCacheKey(OPTS)}`;
+  mat.customProgramCacheKey = () => `WeekendNearPeople2027_v10|${atmoCacheKey(OPTS)}`;
   mat.onBeforeCompile = (shader) => {
     atmosphere?.(shader, OPTS);
     Object.assign(shader.uniforms, uniforms, CAMP_LAMPS);
@@ -1408,8 +1416,8 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
     for (const name of ["aPath", "aLane", "aJob", "aTint", "aSpec", "aFlee", "aEscape"]) geo.setAttribute(name, batch.hi.geometry.attributes[name]);
     const points = new THREE.Points(geo, new THREE.ShaderMaterial({
       name: "Poses of the camps", uniforms: { ...uniforms, uRow: at }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
-      vertexShader: `#define PED_POSES\n${glsl}\nattribute float aCol;\nattribute mat4 aPlace;\nuniform float uRow;\nvarying vec3 vPose;\nvoid main() {\n  vec3 p, n;\n  apexEvalPedestrian(position, normal, aPlace, p, n);\n  vPose = (modelMatrix * aPlace * vec4(p, 1.0)).xyz;\n  gl_Position = vec4((aCol + 0.5) / ${POINTS}.0 * 2.0 - 1.0, (float(gl_InstanceID) + uRow + 0.5) / ${DAY_ROWS}.0 * 2.0 - 1.0, 0.0, 1.0);\n  gl_PointSize = 1.0;\n}`,
-      fragmentShader: "varying vec3 vPose;\nvoid main() { gl_FragColor = vec4(vPose, 1.0); }",
+      vertexShader: `#define PED_POSES\n${glsl}\nattribute float aCol;\nattribute mat4 aPlace;\nuniform float uRow;\nvarying vec4 vPose;\nvoid main() {\n  vec3 p, n;\n  apexEvalPedestrian(position, normal, aPlace, p, n);\n  vPose = vec4((modelMatrix * aPlace * vec4(p, 1.0)).xyz, pedCupGrip);\n  gl_Position = vec4((aCol + 0.5) / ${POINTS}.0 * 2.0 - 1.0, (float(gl_InstanceID) + uRow + 0.5) / ${DAY_ROWS}.0 * 2.0 - 1.0, 0.0, 1.0);\n  gl_PointSize = 1.0;\n}`,
+      fragmentShader: "varying vec4 vPose;\nvoid main() { gl_FragColor = vPose; }",
     }));
     points.frustumCulled = points.matrixAutoUpdate = points.visible = false;
     points.layers.set(1);

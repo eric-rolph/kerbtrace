@@ -5,6 +5,13 @@
 | What does a change cost? | `node tools/frame-cost.mjs <folder> --grid 8`, old and new in turns with `--game`, nothing else running | Milliseconds at fixed moments, draws, triangles |
 | How does it look? | `node tools/broadcast-shots.mjs`, `cockpit-shots.mjs` | Same moment, same light, before and after side by side |
 | How long until one can drive? | `node tools/startup-benchmark.mjs` | A fresh browser each time |
+| Do the stands and fair still fit? | From `worker` run `npx vitest run test/trackside.test.js test/race-weekend.test.js --maxWorkers=1` | Each non-instanced triangle must face its shading normal. The venue must stay below 230,000 such triangles. |
+
+### Race weekend grounds
+
+Include `placeThings` when counting faces. Leaving out its towers and other fittings hid 28,230 triangles on 916936. Split a folded pennant from its outer corners and draw shoe shadows as flat discs. A tapered solid only half a millimetre thick gave the shadow the wrong normals.
+
+On 2027-01-02 the first fit at `3ce27385` had 239,514 faces on 916936 and 282 misaligned faces at GP. The local fix over `6c6f30f1` kept the average width of small rods while reducing their cross sections to three sides. The largest of 14 distinct shipped layouts was 916936 at 228,042 faces. No layout had a misaligned face. This check excludes instanced cars and passengers. Measure a full grid separately.
 
 ## What we learned
 

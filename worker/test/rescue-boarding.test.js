@@ -6,7 +6,7 @@ import { soles } from "../../tools/gait_check.mjs";
 import * as figures from "../public/js/crew-figures.js";
 import * as models from "../public/js/rescue-models.js";
 import { DOOR_OPEN, DOOR_WIDE } from "../public/js/rescue.js";
-import { doorOverlap, FAULT_DEPTH, loadModules, makeRig } from "../../tools/crew_clip.mjs";
+import { doorOverlap, FAULT_DEPTH, loadModules, makeRig, Person, readPerson } from "../../tools/crew_clip.mjs";
 import { depthInVehicle } from "../../tools/crew_solid.mjs";
 
 const P = new Float64Array(20), out = new Float64Array(5), flat = () => 0;
@@ -25,8 +25,8 @@ function person(role) {
   return actors[role];
 }
 /** The vehicle as the director draws it: its body, and one door wide open. */
-function vehicle(kind, door, roll = 0) {
-  const pivots = models.vehicleBones(kind), body = new THREE.Matrix4().makeRotationZ(roll), open = models.vehicleSpec(kind).crane ? DOOR_WIDE : DOOR_OPEN;
+function vehicle(kind, door, roll = 0, fraction = 1) {
+  const pivots = models.vehicleBones(kind), body = new THREE.Matrix4().makeRotationZ(roll), open = (models.vehicleSpec(kind).crane ? DOOR_WIDE : DOOR_OPEN) * fraction * fraction * (3 - 2 * fraction);
   const bones = pivots.map((q, k) => {
     const m = body.clone();
     if (k === 5 + door) m.multiply(new THREE.Matrix4().makeTranslation(...q)).multiply(new THREE.Matrix4().makeRotationY((door & 1 ? 1 : -1) * open)).multiply(new THREE.Matrix4().makeTranslation(-q[0], -q[1], -q[2]));
@@ -35,13 +35,16 @@ function vehicle(kind, door, roll = 0) {
   return { kind, body, pivots, bones };
 }
 /** Seat them t seconds into their way and give their parts the matrices they are drawn with. */
-function put(a, v, way, door, t, scale = 1, returning = false) {
-  boardAt(way, v.body, 0, door, t, scale, flat, P, out, a.tread.contacts);
+function put(a, v, way, door, t, scale = 1, returning = false, ground = flat) {
+  boardAt(way, v.body, 0, door, t, scale, ground, P, out, a.tread.contacts);
   if (returning) {
     const panel = v.bones[5 + door].matrixWorld;
     boardBag(v.body, panel, door, t, way.time - t + .45, scale, P, out);
     pullDoor(v.body, panel, door, 1, t, scale, P, out);
   }
+  drawPose(a, scale);
+}
+function drawPose(a, scale) {
   a.scale = scale; a.fin.set(P); a.x = out[0]; a.y = out[1]; a.z = out[2]; a.yaw = out[3]; a.roll = out[4]; a.spin = a.lift = a.feetLow = 0; a.attachTo = -1;
   a.tread.clock(a.x, a.z, a.yaw, scale, 1 / 60);
   a.tread.cut = true;
@@ -110,6 +113,55 @@ describe("in and out of the vehicles", () => {
     expect(worst.deep, JSON.stringify(worst)).toBeLessThan(0.055);
     expect(away * 180 / Math.PI).toBeLessThan(60);
     expect(miss).toBeLessThan(0.10); // a hand's breadth of the grip
+  });
+
+  it.each([2, 3])("keeps the outer elbow behind the rear door while sitting on a bank, door %i", door => {
+    const way = boardWay("medicalCar", door, false, true), a = person("MEDIC"), p = new Person();
+    const side = door & 1 ? -1 : 1, wrist = side > 0 ? 57 : 69, elbow = (side > 0 ? 4 : 7) * 7 + 3;
+    const hand = new THREE.Vector3(), last = new THREE.Vector3(), point = new THREE.Vector3();
+    let miss = 0, jump = 0, deep = 0;
+    // GP 3 and 27. The shoulder passes the grip between two keys.
+    for (const roll of [-.19, .19]) for (const scale of [.97, 1.04]) {
+      const v = vehicle("medicalCar", door, roll), ground = x => x * Math.tan(roll);
+      for (let frame = 120; frame >= 66; frame--) {
+        const t = frame / 60;
+        put(a, v, way, door, t, scale, false, ground);
+        const key = wayAt(way, t);
+        hand.set(side * key[14], key[15], key[16]).applyMatrix4(v.body);
+        miss = Math.max(miss, hand.distanceTo(point.fromArray(a.fr, wrist)));
+        readPerson(cl, a, p);
+        point.fromArray(p.C, elbow);
+        if (frame < 120) jump = Math.max(jump, point.distanceTo(last));
+        last.copy(point);
+        deep = Math.max(deep, depthInVehicle(models, cl, a, v).deep);
+      }
+    }
+    expect(miss).toBeLessThan(.035);
+    expect(jump).toBeLessThan(.045); // one frame at 60 Hz
+    expect(deep).toBeLessThan(.055);
+  });
+
+  it("keeps a tall medic's head clear while reaching for the downhill handle", () => {
+    const a = person("MEDIC"), p = new Person(), yaw = -1.462, scale = 1.04;
+    const half = models.vehicleSpec("medicalCar").W / 2, point = new THREE.Vector3(), grip = new THREE.Vector3();
+    let clearance = Infinity, miss = 0;
+    a.tread.contacts.fill(0);
+    // GP 3. The medic is still standing upright on the last step.
+    for (let frame = 0; frame <= 6; frame++) {
+      const q = frame / (60 * .55), v = vehicle("medicalCar", 0, -.189, q), panel = v.bones[5].matrixWorld;
+      point.set(1.953, 0, -.215).applyMatrix4(v.body);
+      out.set([point.x, point.y, point.z, yaw, 0]);
+      liftBag(P, 0, yaw, frame / 60);
+      openDoor(panel, 0, q, q, DOOR_OPEN, 0, scale, P, out, 0);
+      drawPose(a, scale);
+      readPerson(cl, a, p);
+      const inverse = v.body.clone().invert();
+      for (const end of [0, 3]) clearance = Math.min(clearance, point.fromArray(p.C, end).applyMatrix4(inverse).x - p.C[6] - half);
+      grip.set(1.082, 1.023, .131).applyMatrix4(panel);
+      miss = Math.max(miss, grip.distanceTo(point.fromArray(a.fr, 57)));
+    }
+    expect(clearance).toBeGreaterThan(0);
+    expect(miss).toBeLessThan(.01);
   });
 
   it.each([0, 1])("ducks under the roof while reaching for the pull, door %i", door => {

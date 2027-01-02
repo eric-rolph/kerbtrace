@@ -1298,7 +1298,7 @@ const _aiPrevDmg = new Float32Array(GRID_MAX - 1);
 const _crowdZones = buildCrowdZones(track, ambience.userData.crowdStands, ambience.userData.raceDaySites?.fanZones, {
   camps: ambience.userData.raceDaySites?.rvCamps, banks: worldLayout?.banks, rails: (worldLayout?.railCrowds ?? []).concat(worldLayout?.city?.balconies ?? []),
 });
-audio.setCrowdZones?.(_crowdZones, worldLayout?.marshalSites, crowdLife, ambience.userData.nearestFlagMarshal);
+audio.setCrowdZones?.(_crowdZones, worldLayout?.marshalSites, crowdLife, ambience.userData.nearestFlagMarshal, ambience.userData.fairground);
 const audience = ambience.userData.crowdSystem.audience;
 audience.outdoors(_crowdZones);
 const support = new RaceSupport(GRID_MAX);

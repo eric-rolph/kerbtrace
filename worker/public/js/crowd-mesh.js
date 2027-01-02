@@ -26,6 +26,7 @@
 //
 // The internals (mesh names, attributes, shader keys, detail levels) are checked by worker/test/crowd-mesh.test.js
 // only; tests elsewhere should rely on the interface above.
+import { seatPaint } from "./race-weekend.js";
 import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere, atmoCacheKey, WORLD_ATMO } from "./lighting.js";
 import { GRASP_GLSL } from "./people-grasp.js";
@@ -3017,7 +3018,7 @@ function frontPlaces(front, donors, families) {
 }
 
 /** Friends sit together: 1-4 neighbours share a group number, and some of them a colour. */
-function peopleStand(v, def, seed, covered) {
+function peopleStand(v, def, seed, covered, style) {
   const rnd = rng(seed), cols = standColumns(def.L), tiers = def.tiers;
   const seats = [], emptySeats = [], aisleXs = standAisles(def.L);
   const front = new Array(Math.max(0, cols)), donors = [], families = new Set();
@@ -3035,7 +3036,6 @@ function peopleStand(v, def, seed, covered) {
     bannerAt.set(row * 1000 + c + 1, null); bannerAt.set(row * 1000 + c + 2, null);
   }
   for (let i = 0; i < tiers; i++) {
-    const rowSeat = pack(i % 4 === 0 ? 0x962e29 : i % 4 === 2 ? 0x42505e : 0x2e3b48);
     const y = v.base[1] + (i + 1) * STEP_H, z = (i + ROW_ORIGIN) * STEP_D;
     let left = 0, group = 0, size = 0, family = false;
     for (let j = 0; j < cols; j++) {
@@ -3051,6 +3051,7 @@ function peopleStand(v, def, seed, covered) {
         left = 0;
         continue;
       }
+      const rowSeat = pack(style ? seatPaint(style, i, j, cols) : i % 4 === 0 ? 0x962e29 : i % 4 === 2 ? 0x42505e : 0x2e3b48);
       seats.push({ x, y: (i + 1) * STEP_H, z: z + SEAT_SETBACK });
       if (left <= 0) {
         size = left = 1 + Math.floor(rnd() * rnd() * 5);
@@ -3840,7 +3841,7 @@ export function createCrowdSystem({
     const { f, r, yaw } = frame(def), covered = def.roof ?? opts.roof ?? true;
     const v = new Venue("Stand crowd", def.base, r, f, def.L * 0.5, yaw);
     v.stand = true;
-    const res = peopleStand(v, def, seedOf(def, opts), covered), people = v.people;
+    const res = peopleStand(v, def, seedOf(def, opts), covered, opts.style), people = v.people;
     const g = addVenue(v, "Stand crowd");
     const stairs = standStairs(g, def, r, f), unit = venues[venues.length - 1].unit;
     if (unit) unit.stairs = stairs;
