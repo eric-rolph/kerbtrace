@@ -1323,9 +1323,9 @@ function resetCrowdReactions() {
   _aiPrevDmg.fill(0);
 }
 
-// After a reset or a replay jump the stands are re-staffed within a few pictures, once the camera has reached its new
-// place and the timeline has been still for a moment (never while driving).
-let _crowdSettleAt = Infinity, _crowdSettleSteps = 0;
+// Wait for the replay camera to land before choosing seats. Do not
+// fast-forward a live race or an incident to populate the stands.
+let _seatCrowdAt = Infinity;
 function resetCrowd(delayMs = 0) {
   rescue?.reset(); // gives its people back before the crowd is cleared
   campLife?.reset();
@@ -1335,24 +1335,17 @@ function resetCrowd(delayMs = 0) {
   vehicleContacts.reset();
   takeBackCar();
   resetCrowdReactions();
-  _crowdSettleAt = performance.now() + delayMs;
-  _crowdSettleSteps = 0;
+  _seatCrowdAt = performance.now() + delayMs;
 }
 
 /** Advance the living crowd, the camps and the rescue crews from the filled _crowdLifeCtx. */
 function stepCrowdLife(dtSec, paused, finish = false) {
   const c = _crowdLifeCtx;
   c.paused = paused;
-  if (performance.now() >= _crowdSettleAt) {
-    _crowdSettleAt = Infinity;
-    _crowdSettleSteps = 600;
-  }
-  if (_crowdSettleSteps > 0) { // over thirty pictures: all at once they made one of 90 ms at every start
-    crowdLife.settle?.(c, 20);
-    _crowdSettleSteps -= 20;
-  }
+  const opening = performance.now() >= _seatCrowdAt;
+  if (opening) _seatCrowdAt = Infinity;
   const dt = paused ? 0 : dtSec;
-  crowdLife.update?.(dt, c);
+  crowdLife.update?.(dt, c, opening);
   campLife?.update(dt, c); // after crowdLife: what people hold follows the pose they have this frame
   if (!finish) stepRescue(dt, c);
 

@@ -41,7 +41,7 @@ const url = await new Promise((done, fail) => {
 const flags = ["--mute-audio", "--enable-gpu", "--ignore-gpu-blocklist"];
 if (process.platform === "win32") flags.push("--use-angle=d3d11");
 let browser;
-const issues = [], series = {};
+const issues = [], series = {}, opening = {}, submission = {};
 
 async function open(surface) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: "block" });
@@ -75,15 +75,17 @@ async function open(surface) {
 const middle = (a, q = .5) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))];
 /** Draws `count` pictures of 16.7 ms and waits for the graphics card after each. */
 const measure = (page, count) => page.evaluate(async count => {
-  const gl = __sttr.postFx.renderer.getContext(), pixel = new Uint8Array(4), ms = [];
+  const gl = __sttr.postFx.renderer.getContext(), pixel = new Uint8Array(4), ms = [], sent = [];
   for (let k = 0; k < count; k++) {
     const start = realNow();
     tick(16.7);
+    const submitted = realNow();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    if (k > 19) ms.push(realNow() - start);
+    ms.push(realNow() - start);
+    sent.push(submitted - start);
     if (k % 20 === 19) await breathe();
   }
-  return ms;
+  return { first: ms.slice(0, 20), ms: ms.slice(20), submitted: sent.slice(20) };
 }, count);
 const rows = {};
 try {
@@ -96,6 +98,9 @@ try {
       const position = slot ? { placementMode: "choose", chosenSlot: slot } : {};
       aiRace.setupRace = (field, settings, ...rest) => setupRace.call(aiRace, field,
         { ...settings, ...position, start: "standing", seed: 7, failures: false }, ...rest);
+      // The practice renderer normally gives the spectators a new seed
+      // at each visit. The start resets them with this one on both builds.
+      if (__sttr.crowdLife) __sttr.crowdLife._seed0 = 4277;
       hold();
       await __sttr.startAIRace();
       __sttr.setInputOverride(() => ({ steer: 0, throttle: 0, brake: 1, source: "keyboard" }));
@@ -120,7 +125,7 @@ try {
         assert.equal(label, "Cam: YOU", "TV is following a different car");
         focused = true;
       }
-      const ms = await measure(page, samples + 20);
+      const { first, ms, submitted } = await measure(page, samples + 20);
       // One complete picture including all shadow, mirror and reflection passes.
       const drawn = await page.evaluate(() => {
         const { scene, postFx } = __sttr, gl = postFx.renderer, reset = gl.info.autoReset;
@@ -140,8 +145,14 @@ try {
         try {
           tick(16.7);
           const { camera, ticks, pos, wet, ranked } = __sttr.info();
-          return { camera, ticks, pos: compact(Array.from(pos)), wet, ranked, lenses, calls: gl.info.render.calls, triangles: gl.info.render.triangles,
+          const audience = __sttr.crowdLife;
+          const crowd = audience ? { seed: audience._seed0, seconds: audience._time, actors: audience.stats.activeActors } : null;
+          return { camera, ticks, pos: compact(Array.from(pos)), wet, ranked, lenses, crowd, calls: gl.info.render.calls, triangles: gl.info.render.triangles,
             programs: gl.info.programs.length, cars: __sttr.aiRace.cars.length,
+            renderer: (() => {
+              const context = gl.getContext(), ext = context.getExtension("WEBGL_debug_renderer_info");
+              return ext ? context.getParameter(ext.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER);
+            })(),
             size: [gl.domElement.width, gl.domElement.height] };
         } finally { gl.info.autoReset = reset; scene.onBeforeRender = before; }
       });
@@ -149,17 +160,27 @@ try {
       assert.ok(!drawn.ranked && drawn.lenses.length, "Expected a local camera pass");
       assert.equal(drawn.wet, start.wet, "Weather changed");
       assert.ok(drawn.ticks > 0 && drawn.calls > 0 && drawn.triangles > 0, "No picture on the road");
+      assert.deepEqual(drawn.size, [width, height], "The renderer changed resolution");
       const key = `${surface} start, ${camera}`;
       const at = q => +middle(ms, q).toFixed(3);
       const worst = [...ms].sort((x, y) => y - x).slice(0, Math.ceil(ms.length / 100));
       const worstOnePercentMs = +(worst.reduce((s, dt) => s + dt, 0) / worst.length).toFixed(3);
-      rows[key] = { n: ms.length, worstOnePercentMs, p10: at(.1), middle: at(.5), p90: at(.9), slow: at(.99), ...start, ...drawn };
+      const mean = a => +(a.reduce((sum, v) => sum + v, 0) / a.length).toFixed(3);
+      const meanMs = mean(ms), submitMs = mean(submitted), firstMs = mean(first), worstFirstMs = Math.max(...first);
+      const low = ms.length >= 1000 ? mean([...ms].sort((x, y) => y - x).slice(0, Math.ceil(ms.length / 1000))) : null;
+      rows[key] = { n: ms.length, meanMs, submitMs, firstMs, worstFirstMs, worstPointOnePercentMs: low, worstOnePercentMs, p10: at(.1), middle: at(.5), p90: at(.9), slow: at(.99), ...start, ...drawn };
       series[key] = ms;
+      opening[key] = first;
+      submission[key] = submitted;
       console.log(key, rows[key].middle, rows[key].slow, worstOnePercentMs, drawn.calls, drawn.triangles);
     }
     await page.close();
   }
   assert.deepEqual(issues, []);
+  // The first 20 include the first use of each camera. Keep them
+  // separately so that a slow transition never disappears as warm-up.
+  await writeFile(join(out, "opening-times.json"), JSON.stringify(opening));
+  await writeFile(join(out, "submit-times.json"), JSON.stringify(submission));
   await writeFile(join(out, "frame-times.json"), JSON.stringify(series));
   await writeFile(join(out, "frame-cost.json"), JSON.stringify(rows, null, 1));
 } finally {

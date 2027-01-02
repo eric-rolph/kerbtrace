@@ -273,6 +273,68 @@ describe("CrowdLife contract and budgets", () => {
     expect(cl.root.children.every((m) => m.receiveShadow)).toBe(true);
   });
 
+  it("seats people in a paused replay without spending any race or rescue time", () => {
+    for (const name of TRACKS) {
+      const { cl, ctx, line } = rig(name);
+      drive(ctx, line, 0, 0);
+      const medicine = { step: vi.fn() };
+      cl.medical = medicine;
+      ctx.paused = true;
+      const opening = [];
+      for (let seed = 0; seed < 6; seed++) {
+        cl.reset();
+        const frame = cl._frame;
+        cl.update(0, ctx, true);
+        expect(cl._time).toBe(0);
+        expect(cl._frame).toBe(frame);
+        expect(ctx.paused).toBe(true);
+        expect(nonFinite(cl)).toBe(0);
+        const fans = activeActors(cl);
+        opening.push(fans.length);
+        for (const a of fans) {
+          // Different people start at different phases of the same clip.
+          expect(a.time).toBe(a.seed * 40);
+          expect(a.gestureMemory.every(Number.isFinite)).toBe(true);
+        }
+        const poses = mesh(cl, "torsos").instanceMatrix.array.slice();
+        const started = cl.stats.vignettesStarted;
+        const clocks = fans.map(a => [a.time, a.actT]);
+        cl.update(.05, ctx, true);
+        expect(fans.map(a => [a.time, a.actT])).toEqual(clocks);
+        expect(cl.stats.vignettesStarted).toBe(started);
+        expect(mesh(cl, "torsos").instanceMatrix.array).toEqual(poses);
+      }
+      expect(medicine.step).not.toHaveBeenCalled();
+      expect(Math.min(...opening), name).toBeGreaterThan(0);
+      expect(Math.max(...opening), name).toBeGreaterThan(10);
+      ctx.paused = false;
+      run(cl, ctx, .5);
+      expect(cl._time).toBeCloseTo(.5, 8);
+      expect(medicine.step).toHaveBeenCalledTimes(30);
+      expect(nonFinite(cl)).toBe(0);
+      cl.dispose();
+    }
+  });
+
+  it("never ages an emergency or clears a reaction while filling an opening picture", () => {
+    const runStart = opening => {
+      const { cl, ctx, line } = rig();
+      drive(ctx, line, 0, 0);
+      cl.reset();
+      cl.notify("fire", { id: 71, pos: ctx.carPos.clone(), radius: 2, durationSec: 12 });
+      cl.notify("crash", { pos: ctx.carPos.clone(), severity: 1.3, nearStand: true, devastating: true });
+      cl.update(DT, ctx, opening);
+      run(cl, ctx, 29 * DT);
+      const state = [cl._time, cl._shock, cl._panic, cl._frame, cl.stats.fires, cl.stats.vignettesStarted,
+        ...cl._hazards.map(h => [h.active, h.age, h.gap]), ...activeActors(cl).map(a => [a.x, a.y, a.z, a.time])];
+      expect(cl._time).toBeCloseTo(.5, 8);
+      expect(nonFinite(cl)).toBe(0);
+      cl.dispose();
+      return state;
+    };
+    expect(runStart(true)).toEqual(runStart(false));
+  });
+
   it("freezes when paused and re-staffs an empty stand with settle()", () => {
     const { cl, ctx } = rig();
     run(cl, ctx, 6);

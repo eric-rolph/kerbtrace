@@ -139,6 +139,8 @@ const V_BALLOON = 0, V_SCUFFLE = 1, V_PHOTOG = 2, V_PHONES = 3, V_VENDOR = 4, V_
   V_PIT = 21, V_EVAC = 22, V_MARSHAL = 23, V_PIT_CHEER = 24, V_PIT_HIGHFIVE = 25, V_SECURITY_RUN = 26;
 const NV = 27;
 const N_AMBIENT = 21;
+const OPENING_SCENES = new Set([V_PHOTOG, V_PHONES, V_VENDOR, V_SHOULDERS, V_NAPPER,
+  V_PICNIC, V_RADIO, V_DOG, V_SLEEPER, V_MAP, V_AUTOGRAPH]);
 const V_NAMES = ["balloon", "scuffle", "photographer", "phones", "vendor", "spill", "beachball", "wave",
   "celebrate", "hat", "late", "heli", "shoulders", "napper",
   "picnic", "frisbee", "radio", "dog", "sleeper", "map", "autograph", "pit_life", "evacuate", "fire_marshals",
@@ -2160,7 +2162,8 @@ export class CrowdLife {
     this._subdued = false; this._cautionCtx = false; this._cautionNotify = false;
     this._celebrateT = 0;
     this._dirTimer = 0.4;
-    this._initialBurst = 8;
+    this._initialBurst = MAX_AMBIENT_VIG;
+    this._seated = false;
     this._pitCd = 0;
     this._seatTmp = [{ row: 0, x: 0 }, { row: 0, x: 0 }];
     this._rivals = null;
@@ -2383,12 +2386,14 @@ export class CrowdLife {
     }
   }
 
-  update(dtSec, ctx) {
+  update(dtSec, ctx, opening = false) {
     if (!this._enabled) return;
     let dt = Number.isFinite(dtSec) ? dtSec : 0;
     if (dt < 0) dt = 0; else if (dt > 0.1) dt = 0.1;
     this._readCtx(ctx, dt);
-    if ((ctx && ctx.paused) || dt <= 0) {
+    const paused = ctx?.paused || dt <= 0;
+    if (opening) this._seatAudience(paused);
+    if (paused) {
       this._finalizeMeshes(true); // the photo camera may turn while nothing updates
       this._pushReaction();
       return;
@@ -2539,7 +2544,8 @@ export class CrowdLife {
     this._epoch++;
     this._rs = (this._seed0 + Math.imul(this._epoch, 0x9E3779B9)) >>> 0;
     this._runAt = securityWindow(this._rs);
-    this._dirTimer = 0.4; this._initialBurst = 8; this._pitCd = 0;
+    this._dirTimer = 0.4; this._initialBurst = MAX_AMBIENT_VIG; this._pitCd = 0;
+    this._seated = false;
     this._time = 0;
     this._castSeed = 0;
     for (let k = 0; k < MAX_CARS; k++) this._cars[k].on = false;
@@ -3879,7 +3885,29 @@ export class CrowdLife {
     return (dx * this._camFwd.x + dy * this._camFwd.y + dz * this._camFwd.z) > 0.35 * d;
   }
 
-  _director(dt) {
+  // Choose ordinary activity already present when the camera arrives.
+  // Keep two scenes free for later arrivals. Use the director's actual
+  // anchor, capacity and cooldown rules, without running the world ahead.
+  _seatAudience(paused) {
+    if (this._seated) return;
+    this._seated = true;
+    if (this._inc.on || this._alarmed || this._quiet.on || this._hazards.some(h => h.active)) return;
+    // A narrow verge can run out of suitable places before the seats fill.
+    for (let i = 0; i < 2 * MAX_AMBIENT_VIG && this._initialBurst > 2; i++) {
+      this._dirTimer = 0;
+      this._director(0, true);
+    }
+    if (paused) {
+      // The player may seek while paused and never press Play. Pose the
+      // actors and the things in their hands once, at their starting marks.
+      this._stepVignettes(0);
+      this._stepActors(0);
+      this._stepProps(0);
+      this._updateStats();
+    }
+  }
+
+  _director(dt, opening = false) {
     // Pit-lane life: always some activity when the pit is near the camera or car
     if (this._pit && this._pit.vig < 0 && this._pitCd <= 0) {
       this._pitPt(this._pit.boxes[this._pit.playerIdx], 0, this._v1);
@@ -3908,7 +3936,7 @@ export class CrowdLife {
     let total = 0;
     const sc = this._scoreTmp;
     for (let t = 0; t < N_AMBIENT; t++) {
-      let w = V_WEIGHT[t];
+      let w = opening && !OPENING_SCENES.has(t) ? 0 : V_WEIGHT[t];
       if (this._vCooldown[t] > 0 || this._vCount[t] >= V_MAXCONC[t]) w = 0;
       if (this._subdued) w *= V_DROPS_ON_CAUTION[t] ? 0 : 0.55;
       if ((this._alarmed || this.hush > 0.2) && t !== V_PHONES && t !== V_PHOTOG) w = 0; // nobody starts a beach ball beside a fire
@@ -8193,7 +8221,9 @@ export class CrowdLife {
           }
         }
         if (a.dist > 70 && a.posed && !security && ((i & 1) !== lodFrame)) continue;
-        this._evalPose(a, a.lodAcc);
+        // Gesture velocities need a finite sample interval even for the
+        // first still of a paused replay. The actor's clock stays frozen.
+        this._evalPose(a, a.lodAcc || 1 / 60);
         a.lodAcc = 0;
         this._rig(a);
         if (this.figures && isCrew(a.role)) this._figure(a);
