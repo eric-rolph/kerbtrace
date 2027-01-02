@@ -5,7 +5,7 @@
 // Online every computer calculates the same rivals. So nothing here uses Math.sin, cos, tan, atan2, exp, pow or hypot,
 // which differ between browsers: only + - * / and Math.sqrt, and chance from a seeded generator.
 import { CAR, accelAt, brakePedalAt, brakingAt, coastAt, lateralAt, steeringAt } from "./car-data.js";
-import { cornerSpeed, lapMsOn, seeded, spread } from "./rival-pace.js";
+import { cornerSpeed, lapMsOn, seeded, spread, tyreCondition } from "./rival-pace.js";
 import { FLAG } from "./sim.js";
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -13,8 +13,8 @@ const LOCK = CAR.steeringLockDeg * 0.017453292519943295, AXLES = 2.6; // rad; m 
 /** He thinks and acts a hundred times a second, every fourth tick. */
 export const EVERY = 4;
 const DT = EVERY / 400;
-const HOLDS = 1.2, STOPS = 0.97; // shares of the grip in bends and of the brakes that he never goes beyond, except by mistake
-const LATE_M = 6;         // m he brakes too late when he gets it wrong
+const HOLDS = [1.2, 1], STOPS = 0.97; // shares of the grip in bends and of the brakes (dry, wet) that he never goes beyond, except by mistake
+const LATE_M = 8;         // m he brakes too late when he gets it wrong
 
 /** What he is doing: driving, sliding with no hope of catching it, turning round, or getting away from something backwards. */
 export const DOING = Object.freeze({ DRIVE: 0, SPIN: 1, TURN: 2, BACK: 3 });
@@ -58,8 +58,8 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) {
     if (apex[i] !== i) continue;
     // Late and hard with less speed in the middle, or early and soft with more of it
-    const lag = spread(rand), pace = 1 + own * (0.02 * spread(rand) - 0.035 * lag), low = plan.plan[i];
-    knots.push([i, own * spread(rand)]);
+    const lag = spread(rand), pace = 1 + own * (0.06 * spread(rand) - 0.095 * lag), low = plan.plan[i];
+    knots.push([i, 1.5 * own * spread(rand)]);
     // Back to where his speed is highest: that stretch is his braking zone
     let first = i, last = i;
     while (v[(first - 1 + S) % S] >= v[first] && (i - first + S) % S < S / 2) first = (first - 1 + S) % S;
@@ -80,13 +80,23 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) clock[i + 1] = clock[i] + 2 * plan.line.len[i] / Math.max(4, run[i] + run[(i + 1) % S]);
   // No more than brakes and tyres can do, however hard he tries
   const most = new Float64Array(S), bend = plan.line.kappa;
-  for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], HOLDS, wet);
+  for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], HOLDS[wet ? 1 : 0], wet);
   for (let k = 2 * S - 1; k >= 0; k--) {
     const i = k % S, n = (i + 1) % S, u = most[n], used = Math.min(1, u * u * Math.abs(bend[i]) / lateralAt(u, wet));
     most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS * brakingAt(u, wet) * Math.max(0.15, Math.sqrt(1 - used * used))));
   }
   // The time he is meant to take is that of the plan he was given, not of what he has made of it
   return { v, most, off, apex, clock, scale: plan.lapMs / (clock[S] * 1000), lapMs: plan.lapMs, ownMs: lapMs, sens: plan.sens, deploy: plan.deploy };
+}
+
+/** What the tyres of a car (Sim or SimCar) hold against new warm ones, as a factor on speed in bends: heat and wear. */
+export function tyreFeel(car, wet, life) {
+  let g = 2;
+  for (let i = 0; i < 4; i += 2) { // the worse axle
+    const one = (k) => car.tireGrip(k) * (life ? car.tireLife(k, 14) : tyreCondition(Math.min(1, car.tireWear(k))));
+    g = Math.min(g, (one(i) + one(i + 1)) / 2);
+  }
+  return Math.sqrt(clamp(g / (wet ? 0.95 : 0.995), 0.5, 1));
 }
 
 export class RivalDriver {
@@ -102,6 +112,7 @@ export class RivalDriver {
     this.plan = null;
     this.share = 1.05;    // of the plan's speeds, so that his lap takes what the plan says: he learns it while driving
     this.out = { steer: 0, throttle: 0, brake: 0, flags: 0 };
+    this.fear = new Map();
     this.place(0);
   }
 
@@ -120,15 +131,22 @@ export class RivalDriver {
     this.slip = this.slide = this.lock = 0;
     this.hand = 0;
     this.corner = -1; this.shift = 0; this.nerve = 1;
-    this.error = 0; this.errorT = 0; this.errorAt = -1;
+    this.error = 0; this.errorT = -1; this.errorAt = -1; this.rash = false;
     this.doing = DOING.DRIVE; this.t = 0; this.stuck = 0;
     this.credit = 0; this.spark = false; this.onBrake = this.over = 0;
     this.from = -1; this.clock = 0; this.clean = true; this.sum = 0; this.steps = 0;
     this.caught = 0; this.spins = 0;
+    this.lostT = 0; this.sinceT = 99; // s he has been trying to get going again: after twenty somebody has to help him
   }
 
-  /** A wish that is too much, at the next corner. */
-  mistake(kind) { this.error = kind; this.errorT = 0; this.errorAt = this.plan.apex[this.idx]; }
+  /** A wish that is too much, at the next corner he has to brake for. Returns the sample of its slowest point. */
+  mistake(kind) {
+    const { apex, v } = this.plan, { S, step } = this.road, far = Math.round(60 / step);
+    let at = apex[(this.idx + Math.round(Math.max(50, 2.5 * this.v) / step)) % S];
+    for (let n = 0; n < 12 && (v[at] > 48 || v[(at - far + S) % S] < v[at] + 11); n++) at = apex[(at + 1) % S];
+    this.error = kind; this.rash = false; this.errorT = -1; this.errorAt = at;
+    return at;
+  }
 
   /**
    * One decision. `s` is the car's state(), `rpm` and `gear` what he hears and holds. `wish`:
@@ -201,26 +219,28 @@ export class RivalDriver {
       if (much > 0.9 && this.caught <= 0) this.caught = 1;
     }
     if (this.caught > 0) this.caught -= DT;
+    this.sinceT += DT;
     const hands = (sliding ? 2.8 : 1.15 + 1.5 * Math.max(0, Math.abs(this.steer) - 0.3)) * DT; // shares of the lock: 1.15 is 400 degrees a second at the rim
     this.steer += clamp((wheel - this.steer) * (sliding ? 0.5 : 0.16 + 0.1 * (1 - this.smooth)), -hands, hands);
 
     // ---- How fast: his plan a moment ahead. Every corner he gets a little different from the last time
     const corner = P.apex[i];
     if (corner !== this.corner) {
-      this.corner = corner;
+      this.corner = corner; this.warned = false;
       const loose = 1.35 - this.steady;
       this.shift = 3 * loose * spread(this.rand);
       this.nerve = 1 + 0.012 * loose * spread(this.rand);
-      if (this.error && this.errorAt !== corner && this.errorT > 0) this.error = 0;
+      if (this.errorT < 0 && this.errorAt === corner) this.errorT = 0;
+      else if (this.errorT >= 0 && this.error !== ERROR.GAS) this.error = 0;
     }
-    let shift = this.shift, mul = wish.mul * this.share * this.nerve;
-    if (this.error) {
-      this.errorT += DT;
-      if (this.errorAt === corner) { if (this.error === ERROR.LATE) shift = LATE_M; else if (this.error === ERROR.FAST) mul *= 1.07; }
-      if (this.errorT > 12) this.error = 0;
-    }
-    const hold = this.error === ERROR.FAST ? 9 : wish.grip;
-    const at = (d) => { let k = along + d, m = i; while (k > R.seg[m]) { k -= R.seg[m]; m = m + 1 === S ? 0 : m + 1; } const q = Math.max(0, k) / R.seg[m]; const e = m + 1 === S ? 0 : m + 1; return Math.min((P.v[m] + (P.v[e] - P.v[m]) * q) * mul, (P.most[m] + (P.most[e] - P.most[m]) * q) * hold); };
+    const mul = wish.mul * this.share * this.nerve, wrong = this.error && this.errorT >= 0 ? this.error : 0;
+    if (wrong) this.errorT += DT;
+    // Where he ran off or came in much too fast he is a little more careful from then on
+    if ((off > 0.3 || this.over > 0.9) && !this.error && !this.warned) { this.warned = true; this.fear.set(corner, Math.max(0.9, (this.fear.get(corner) ?? 1) - 0.02)); }
+    // When he gets it wrong he aims at what the tyres hold at the very most, and that six metres late or a little faster
+    const late = wrong === ERROR.LATE, bold = wrong === ERROR.FAST, shift = late ? LATE_M : this.shift, brave = late || bold ? 2 : mul;
+    const hold = wish.grip * (late ? this.wet ? 1 : 1.15 : bold ? this.wet ? 1.07 : 1.2 : this.fear.get(corner) ?? 1);
+    const at = (d) => { let k = along + d, m = i; while (k > R.seg[m]) { k -= R.seg[m]; m = m + 1 === S ? 0 : m + 1; } const q = Math.max(0, k) / R.seg[m]; const e = m + 1 === S ? 0 : m + 1; return Math.min((P.v[m] + (P.v[e] - P.v[m]) * q) * brave, (P.most[m] + (P.most[e] - P.most[m]) * q) * hold); };
     const d0 = Math.max(0, 0.1 * v + 1 - shift), reach = Math.max(4, 0.12 * v), v0 = at(d0), v1 = at(d0 + reach), v2 = at(d0 + 2 * reach);
     const want = Math.min(v0, wish.cap);
     this.over = clamp((v - want - 1.5) / 5, 0, 1);                   // much too fast: first slower, then round
@@ -230,23 +250,29 @@ export class RivalDriver {
     let acc = slow * near + 4 * (want - v);
     if (off > 0) acc = Math.min(acc, 3 * (Math.max(12, 0.6 * v0) - v)); // on the grass: off the throttle, and slowly back
     const used = clamp(Math.abs(v * yaw) / (grip * Math.min(1, wish.mul * wish.mul)), 0, 1), left2 = Math.sqrt(1 - used * used);
-    const roll = coastAt(v), pull = accelAt(v), stop = brakingAt(v, this.wet), best = 0.95 * brakePedalAt(v, this.wet);
+    const roll = coastAt(v), pull = accelAt(v), stop = brakingAt(v, this.wet), best = 0.94 * brakePedalAt(Math.max(0, v - 2.5), this.wet); // the wings press less from moment to moment
     let gas = 0, brake = 0;
     if (this.brake < 0.02) this.onBrake = 0;
     if (acc < -roll - 0.5 || (v < 4 && want < 0.5)) {
       acc -= 0.2 * Math.max(0, 1 - this.onBrake / 0.5) * Math.max(0, -slow); // the first hit is the hardest
       this.onBrake += DT;
       brake = best * clamp((-acc - roll) / Math.max(4, stop - roll), 0, 1);
-      const panic = this.error === ERROR.LATE && this.errorAt === corner;
-      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over, left2)); if (this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.45, 1); }
-      else brake = Math.min(1, brake * 1.35);                        // he sees the corner coming
+      const panic = late && this.errorT < 9 && this.onBrake < 0.7; // he sees the corner coming and steps on it
+      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over, left2)); if (this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.05, 1); }
+      else brake = Math.min(1, brake * 1.35);
       if (v < 1 && want < 0.5) brake = 0.5;
     } else {
       gas = clamp((acc + roll) / (pull + roll), 0, 1);
-      const rash = this.error === ERROR.GAS && this.errorAt !== corner;
-      if (rash) { gas = 1; if (this.errorT > 0.9) this.error = 0; }
+      const rash = wrong === ERROR.GAS && (this.rash || corner !== this.errorAt || v < 1.12 * P.v[corner] * mul);
+      if (rash) { // all of it while the wheel is still turned
+        if (!this.rash) { this.rash = true; this.errorT = 0; }
+        gas = 1;
+        if (this.errorT > 1.4) this.error = 0;
+      }
       else {
         if (this.slip > 0.07) gas *= clamp(1 - (this.slip - 0.07) * 8, 0.2, 1);
+        const full = Math.abs(v * yaw) / (grip * wish.grip * wish.grip * HOLDS[this.wet ? 1 : 0]);
+        if (full > 0.95 && v > 15) gas *= clamp(1 - (full - 0.95) * 5, 0.2, 1);
         if (loose > -0.02) gas *= clamp(1 - (loose + 0.02) * 9, 0.1, 1);
       }
     }
@@ -254,8 +280,8 @@ export class RivalDriver {
     const foot = (now, to, up, down) => now + clamp(to - now, -down * DT, up * DT);
     // The brake goes down in a fifth of a second and comes off slowly, the throttle is fed in
     const hit = this.brake;
-    this.brake = foot(hit, brake, 5.2, sliding || this.lock < -0.12 || gas > 0.6 ? 5 : 1.5);
-    this.gas = foot(this.gas, this.brake > 0.03 ? Math.min(gas, this.overlap) : gas, v < 12 ? 3 : 0.6 + 0.4 * (1 - this.smooth) + 5 * Math.max(0, this.share - 1.06), 9);
+    this.brake = foot(hit, brake, 4.6, sliding || this.lock < -0.12 || gas > 0.6 ? 5 : 1.5);
+    this.gas = foot(this.gas, this.brake > 0.03 ? Math.min(gas, this.overlap) : gas, v < 12 || this.rash && this.error ? 4 : 0.6 + 0.4 * (1 - this.smooth) + 5 * Math.max(0, this.share - 1.06), 9);
 
     // ---- Battery and wing. What the plan allows him on a lap he spends early on the straights
     if (this.gas > 0.95 && v > 20) this.credit += P.deploy * DT;
@@ -288,8 +314,8 @@ export class RivalDriver {
   /** Off the road the wrong way round, or standing across it. Returns false when he can drive on. */
   _lost(s, v, side, speed, facing, gear, wish, lx, lz, fx, fz) {
     const R = this.road, i = this.idx, hands = 2.4 * DT, turnTo = (to) => { this.steer += clamp(to - this.steer, -hands, hands); };
-    this.clean = false;
-    if (this.doing === DOING.DRIVE) { this.doing = speed > 2.5 ? DOING.SPIN : DOING.TURN; this.t = 0; if (speed > 8) this.spins++; }
+    this.clean = false; this.lostT += DT;
+    if (this.doing === DOING.DRIVE) { if (this.sinceT > 20) this.lostT = 0; this.sinceT = 0; this.doing = speed > 2.5 ? DOING.SPIN : DOING.TURN; this.t = 0; if (speed > 8) this.spins++; }
     if (this.doing === DOING.SPIN) {
       if (facing > 0.7 && v > 4 && Math.abs(side) < 0.3 * v) { this.doing = DOING.DRIVE; return false; }
       turnTo(v > 2 ? clamp(side / v / LOCK, -1, 1) : 0);
@@ -308,21 +334,22 @@ export class RivalDriver {
     if (wish.hold && speed < 1) { this.gas = 0; this.brake = 0.5; turnTo(0); return true; }
     // To and fro with full lock, until he points the right way. Ahead while there is road, back when he gets no further
     this.stuck = speed < 0.5 && this.gas > 0.15 ? this.stuck + DT : 0;
-    if (!this.back && (this.stuck > 0.9 || (this.t > 1.5 && this.off > 2.5 && fx * R.sx[i] * this.lat + fz * R.sz[i] * this.lat > 0))) { this.back = true; this.t = this.stuck = 0; }
-    else if (this.back && (this.stuck > 0.9 || this.t > 3.2)) { this.back = false; this.t = this.stuck = 0; }
+    if (!this.back && (this.stuck > 1.6 || (this.t > 1.5 && this.off > 2.5 && fx * R.sx[i] * this.lat + fz * R.sz[i] * this.lat > 0))) { this.back = true; this.t = this.stuck = 0; }
+    else if (this.back && (this.stuck > 1.6 || this.t > 3.2)) { this.back = false; this.t = this.stuck = 0; }
     const way = Math.abs(left) < 0.15 && ahead < 0 ? (this.lat > 0 ? -1 : 1) * (fx * R.tx[i] + fz * R.tz[i] < 0 ? -1 : 1) : left > 0 ? 1 : -1;
     return this._crawl(v, gear, this.back, this.back ? -way : way, turnTo);
   }
 
   _crawl(v, gear, back, wheel, turnTo) {
-    turnTo(clamp(wheel, -1, 1));
+    const spins = Math.abs(this.slip) > 0.25 || this.lock < -0.25;     // on wet grass: less of everything, and the wheel straighter
+    turnTo(clamp(wheel, -1, 1) * (spins && Math.abs(v) < 1 ? 0.35 : 1));
     const wrong = back ? v > 0.6 : v < -0.6, geared = back ? gear === 0 : gear > 0, fast = Math.abs(v);
     if (wrong || !geared) {
       this.gas = 0; this.brake = Math.min(0.7, this.brake + 5 * DT);
       if (!geared && fast < 0.9 && --this.wait <= 0) { this.out.flags |= back ? FLAG.SHIFT_DOWN : FLAG.SHIFT_UP; this.wait = 12; }
     } else {
       this.brake = 0;
-      this.gas = clamp(this.gas + clamp((fast < 4.5 ? 0.34 : 0) * (this.slip > 0.2 || this.lock < -0.2 ? 0.5 : 1) - this.gas, -6 * DT, 1.2 * DT), 0, 1);
+      this.gas = clamp(this.gas + clamp((fast < 4.5 ? spins ? 0.1 : 0.34 + 0.6 * this.stuck : 0) - this.gas, -6 * DT, 1.2 * DT), 0, 1);
     }
     return true;
   }
