@@ -138,6 +138,14 @@ typedef struct DamageEpisode
 	uint32_t valid;
 } DamageEpisode;
 
+// The cars. Their numbers go into logs and keys: never change one.
+enum
+{
+	SIM_CAR_FORMULA = 0, // the single-seater
+	SIM_CAR_ROADSTER,	 // the roadster cup: all alike (docs/CLASSES.md)
+	SIM_CAR_COUNT
+};
+
 typedef struct Vehicle
 {
 	b3BodyId chassis;
@@ -203,6 +211,7 @@ typedef struct Vehicle
 #ifdef SIM_PRACTICE_BALANCE
 	int practice_roll, practice_coast; // local practice only
 #endif
+	uint8_t car;	   // which car it is: SIM_CAR_*, set before vehicle_create
 	int wing, bias, gearing; // signed setup detents from sim_set_setup
 	// Track version 3 (gen3.h). `features` comes from the track and survives
 	// reset; `ctl` holds the live controls by SIM_CTL_* and goes back to stock

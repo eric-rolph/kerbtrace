@@ -59,6 +59,7 @@ typedef struct Sim
 	b3WorldId world; // its own: ground, chassis and the loose objects near it
 	int world_valid;
 	Vehicle vehicle;
+	uint8_t model; // which car it is, SIM_CAR_*
 	Road* road; // the circuit's for the first car, a copy with its own tyres for the others
 
 	SimStateV1 state;
@@ -180,6 +181,10 @@ static uint64_t sStateHash( const Sim* sim, int road )
 	uint64_t h = FNV_OFFSET;
 	h = sFnv1a64( h, s, 184 );
 	h = sFnv1a64( h, &s->checkpoint_mask, 4 );
+	if ( sim->model != SIM_CAR_FORMULA )
+	{
+		h = sFnv1a64( h, &sim->model, 1 );
+	}
 	uint32_t features = g_track_valid ? g_track.features : 0u;
 	if ( features != 0u )
 	{
@@ -341,6 +346,15 @@ static void sTeardownWorld( void )
 	}
 }
 
+// What of a circuit's features a car takes part in. The car of 2026 and the
+// tyre of the single-seater are that car's own; the others have theirs in
+// their table and wear by its law.
+static uint32_t sFeatures( uint32_t features, uint8_t model )
+{
+	return model == SIM_CAR_FORMULA ? features
+									: features & ~( SIM_FEATURE_CAR2 | SIM_FEATURE_TYRE2 | SIM_FEATURE_TYRELIFE );
+}
+
 // Landscape and car in a new Box3D world. Everything else in it is created on
 // demand by crash.c, so a world that is built again behaves exactly like the
 // one a fresh load makes.
@@ -376,8 +390,9 @@ static void sBuildWorld( void )
 
 	const CenterlineSample* spawn = &t->samples[t->spawn_index];
 	b3Vec3 spawn_pos = b3MulAdd( spawn->pos, 0.9f, spawn->up );
+	g_sim.vehicle.car = g_sim.model;
 	vehicle_create( g_sim.world, &g_sim.vehicle, spawn_pos, t->spawn_yaw );
-	g_sim.vehicle.features = t->features;
+	g_sim.vehicle.features = sFeatures( t->features, g_sim.model );
 	vehicle_grid_revs( &g_sim.vehicle );
 	if ( ( t->features & SIM_FEATURE_TYRELIFE ) != 0u )
 	{
@@ -1104,6 +1119,28 @@ void sim_reset( void )
 	sim->contact_grace = 0u;
 
 	sExportState();
+}
+
+// Which car the chosen one is (SIM_CAR_*), before the first tick. It is built
+// anew and stands on the grid as after sim_reset().
+int32_t sim_set_car( uint32_t model )
+{
+	if ( !g_sim.world_valid || !g_track_valid || g_sim.state.tick != 0 || model >= SIM_CAR_COUNT )
+	{
+		return 0;
+	}
+	if ( g_sim.model != (uint8_t)model )
+	{
+		g_sim.model = (uint8_t)model;
+		g_sim.crash.dirty = 1; // the reset builds a new world, and the car with it
+		sim_reset();
+	}
+	return 1;
+}
+
+uint32_t sim_car( void )
+{
+	return g_sim.model;
 }
 
 int32_t sim_set_setup( int32_t wing, int32_t bias, int32_t gearing )

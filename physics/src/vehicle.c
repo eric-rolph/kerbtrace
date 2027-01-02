@@ -40,6 +40,13 @@
 // Tunables — every vehicle parameter lives in this one struct.
 // ---------------------------------------------------------------------------
 
+typedef struct MassPoint
+{
+	float m;
+	b3Vec3 p;
+} MassPoint;
+#define SIM_MASS_POINT_COUNT 4
+
 typedef struct VehicleTuning
 {
 	// Chassis. Mass properties (CoM + inertia tensor) are COMPUTED from the
@@ -221,9 +228,22 @@ typedef struct VehicleTuning
 	float ffb_caster_trail;	  // mechanical (caster) trail (m)
 	float ffb_scrub_radius;	  // kingpin scrub radius (m)
 	float ffb_steering_ratio; // rack:rim ratio
+
+	// Where the mass sits: the body as a uniform box of the size above, its
+	// centre at box_y, and four heavy parts.
+	float box_mass;
+	float box_y;
+	MassPoint parts[4];
+
+	int gears;		// forward gears
+	float abs_slip; // the brakes ease off when a wheel turns slower than the road by more than this share, 0 = no aid
+	float tc_slip;	// the engine when a driven wheel turns faster by more than this, 0 = no aid
 } VehicleTuning;
 
-static const VehicleTuning kTuning = {
+// Every car the kernel knows, by its number (SIM_CAR_*). Car 0 is the
+// single-seater; what the circuits of version 3 add to it lies in car2.c.
+static const VehicleTuning kCars[SIM_CAR_COUNT] = {
+	[SIM_CAR_FORMULA] = {
 	.half_extent_x = 0.95f,
 	.half_extent_y = 0.55f,
 	.half_extent_z = 2.2f,
@@ -390,7 +410,41 @@ static const VehicleTuning kTuning = {
 	.ffb_caster_trail = 0.020f,
 	.ffb_scrub_radius = 0.018f,
 	.ffb_steering_ratio = 11.4f,
+
+	// A race car carries its heavy parts on the floor. With the tub at the
+	// origin the car would tip before it slides; from here the centre of mass
+	// sits 0.51 m up, which puts the tipping limit at 1.64 g without downforce,
+	// above the grip.
+	.box_mass = 350.0f, // tub and body
+	.box_y = -0.35f,	// the floor is the heavy part of it
+	.parts = {
+		{ 220.0f, { 0.0f, -0.35f, -0.90f } }, // engine + gearbox (dry sump, low)
+		{ 80.0f, { 0.0f, -0.15f, 0.20f } },	  // driver (reclined)
+		{ 40.0f, { 0.0f, -0.40f, -0.30f } },  // fuel (floor cell)
+		{ 22.0f, { 0.0f, -0.55f, 0.60f } },	  // ballast (bolted to the floor)
+	},
+	.gears = 8,
+	},
+#include "car_roadster.inc"
 };
+
+// The table of the car that is being worked on. Whoever works on a Vehicle
+// names it first (sCar); there is one thread, and nobody keeps it.
+static const VehicleTuning* g_car = &kCars[SIM_CAR_FORMULA];
+#define kTuning ( *g_car )
+
+// Lock and spin control: what is left of a torque at this slip. Both begin to
+// work a little before the slip they aim at and are all there a little after.
+static float sAid( float slip, float aim )
+{
+	float u = b3ClampFloat( ( slip - 0.80f * aim ) / ( 0.55f * aim ), 0.0f, 1.0f );
+	return 1.0f - 0.94f * u * u * ( 3.0f - 2.0f * u );
+}
+
+static void sCar( const Vehicle* v )
+{
+	g_car = &kCars[v->car < SIM_CAR_COUNT ? v->car : SIM_CAR_FORMULA];
+}
 
 #define TWO_PI_F 6.2831855f
 
@@ -421,25 +475,6 @@ static int sIsFront( int i )
 
 // Point masses of the layout table (the tub/body is the uniform box below;
 // the 4 unsprung corners are appended from the hardpoint positions).
-typedef struct MassPoint
-{
-	float m;
-	b3Vec3 p;
-} MassPoint;
-
-#define SIM_BOX_MASS 350.0f // tub/body: uniform 1.9 x 1.1 x 4.4 box
-// A race car carries its heavy parts on the floor. With the tub at the origin
-// the car would tip before it slides; from here the centre of mass sits 0.51 m
-// up, which puts the tipping limit at 1.64 g without downforce, above the grip.
-#define SIM_BOX_CENTER_Y ( -0.35f ) // floor/undertray-heavy monocoque
-
-static const MassPoint kMassPoints[] = {
-	{ 220.0f, { 0.0f, -0.35f, -0.90f } }, // engine + gearbox (dry sump, low)
-	{ 80.0f, { 0.0f, -0.15f, 0.20f } },	  // driver (reclined)
-	{ 40.0f, { 0.0f, -0.40f, -0.30f } },  // fuel (floor cell)
-	{ 22.0f, { 0.0f, -0.55f, 0.60f } },	  // ballast (bolted to the floor)
-};
-#define SIM_MASS_POINT_COUNT 4
 
 // Composite CoM + principal (diagonal) inertia: box formula for the tub,
 // parallel-axis for every point mass. The small Iyz product (~10 kg m^2,
@@ -453,7 +488,7 @@ b3MassData vehicle_mass_data( void )
 	MassPoint pts[SIM_MASS_POINT_COUNT + SIM_WHEEL_COUNT];
 	for ( int i = 0; i < SIM_MASS_POINT_COUNT; ++i )
 	{
-		pts[i] = kMassPoints[i];
+		pts[i] = t->parts[i];
 	}
 	for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
 	{
@@ -461,9 +496,9 @@ b3MassData vehicle_mass_data( void )
 		pts[SIM_MASS_POINT_COUNT + i].p = sVehicleHardpoint( i );
 	}
 
-	// Composite CoM (box center contributes its moment at SIM_BOX_CENTER_Y).
-	float total = SIM_BOX_MASS;
-	b3Vec3 moment = { 0.0f, SIM_BOX_MASS * SIM_BOX_CENTER_Y, 0.0f };
+	// Composite CoM (box center contributes its moment at t->box_y).
+	float total = t->box_mass;
+	b3Vec3 moment = { 0.0f, t->box_mass * t->box_y, 0.0f };
 	for ( int i = 0; i < SIM_MASS_POINT_COUNT + SIM_WHEEL_COUNT; ++i )
 	{
 		total += pts[i].m;
@@ -475,10 +510,10 @@ b3MassData vehicle_mass_data( void )
 	float w = 2.0f * t->half_extent_x;
 	float h = 2.0f * t->half_extent_y;
 	float d = 2.0f * t->half_extent_z;
-	float box_dy = SIM_BOX_CENTER_Y - com.y;
-	float ixx = ( SIM_BOX_MASS / 12.0f ) * ( h * h + d * d ) + SIM_BOX_MASS * ( box_dy * box_dy + com.z * com.z );
-	float iyy = ( SIM_BOX_MASS / 12.0f ) * ( w * w + d * d ) + SIM_BOX_MASS * ( com.x * com.x + com.z * com.z );
-	float izz = ( SIM_BOX_MASS / 12.0f ) * ( w * w + h * h ) + SIM_BOX_MASS * ( com.x * com.x + box_dy * box_dy );
+	float box_dy = t->box_y - com.y;
+	float ixx = ( t->box_mass / 12.0f ) * ( h * h + d * d ) + t->box_mass * ( box_dy * box_dy + com.z * com.z );
+	float iyy = ( t->box_mass / 12.0f ) * ( w * w + d * d ) + t->box_mass * ( com.x * com.x + com.z * com.z );
+	float izz = ( t->box_mass / 12.0f ) * ( w * w + h * h ) + t->box_mass * ( com.x * com.x + box_dy * box_dy );
 
 	for ( int i = 0; i < SIM_MASS_POINT_COUNT + SIM_WHEEL_COUNT; ++i )
 	{
@@ -577,6 +612,7 @@ static void sResetWingAndMotor( Vehicle* v )
 
 void vehicle_create( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw )
 {
+	sCar( v );
 	const VehicleTuning* t = &kTuning;
 
 	// Compounds and minimum pressures until the track names its own.
@@ -655,6 +691,7 @@ void vehicle_destroy( Vehicle* v )
 
 void vehicle_reset( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw )
 {
+	sCar( v );
 	(void)world;
 	// Tear down any stale chassis contacts / transient TOI flags before
 	// placing the body back at spawn so post-crash resets replay bit-exact.
@@ -698,6 +735,7 @@ void vehicle_reset( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw )
 // Without the feature the lights go out with the engine at idle.
 void vehicle_grid_revs( Vehicle* v )
 {
+	sCar( v );
 	if ( ( v->features & SIM_FEATURE_DRIVELINE ) != 0u )
 	{
 		v->engine_omega = kTuning.clutch_hold_omega;
@@ -706,6 +744,7 @@ void vehicle_grid_revs( Vehicle* v )
 
 void vehicle_seed_wheel_centers( Vehicle* v )
 {
+	sCar( v );
 	// Rejoin at full droop. The next solver tick owns contact, load and travel.
 	for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
 	{
@@ -717,6 +756,7 @@ void vehicle_seed_wheel_centers( Vehicle* v )
 
 void vehicle_pit_service( Vehicle* v )
 {
+	sCar( v );
 	if ( !v || !v->valid )
 	{
 		return;
@@ -1200,18 +1240,21 @@ static void sApplyImpactFrom( Vehicle* v, float approachSpeed, float chargedSpee
 
 void vehicle_apply_impact( Vehicle* v, float approachSpeed, b3Vec3 localPoint )
 {
+	sCar( v );
 	vehicle_apply_impact_ex( v, approachSpeed, localPoint, SIM_COLLIDER_CONCRETE_WALL, SIM_MAT_CONCRETE, NULL );
 }
 
 void vehicle_apply_impact_ex( Vehicle* v, float approachSpeed, b3Vec3 localPoint, uint16_t colliderKind,
 							  uint16_t material, uint32_t* out_flags )
 {
+	sCar( v );
 	sApplyImpactFrom( v, approachSpeed, 0.0f, localPoint, colliderKind, material, out_flags );
 }
 
 uint32_t vehicle_charge_impact( Vehicle* v, float approachSpeed, b3Vec3 localPoint, b3Vec3 localNormal,
 								uint16_t colliderKind, uint16_t material )
 {
+	sCar( v );
 	DamageEpisode* ep = NULL;
 	DamageEpisode* oldest = &v->episodes[0];
 	for ( int i = 0; i < 4; ++i )
@@ -1244,6 +1287,7 @@ uint32_t vehicle_charge_impact( Vehicle* v, float approachSpeed, b3Vec3 localPoi
 
 void vehicle_accumulate_damage_ex( b3WorldId world, Vehicle* v, SimImpactSink* sink )
 {
+	sCar( v );
 	b3ContactEvents ev = b3World_GetContactEvents( world );
 	const b3ContactHitEvent* best = NULL;
 	int car_is_a = 0;
@@ -1306,11 +1350,13 @@ void vehicle_accumulate_damage_ex( b3WorldId world, Vehicle* v, SimImpactSink* s
 
 void vehicle_accumulate_damage( b3WorldId world, Vehicle* v )
 {
+	sCar( v );
 	vehicle_accumulate_damage_ex( world, v, NULL );
 }
 
 float vehicle_effect_aero_front( const Vehicle* v )
 {
+	sCar( v );
 	float body_keep = 1.0f - SIM_DAMAGE_AERO_LOSS * v->damage_overall;
 	if ( v->part_flags == 0u )
 	{
@@ -1337,6 +1383,7 @@ float vehicle_effect_aero_front( const Vehicle* v )
 
 float vehicle_effect_aero_rear( const Vehicle* v )
 {
+	sCar( v );
 	float body_keep = 1.0f - SIM_DAMAGE_AERO_LOSS * v->damage_overall;
 	if ( v->part_flags == 0u )
 	{
@@ -1357,6 +1404,7 @@ float vehicle_effect_aero_rear( const Vehicle* v )
 
 float vehicle_effect_max_steer( const Vehicle* v )
 {
+	sCar( v );
 	return kTuning.max_steer * ( 1.0f - SIM_DAMAGE_STEER_LOSS * v->damage_steer );
 }
 
@@ -1871,7 +1919,7 @@ static float sGearTorque( const Vehicle* v, float rpm )
 
 float vehicle_gear_ratio( int gear )
 {
-	if ( gear < 0 || gear > 8 )
+	if ( gear < 0 || gear > kTuning.gears )
 	{
 		return 0.0f;
 	}
@@ -2057,7 +2105,7 @@ static void sShiftMachine( Vehicle* v, uint32_t flags, float v_fwd )
 			v->shift_ticks = SIM_SHIFT_UP_TICKS;
 			v->shift_is_down = 0;
 		}
-		else if ( v->gear < 8 )
+		else if ( v->gear < t->gears )
 		{
 			v->shift_target = v->gear + 1;
 			v->shift_ticks = ( v->features & SIM_FEATURE_DRIVELINE ) != 0u ? SIM_SHIFT_SEAMLESS_TICKS : SIM_SHIFT_UP_TICKS;
@@ -2228,6 +2276,7 @@ static void sSplitRearAxleTorque( const Vehicle* v, float t_axle, float w_mean, 
 // mechanical joules here, as in sim_harvested(), before the storage loss.
 float vehicle_recover_rear_brake( Vehicle* v, int handbrake, const float demand[2], float dt )
 {
+	sCar( v );
 	const VehicleTuning* t = &kTuning;
 	// The raw pedal releases before hydraulic pressure has decayed. A
 	// deployment request takes precedence and the discs absorb that tail.
@@ -2259,6 +2308,7 @@ float vehicle_recover_rear_brake( Vehicle* v, int handbrake, const float demand[
 // The same bookkeeping for the harvests of track version 3 (car2.c).
 float vehicle_store( Vehicle* v, float joules )
 {
+	sCar( v );
 	const VehicleTuning* t = &kTuning;
 	float room = b3MinFloat( ( t->ers_capacity - v->energy ) / 0.94f, 8.5e6f - v->recovered );
 	float harvested = b3ClampFloat( joules, 0.0f, b3MaxFloat( 0.0f, room ) );
@@ -2456,6 +2506,10 @@ static void sDrivetrainAndRearSpin( Vehicle* v, int handbrake, float throttle, f
 	{
 		// Track version 3: the motor as a generator on the crank.
 		car2_crank( v, beta, th_eff, rev_cut * sGearTorque( v, rpm_now ) * eng_scale, omega, eb_keep, dt, &t_comb, &t_eb );
+	}
+	if ( t->tc_slip > 0.0f && v_fwd > 2.5f )
+	{
+		t_comb *= sAid( b3MaxFloat( v->wheels[2].sigma_x_rel, v->wheels[3].sigma_x_rel ), t->tc_slip );
 	}
 	float t_eng = t_comb + t_eb;
 
@@ -2727,6 +2781,7 @@ static void sWingAndMotor( Vehicle* v, float throttle, float brake, uint32_t fla
 void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer, float throttle, float brake,
 					 uint32_t flags )
 {
+	sCar( v );
 	const VehicleTuning* t = &kTuning;
 	b3BodyId chassis = v->chassis;
 	v->step_force = b3Vec3_zero;
@@ -3497,6 +3552,10 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 				continue;
 			}
 			float brk_hyd = v->brake_pressure * front_brake * vehicle_brake_pad_bite( w->t_brake );
+			if ( t->abs_slip > 0.0f && v_fwd > 2.5f )
+			{
+				brk_hyd *= sAid( -w->sigma_x_rel, t->abs_slip );
+			}
 			vehicle_brake_thermal( w, brk_hyd, w->omega, chassis_speed, sub_dt );
 			float brake_trq = brk_hyd + rr_trq_k[i];
 			if ( v->wheel_damage[i] > 0.0f )
@@ -3534,6 +3593,10 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 			const WheelRuntime* wr = &v->wheels[2 + r_i];
 			brk_rear[r_i] =
 				b3MinFloat( v->brake_pressure * rear_brake, hold ) * vehicle_brake_pad_bite( wr->t_brake );
+			if ( t->abs_slip > 0.0f && v_fwd > 2.5f )
+			{
+				brk_rear[r_i] *= sAid( -wr->sigma_x_rel, 0.85f * t->abs_slip ); // the rear a little earlier: it keeps the car straight
+			}
 		}
 		float motor_brake = vehicle_recover_rear_brake( v, handbrake, brk_rear, sub_dt );
 		for ( int r_i = 0; r_i < 2; ++r_i )
@@ -3967,11 +4030,13 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 
 float vehicle_energy( const Vehicle* v )
 {
+	sCar( v );
 	return v->energy / kTuning.ers_capacity;
 }
 
 float vehicle_boost( const Vehicle* v )
 {
+	sCar( v );
 	return b3MinFloat( 1.0f, v->electric_w / kTuning.ers_power );
 }
 

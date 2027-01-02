@@ -430,6 +430,12 @@ sim_ptr_t sim_drs_zone_ptr( void );
 // or the zone ends.
 float sim_drs_open( void );
 
+// Which car the chosen one is: 0 the single-seater, 1 the roadster (SIM_CAR_* in
+// vehicle.h, docs/CLASSES.md). Before the first tick; the car then stands on the
+// grid as after sim_reset(). Returns 1 on success.
+int32_t sim_set_car( uint32_t model );
+uint32_t sim_car( void );
+
 // ABI 1.10: signed setup detents. Only before the first tick, after reset/grid placement.
 // Returns 1 on success, 0 for invalid settings or a car already under way.
 int32_t sim_set_setup( int32_t wing, int32_t bias, int32_t gearing );
