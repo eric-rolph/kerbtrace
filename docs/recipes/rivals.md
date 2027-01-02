@@ -44,6 +44,21 @@ The race brief requires 50 clean starts of each kind with no contact, incorrect 
 
 All 84 reached green in order without contact or a penalty. Peak lateral error was 1.04 m (p10 1.04, p90 3.00) across the runs. Worst case was 1.51 m or less through 1.5 seconds of coasting and 7.21 m at 3 seconds. A car left to itself that long may run onto the grass. Check a real handover as well with `node tools/start-browser.mjs bend --grid=22 --slot=22 --circuit=rot-916938 short`.
 
+**2 January 2027 UTC, second check.** A longer bend on Pista Dormenza exposed a gap in the first test. The car could reach the outside wall when the two clicks were 3.085 seconds apart. Use the current `--handover` command above to exercise both archived circuits. It now includes those clicks, 4.03 seconds after the player sees the road. To cover eight roads in both conditions use
+
+```sh
+node tools/start_batch.mjs --size 22 --handover --tracks rot-916940,rot-916938,rot-916939,rot-970009,rot-916936,rot-916937,gp,club --json handovers.json
+```
+
+On `a0f31d2` all 96 runs in P22 reached green without contact, a penalty or a wrong order. The slowest corner can be under the player's row after the lead pair has left it. Allow the driver to find the bend before accelerating and let the escort ease off to keep the queue together. The same test without the last recovery corrections left 13 drivers more than 4 m out of place. Column values below are the 10th percentile, median, 90th percentile and maximum. These are simulated inputs at the original grip and in rain. They do not measure human reactions.
+
+| Quantity | p10 | Median | p90 | Maximum |
+|---|---:|---:|---:|---:|
+| Time to green, s | 25.575 | 30.070 | 34.150 | 35.093 |
+| Largest departure from the row, m | 0.617 | 1.239 | 2.865 | 3.187 |
+| Distance from the station at green, along the road, m | 0.064 | 0.235 | 0.507 | 0.566 |
+| Distance from the station at green, across the road, m | 0.000 | 0.003 | 0.275 | 0.344 |
+
 On dry rot-970009 with Normal controls the held trigger gave 2.160 s to 100 and 4.205 s to 200. Seven rivals on 18 seeds per level, 126 runs per cell. Each entry gives the median and the 10th and 90th percentiles in seconds. Measured on `ffd9173` and reproduced on `37471e5`.
 
 | Level | To 100 together | To 200 together | To 100 with reaction | To 200 with reaction |
