@@ -110,7 +110,8 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   const v = h.post, b = h.boarding, a = w.a, i = side > 0 ? 2 : 3;
   const tilt = 2.45 * ease(v.doors[i]), s = Math.sin(tilt), c = Math.cos(tilt);
   const t = h.t - (first ? 5.05 : 6.16);
-  const touch = first ? 2.85 : 3.39;
+  const corner = first ? 1.68 : 2.68;
+  const touch = corner + 1.72;
   const settle = ease((t - touch + .64) / .64);
   const end = side > 0 ? "left" : "right";
   if (!v.doors[i]) b[end] = (b[end] || 0) + dt;
@@ -122,11 +123,14 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   const radius = .57 + .49 * high, behind = .479 - .026 * high;
   let x = .95 - radius * c + behind * s + .55 * back;
   let z = -2.96 - radius * s - behind * c - 1.58 * back;
+  // Step back before passing the door. A square corner would leave
+  // the outside boot on the old heading as the other steps across.
+  const aligned = ease((t - corner) / 1.27);
   if (!b.secured) {
-    // Outside the swing before advancing to the handles.
-    const round = ease((t - (first ? 1.18 : 1.75)) / .85);
-    if (t < (first ? .56 : .71)) { x = first ? .90 : .58; z = -4.29; }
-    else { x = 1.855 + round * (x - 1.855); z = -4.29 + round * (z + 4.29); }
+    const out = first ? .93 + .95 * ease((t - .41) / 1.43) : -.095 + 1.995 * ease(t / 2.62);
+    const retreat = first ? -3.57 - .79 * ease((t + .08) / .9) : -3.47 - .89 * ease((t + .05) / 1.47);
+    x = out + aligned * (x - out);
+    z = retreat + aligned * (z - retreat);
   }
   const pull = v.skin.bones[5 + i].matrixWorld.elements;
   const px = .095 * side, py = 1.22, pz = -2.99;
@@ -137,19 +141,22 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   // can be far enough from the tyre line to catch the person's head.
   const pullX = (barX - v.x) * v.c - (barZ - v.z) * v.s;
   const pullZ = (barZ - v.z) * v.c + (barX - v.x) * v.s;
-  const aligned = first ? ease((t - 1.18) / .85) : ease((t - 1.75) / .85);
   x += (pullX * side - (.95 - .855 * c + .03 * s)) * aligned;
   z += (pullZ + 2.96 + .855 * s + .03 * c) * aligned;
   const yaw = Math.atan2(barX - a.x, barZ - a.z);
-  const face = wrap(yaw + side * .39 - side * .68 * back);
-  place(d, w, v, side * x, z, face, 1.74, dt);
+  const arc = first ? -Math.PI / 2 - 3.28 * ease((t + .51) / 1.53) : 1.57 * ease((t + .09) / 1.56);
+  const course = v.yaw + side * arc * (1 - (first ? 0 : ease((t - 1.78) / 1.19)));
+  const face = yaw + side * .39 - side * .68 * back;
+  const pivot = first ? course - side * 1.42 * ease((t - 1.17) / 1.21) : course;
+  const look = pivot + wrap(face - pivot) * ease((t - corner - .06) / 1.09);
+  place(d, w, v, side * x, z, look, b.secured ? 1.74 : 1.15, dt);
   const weight = settle * (1 - ease(release / .39));
   w.P.set(carrying);
   w.P[HP] = .14 + .12 * weight;
   w.P[SB] = .04 + .03 * weight;
   if (weight > 0) {
     // Close the fingers around the bar with the wrist outside the panel.
-    const outside = .036 + .023 * (1 - high) + .156 * (1 - settle);
+    const outside = .036 + .023 * (1 - high) + .195 * (1 - settle);
     hold(w, -side, barX - outside * pull[8], barY - outside * pull[9], barZ - outside * pull[10], weight);
     a.hands = side > 0 ? rightOnly : leftOnly;
   }
@@ -182,17 +189,20 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
 
   // The lead changes one hand at a time to a side grip. The rear
   // carrier stays on both handles until the table bears the weight.
-  const step = ease((t + .075) / .54), away = ease((t - 5.85) / 1.72);
+  // Let the trailing foot finish its step, then pivot around the
+  // end bar over two short steps. The table is still ahead of them.
+  const pivot = Math.min(t, t * .58 + .65 * ease((t - 1.0) / .9));
+  const step = ease((pivot + .038) / .57), away = ease((t - 5.85) / 1.72);
   const clear = ease((t - 4.00) / .68);
   // Go round the end of the board before turning in beside it.
-  const sideZ = -half - .85 + (h.back ? .09 : .352) * (1 - ease((t - .43) / .7)) + .28 * clear;
+  const sideZ = -half - .85 + (h.back ? .09 : .352) * (1 - ease((pivot - .43) / .7)) + .28 * clear;
   const centreX = h.a.x - Math.sin(h.yaw) * .92 * k * Math.cos(h.pitch) - v.x;
   const centreZ = h.a.z - Math.cos(h.yaw) * .92 * k * Math.cos(h.pitch) - v.z;
   const x = centreX * v.c - centreZ * v.s, z = centreZ * v.c + centreX * v.s;
   const atBed = x + Math.sin(h.yaw - v.yaw) * flip * 1.20 * k;
-  const guide = atBed + near * (.27 * k + (.36 + .125 * clear + .022 * ease((t - 1.72) / .6) - .026 * (1 - ease((t - .57) / .4))) * front.a.scale);
-  if (t <= 5.05) place(d, front, v, guide + near * away * .36, sideZ - away * 1.24,
-    v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((t - .53) / .52))) * step - .7 * away), .98, dt);
+  const guide = atBed + near * (.27 * k + (.36 + .125 * clear + .022 * ease((t - 1.72) / .6) - .026 * (1 - ease((pivot - .57) / .4))) * front.a.scale);
+  if (t <= 5.05) place(d, front, v, guide + near * .05 * clear, sideZ,
+    v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((pivot - .53) / .52))) * step + 3.28 * ease((t - 4.54) / 1.53)), t < 1.50 ? .585 : .98, dt);
   if (t <= 6.16) place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),
     h.yaw + (h.back ? Math.PI : 0), 1.55, dt);
   if (doctor?.on) {
@@ -211,17 +221,19 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
     const weight = 1 - ease(first ? (t - 3.90) / .48 : (t - 5.62) / .48);
     w.P.set(carrying);
     w.P[HP] = .16 + .22 * (1 - away);
-    w.P[SB] = first ? (.07 + .113 * ease((t - .32) / .28) * (1 - ease((t - .48) / .5))) * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
+    w.P[SB] = first ? (.07 + .113 * ease((pivot - .32) / .28) * (1 - ease((pivot - .48) / .5))) * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
     for (let side = 1; side >= -1; side -= 2) {
       if (first) {
         const inside = side !== near;
-        const sweep = ease((t - .084) / .41);
+        const sweep = ease((pivot - .084) / .41);
         const along = Math.min(1.255 * k, sideZ - z + side * near * .155);
-        const lat = inside ? side + (near - side) * sweep : near;
-        const load = inside ? 1 : (1 - ease(t / .19)) + ease((t - .72) / .48);
-        const alongRail = ease((t - .72) / .48);
-        const end = inside ? 1.20 - .087 * ease(t / .185) : 1.20;
-        rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, -.13 + .89 * ease((t - .33) / .28));
+        // The wrist stays outside the side rail, away from the
+        // patient's forearm, while the curled fingers wrap below it.
+        const lat = (inside ? side + (near - side) * sweep : near) + .107 * near * ease((t - 1.24) / .64);
+        const load = inside ? 1 : (1 - ease(pivot / .19)) + ease((pivot - .72) / .48);
+        const alongRail = ease((pivot - .72) / .48);
+        const end = inside ? 1.20 - .087 * ease(pivot / .185) : 1.20;
+        rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, -.13 + .89 * ease((pivot - .33) / .28));
       } else rail(w, h, side, -1.22 * flip * k, flip * side, weight);
     }
     d._show(w, dt, 9, w.a.moving);

@@ -778,6 +778,33 @@ describe("privacy and reinforcement", () => {
       { seed: 18 + i * 7, region: i % 5, ais: i < 3 ? 6 : 4, vx: 0, vz: 0 });
     return { R, p, place };
   }
+  it("opens a blocked approach without breaking another team's care or support", () => {
+    const R = rig("gp", 9), { C } = R, p = meadow(R, 40, 8);
+    camera(R, p, 14); run(R, .2);
+    const h = C.place(STATE.STILL, p.x, p.z + 1.32, { seed: 11, region: 1, ais: 4 });
+    C.response.peak = 2;
+    const [medic, witness] = C.help;
+    Object.assign(medic, { on: true, h, service: true, job: K.MEDIC2,
+      a: { ...p, z: p.z - 1.9 }, gx: p.x, gz: p.z });
+    const other = { on: true, h: {}, service: true, job: K.WATCH, phase: 1,
+      a: { ...p, x: p.x + .2 }, k: 0, mate: null, pause: null };
+    const blocked = change => {
+      Object.assign(witness, other, change);
+      medic.gx = p.x; medic.gz = p.z;
+      C._otherSide(medic, h);
+      return witness.phase === 1;
+    };
+    for (const role of [{ job: K.AID }, { k: 1 }, { mate: {} }, { pause: {} },
+      { a: { ...other.a, experience: { contact: {} } } }]) expect(blocked(role)).toBe(true);
+    R.cl._hazards.push({ ...p, active: true, level: 1, radius: 2.5 });
+    expect(blocked({})).toBe(true);
+    R.cl._hazards.pop();
+    expect(blocked({})).toBe(false);
+    expect(witness.a).toBe(other.a);
+    expect(Math.abs(witness.gx - p.x)).toBeGreaterThan(1.3);
+    expect(witness.v).toBeLessThan(1.5);
+  });
+
   it("plants distinct screens between the bank and each of two treatment spots", () => {
     const { R, place } = scene();
     const h = [place(0), place(1)];

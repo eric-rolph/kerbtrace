@@ -1609,15 +1609,18 @@ export class Casualties {
     return u > 0 && u < Math.min(d, 9) && Math.abs((x - h.px) * dz - (z - h.pz) * dx) / d < m;
   }
   /** Whoever still stands in front of the stretcher takes two steps to the side. */
-  _stepAside(f, ux, uz) {
+  _stepAside(f, ux, uz, approach = false) {
     for (const w of this.help) {
       if (!w.on || w.job !== WATCH && w.job !== SHOCK || w.phase !== DO || w.k > 0 || w.mate) continue;
+      if (approach && (w.pause || w.panel || w.a.experience?.contact)) continue;
       const dx = w.a.x - f.x, dz = w.a.z - f.z, u = dx * ux + dz * uz, l = dx * uz - dz * ux;
-      if (u < -2.8 || u > 3.2 || Math.abs(l) > 0.95) continue;
+      if (u < -2.8 || u > (approach ? .9 : 3.2) || Math.abs(l) > .95) continue;
       for (let k = 0; k < 6; k++) {
         const q = k & 1 ? -1 : 1, o = (Math.sign(l) || 1) * q * (1.45 - Math.abs(l) * q), e = k < 2 ? 0 : k < 4 ? -0.7 : 0.7, x = w.a.x + uz * o + ux * e, z = w.a.z - ux * o + uz * e;
         if (this.solids.hit(x, z, 0.35) || !this.space.clear(x, z, 0.35, w.id)) continue;
-        w.gx = w.kx = x; w.gz = w.kz = z; w.v = 1.7; w.phase = GO; w.here = false; w.t = 0; w.n = 0; w.tries = 0; w.lost = false; break;
+        if (approach && (sceneFire(this.crowd, x, w.a.y, z, 1.8) || this._onCar(x, z, .45) ||
+            this.crowd._verge(x, z) < .8 || !this.space.straight(w.a.x, w.a.z, x, z, .30))) continue;
+        w.gx = w.kx = x; w.gz = w.kz = z; w.v = approach ? 1.3 : 1.7; w.phase = GO; w.here = false; w.t = 0; w.n = 0; w.tries = 0; w.lost = false; break;
       }
     }
   }
@@ -2258,6 +2261,13 @@ export class Casualties {
     // Only move to a position that can be reached on foot. The first
     // approach keeps its original post in a narrow, protected aisle.
     if (h.confined || w.job !== MEDIC && w.job !== MEDIC2 && w.job !== BEARER) return;
+    // Even another team's off-duty helper can block the whole approach.
+    // Ask standing witnesses to make room. Leave anyone giving support,
+    // kneeling or still working at the neighbouring patient in place.
+    if (h.stand < 0 && Math.hypot(w.gx - w.a.x, w.gz - w.a.z) < 3) {
+      const angle = Math.atan2(w.gx - w.a.x, w.gz - w.a.z);
+      this._stepAside({ x: w.gx, z: w.gz }, Math.sin(angle), Math.cos(angle), true);
+    }
     // Positive "along" here is opposite to the patient's yaw.
     const toward = w.job === BEARER ? 0 : w.job === MEDIC ? (w.bank || h.side) * HALF_PI : Math.PI;
     for (let i = 0; i < 12; i++) {
