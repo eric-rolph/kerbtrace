@@ -28,13 +28,19 @@ export function standFor(race, places, car, t) {
 export function chooseShots(events, race, places, { most = 3, out = false } = {}) {
   const worth = (e) => (e.kind === "crash" ? (out ? 130 : 84) : e.kind === "finish" ? (out ? 0 : 96) : e.kind === "pass" ? (e.car === 0 ? 90 : 40) : 0) + Math.min(12, e.weight / 12);
   const picked = [], apart = (t) => picked.every((p) => Math.abs(p.t - t) > 6), add = (e) => picked.push({ t: e.t, kind: e.kind, car: e.car, other: e.other, shot: standFor(race, places, e.car, e.t) });
-  for (const e of events.filter((e) => e.car === 0 || (e.other === 0 && e.kind === "crash")).sort((a, b) => worth(b) - worth(a))) {
+  // The director only calls it a crash above a certain force. For the one who sat in the car a slow one counts as well.
+  const me = race.cars[0], knocks = [];
+  for (let k = 2; k < race.n; k++) {
+    const lost = me.v[k - 2] - me.v[k], t = race.t0 + (k - 1) / HZ;
+    if (lost > 9 && me.v[k] < 0.5 * me.v[k - 2] && !(me.flags[k] & 65) && ![...events, ...knocks].some((e) => e.kind === "crash" && Math.abs(e.t - t) < 4)) knocks.push({ t, kind: "crash", car: 0, other: -1, weight: lost });
+  }
+  for (const e of [...events, ...knocks].filter((e) => e.car === 0 || (e.other === 0 && e.kind === "crash")).sort((a, b) => worth(b) - worth(a))) {
     if (picked.length < most && worth(e) > 20 && apart(e.t)) add(e);
   }
-  const me = race.cars[0], quiet = [];
+  const quiet = [];
   for (let k = HZ * 2; k < race.n - HZ; k += HZ) {
     const t = race.t0 + k / HZ;
-    if (me.v[k] > 22 && !(me.flags[k] & 65)) { const shot = standFor(race, places, 0, t); if (shot) quiet.push({ t, kind: "car", car: 0, other: -1, bend: Math.abs(shot.bend ?? 0) }); } // 65: in the pits, or gone
+    if (me.v[k] > 14 && !(me.flags[k] & 65)) { const shot = standFor(race, places, 0, t); if (shot) quiet.push({ t, kind: "car", car: 0, other: -1, bend: Math.abs(shot.bend ?? 0) }); } // 65: in the pits, or gone
   }
   // One from each part of the race, the nicest bend of it
   for (let part = 0; part < most && picked.length < most; part++) {

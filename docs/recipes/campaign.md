@@ -2,7 +2,7 @@
 
 **Question:** does a career stay fair, varied and short to store, whatever happens on the road?
 
-Model: `worker/public/js/campaign.js` (interface, seasons, saving) with `campaign-people.js` (drivers, juniors, ageing), `campaign-teams.js` (cars, development, rules), `campaign-race.js` (calendar, one round, a round left out), `campaign-market.js` (contracts, transfers) `campaign-story.js` (messages), `campaign-rival.js` (the one driver everybody compares the player with) and `campaign-paper.js` (the page after a round). No browser, no clock, no chance but the seed.
+Model: `worker/public/js/campaign.js` (interface, seasons, saving) with `campaign-people.js` (drivers, juniors, ageing), `campaign-teams.js` (cars, development, rules), `campaign-race.js` (calendar, one round, a round left out), `campaign-market.js` (contracts, transfers), `campaign-story.js` (messages), `campaign-rival.js` (the one driver everybody compares the player with) and `campaign-paper.js` (the page after a round). No browser, no clock, no chance but the seed.
 
 **Command**, from `worker/`: `npx vitest run --maxWorkers=2 test/campaign.test.js` (about 15 s).
 

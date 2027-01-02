@@ -7470,7 +7470,6 @@ async function photographRace() {
     const rv = raceReplayViewer;
     if (!rv || !raceCutter(rv)) return shots;
     const id = (i) => (i === 0 ? "player" : aiRace.cars[i - 1]?.profile?.id ?? "");
-    console.info("[photos] DBG", rv.events.length, _lensPlaces.length, rv.race.n, [...rv.race.cars[0].v].filter((_, i) => i % 5 === 0).map(Math.round).join(","), chooseShots(rv.events, rv.race, _lensPlaces, {}).map((e) => [e.kind, e.t, !!e.shot]).join(" "));
     for (const e of chooseShots(rv.events, rv.race, _lensPlaces, { out: !rows.place })) {
       if (stop || raceReplayViewer !== rv) break;
       // Half a second of film before it: smoke, spray and the camera need it

@@ -115,6 +115,12 @@ describe("the photographer", () => {
     expect(chooseShots([], race, [])).toEqual([]);
     expect(chooseShots([{ t: 40, kind: "crash", car: 1, other: 0, weight: 90 }], race, places, { out: true })[0].kind).toBe("crash");
   });
+  it("finds the slow accident of the player that the director passes over", () => {
+    const car = line(18); car.v.fill(0, 90); for (let k = 90; k < n; k++) car.s[k] = car.s[89];
+    const shots = chooseShots([], { ...race, cars: [car, line(48)] }, places, { out: true });
+    expect(shots[0].kind).toBe("crash");
+    expect(Math.abs(shots[0].t - 18)).toBeLessThan(0.5);
+  });
   it("keeps its pictures for the page also where the browser keeps nothing", async () => {
     const shelf = new PhotoShelf(null);
     await shelf.put("a", [1]);
