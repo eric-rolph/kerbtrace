@@ -33,10 +33,25 @@ function gloves(w, side, goal, amount) {
 }
 
 export function clearSupport(w) {
-  if (w.pause) {
-    w.pause = null; w.pauseUntil = 0;
-    w.a.hands = null;
+  const p = w.pause;
+  if (!p) return;
+  for (const o of [p.lead, p.peer]) if (o.pause === p) {
+    o.pause = null; o.pauseUntil = 0;
+    o.a.hands = null;
+    o.gyaw = Math.atan2(o.h.px - o.a.x, o.h.pz - o.a.z);
   }
+}
+
+function needed(call) {
+  return call.unsafe || call.fires || call.awaiting || call.careFirst && call.attended;
+}
+
+// Check while walking to the meeting as well as during it. A second
+// emergency or a blocked route must release both posts that tick.
+export function recall(crew, w) {
+  const p = w.pause;
+  if (p && (crew.time >= p.limit || needed(crew.response) ||
+      p.lead.pause !== p || p.peer.pause !== p || p.lead.h.unsafe)) clearSupport(w);
 }
 
 export function reliefFor(track, e, scale) {
@@ -54,7 +69,7 @@ export function reliefFor(track, e, scale) {
 
 export function supportPost(crew, h, pair, now) {
   const call = crew.response;
-  if (h.drv || !h.over || call.unsafe || now < call.nextRelief || pair.length < 2) return;
+  if (h.drv || !h.over || needed(call) || now < call.nextRelief || pair.length < 2) return;
   const choice = reliefFor(crew.trackId, h.e, call.peak);
   if (!choice) return;
   const lead = pair[choice.which];
@@ -104,13 +119,6 @@ function standAside(crew, h, lead, peer, choice, now) {
 export function supportPose(crew, w, dt, rest) {
   const p = w.pause, now = crew.time, C = crew.crowd;
   const { lead, peer, side } = p;
-  if (now >= p.limit || lead.pause !== p || peer.pause !== p || lead.h.unsafe) {
-    for (const o of [lead, peer]) if (o.pause === p) {
-      clearSupport(o);
-      o.gyaw = Math.atan2(o.h.px - o.a.x, o.h.pz - o.a.z);
-    }
-    return false;
-  }
   const a = w.a, b = lead.a, P = w.P;
   const d = Math.hypot(a.x - b.x, a.z - b.z);
   // Start the interaction when both have reached their places and

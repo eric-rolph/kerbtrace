@@ -23,7 +23,7 @@ import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spe
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
-import { clearSupport, supportPost, supportPose } from "./responder-support.js";
+import { clearSupport, recall, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
 import { DrawnSolids } from "./drawn-solids.js";
 import { COLLIDER_KIND, COLLIDER_MAT } from "./world-colliders.js";
@@ -2102,14 +2102,17 @@ export class Casualties {
     if (last && d < 0.5) o.close += dt; else o.close = Math.max(0, o.close - dt * 0.3); // somebody else stands half on the spot: near enough
     // The rear carrier will follow at the fixed spacing of the handles.
     // Set both feet at that spacing before lifting, even on the first tick.
-    if (last && (grip ? d < 0.002 : d < (o.edge || o.panel ? .019 : .1) || d < .45 && !o.panel && (o.stuck > 0.7 || o.close > 1.5))) {
+    // A relaxed walking stop can leave two colleagues 20 cm too
+    // far apart for a hand to reach the other shoulder.
+    const precise = o.panel || o.pause;
+    if (last && (grip ? d < 0.002 : d < (o.edge || precise ? .019 : .1) || d < .45 && !precise && (o.stuck > 0.7 || o.close > 1.5))) {
       o.close = 0; a.moving = false; o.sp = 0; o.n = 0;
       if (tight) o.vx = o.vz = 0;
       S.body(o.id, a.x, a.z, 0.3); return true;
     }
     const pace = tight ? Math.min(follow, 1.1 + Math.max(0, Math.hypot(a.x - o.h.px, a.z - o.h.pz) - 3),
       1.1 + 3 * Math.max(0, S.room(a.x, a.z, o.id) - 0.75)) : o.v;
-    const want = last || tight ? Math.min(pace, grip || o.panel && last ? d * 5 : 0.3 + d * 2) : pace;
+    const want = last || tight ? Math.min(pace, grip || precise && last ? d * 5 : 0.3 + d * 2) : pace;
     o.sp += clamp(want - o.sp, -7 * dt, 3.6 * dt);
     S.body(o.id, a.x, a.z, 0.3, o.sp > 2.3 ? "run" : "walk", a.yaw);
     if (tight && (o.edge || Math.hypot(a.x - o.h.px, a.z - o.h.pz) < 3)) {
@@ -2233,6 +2236,7 @@ export class Casualties {
     const a = w.a, h = w.h;
     releaseHands(w);
     if (!a.active) { this._drop(w, true); return; }
+    if (w.pause) recall(this, w);
     this._staffNews(w, h);
     if (w.panel) {
       const release = this.response.careFirst || h.unsafe || h.phase >= LED || w.job !== SCREEN;
