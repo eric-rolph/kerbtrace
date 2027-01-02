@@ -6,11 +6,13 @@
  *
  * Axes: +z ahead, +x its left, y from the road; z = 0 half way between the axles, as in the physics kernel.
  */
-import { C, both, clamp, mix, paint, tinted } from "./fleet-kit.js";
+import { C, CODE, both, clamp, mix, paint, tinted } from "./fleet-kit.js";
 import { aerial, bumper, shut, sticker, underbody, wheel } from "./fleet-parts.js";
 import { apron, arch, glazing, grille, headLamp, lid, mirrorPod, pocket, rocker, shell, spline, tailLamp, upper } from "./fleet-body.js";
 import { runningGear } from "./fleet-chassis.js";
+import { tyre } from "./fleet-tyres.js";
 import { addVehicle } from "./rescue-models.js";
+import { sculptOf } from "./sculpt.js";
 
 Object.assign(C, {
   cage: paint(0x8e9499, 0.42, 0.1), bucket: paint(0x15171a, 0.85), harness: paint(0xb3161c, 0.85), net: paint(0x0b0c0d, 0.95), carbon: paint(0x141619, 0.30, 0.1), slick: paint(0x0c0c0d, 0.85), rotor: paint(0x6c7176, 0.35, 0.85),
@@ -39,7 +41,29 @@ function raceWheel(M, x, y, z, tilt = 0.32, R = 0.155) {
 }
 
 // ---------------------------------------------------------------- the roadster of the cup
+/** Paints by the names that tools/carshop gives the parts. */
+function palette(L, W, B, S) {
+  const weave = { code: CODE.WEAVE }, grain = { code: CODE.GRAIN }, cloth = { code: CODE.CLOTH }, k = (hex, rough, metal = 0, o = {}) => paint(hex, rough, metal, { dirt: 0.3, ...o }), on = (hex) => k(hex, 0.35, 0, { dirt: 0 });
+  return { body: W, body2: B, pin: paint(L.pin ?? 0xf3f4f2, 0.34, 0, { coat: 1, dirt: 0.28 }), mirrorPod: paint(0x0e1012, 0.30, 0, { coat: 1, dirt: 0.2 }), frame: C.blackGloss, grille: C.slats, dark: C.well, trim: C.plastic, lens: tinted(C.glass, { ao: 0.10 }), lensRed: tinted(C.glass, { r: 0.20, g: 0.003, b: 0.004, ao: 0.42 }), lampIn: paint(0x0d0f11, 0.35), tailIn: paint(0x1a0506, 0.4), tailBar: C.lensRed, turn: C.lensTurn, chrome: C.chrome, bulb: C.lensClear, drl: C.lensClear,
+    carbon: k(0x0e1012, 0.45, 0, { coat: 1, ...weave }), strap: paint(0xc01a1e, 0.8, 0, cloth), exhaust: C.exhaust, rain: C.lensRed, glass: tinted(C.glass, { ao: 0.10 }), band: tinted(C.glass, { ao: 0.90 }), under: k(0x101214, 0.7), liner: k(0x0b0c0d, 0.9, 0, { dirt: 1 }), rim: k(0x6b7075, 0.30, 0.80, { dirt: 0.5 }), plate: k(0x0c0d0e, 0.3), marker: paint(0x8a0a0c, 0.12), rotor: k(0x8b8580, 0.34, 0.9), bell: k(0x2a2c2e, 0.45, 0.6), calliper: k(0xa8201c, 0.38), steel: k(0x9aa0a5, 0.30, 0.95, { dirt: 0.2 }), alu: k(0xaeb4b9, 0.42, 0.9, { dirt: 0.2 }),
+    cage: k(0x9ba3a9, 0.34, 0, { coat: 1, dirt: 0.1 }), foam: k(0x191a1c, 0.95, 0, cloth), tub: k(0x4a5056, 0.50), dash: k(0x24272a, 0.66, 0, { dirt: 0.1, ...grain }), nozzle: k(0x1b1d20, 0.35), plastic: k(0x121416, 0.5, 0, { dirt: 0.1 }), display: C.display, seat: k(0x1d2023, 0.34, 0.2, { coat: 1, dirt: 0.1, ...weave }), pad: k(0x26282c, 0.95, 0, { dirt: 0.1, ...cloth }), belt: k(0xa3131a, 0.85, 0, { dirt: 0.1, ...cloth }), buckle: k(0x8d9398, 0.35, 0.8, { dirt: 0 }), suede: k(0x1d1e20, 0.98, 0, { dirt: 0, ...cloth }), mark: on(0xd8b416), anodised: k(0x15181b, 0.35, 0.6, { dirt: 0 }), anodBlue: k(0x1b3f86, 0.35, 0.7, { dirt: 0 }),
+    btnRed: on(0xc4161b), btnYellow: on(0xe0b010), btnGreen: on(0x179a48), btnBlue: on(0x1f58c9), btnWhite: on(0xe6e8e9), rubber: C.rubber, cooler: k(0xd7dadc, 0.5), hoseBlue: k(0x2a5fae, 0.5), bottle: k(0xb3161a, 0.30, 0, { coat: 1, dirt: 0.1 }), net: k(0x17181a, 0.9, 0, cloth), cable: C.cable, mirror: C.mirror,
+    seal: k(0x0b0c0d, 0.6), tubLight: k(0xb9bec2, 0.5, 0, { dirt: 0.1 }), panelBlack: k(0x0e0f11, 0.5), hose: k(0x1a1c1e, 0.6), nut: k(0xb8242a, 0.30, 0.7, { dirt: 0.2 }), flock: k(0x101113, 0.97, 0, { dirt: 0.05, ...cloth }), ...(S.paints ?? {}) };
+}
 export function roadster(M, S) {
+  const car = !M.far && sculptOf("roadster"); if (!car) return sketch(M, S);
+  const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.28 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.28 }), I = paint(L.ink, 0.4); M.clean = 0.35;
+  const P = palette(L, W, B, S);
+  M.baked(car, (name) => P[name] ?? C.plastic); M.shell(0); runningGear(M, S, { x: 0.50, top: 0.26 });
+  for (const [q, d] of [["L", -1], ["R", 1]]) { M.decals(2, () => disc(M, q, d * -0.02, 0.585, 0.150, C.paper)); M.decals(3, () => { M.text(q, String(L.n), d * -0.02, 0.500, 0.170, C.letterInk, { gap: 2 }); M.text(q, "ROADSTER CUP", d * -1.02, 0.800, 0.046, I, { gap: 1, slant: 0.15 }); M.text(q, "KERBTRACE", d * 0.05, 0.245, 0.040, C.letterInk, { gap: 3 }); M.text(q, "NORDWAND OIL", d * 1.32, 0.720, 0.030, I, { gap: 1 }); }); }
+  M.decals(2, () => disc(M, "H", 0.30, -1.08, 0.135, C.paper)); M.decals(3, () => { M.text("H", "KERBTRACE", 0, -1.56, 0.070, I, { gap: 3, cut: 2 }); M.text("H", String(L.n), 0.30, -1.155, 0.150, C.letterInk, { gap: 2 }); M.text("T", "KERBTRACE", 0, -1.62, 0.090, I, { gap: 3, cut: 2 }); M.text("B", "ROADSTER CUP", 0, 0.345, 0.036, I, { gap: 2 }); });
+  M.words([0, 1.158, 0.131], [1, 0, 0], [0, 0.735, -0.678], "ROADSTER CUP", 0.036, C.letterWhite);
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) M.on_(b, () => tyre(M, x * (b > 2 ? 0.7525 : 0.7475), x, S.wheelR, z, 0.222, 0.224, "slick", 72)); M.flat(); void B;
+}
+/** A round plate for a number, laid on a face in strips. */
+function disc(M, face, u, v, r, pt, n = 12) { for (let k = 0; k < n; k++) { const a = -Math.cos((k / n) * Math.PI) * r, b = -Math.cos(((k + 1) / n) * Math.PI) * r, wa = Math.sqrt(Math.max(0, r * r - a * a)), wb = Math.sqrt(Math.max(0, r * r - b * b)); M.patch(face, [[u - wa, v + a], [u + wa, v + a], [u + wb, v + b], [u - wb, v + b]], pt, { cut: 3 }); } }
+/** The same car in few triangles: the shape for the distance, and what is there until the model has arrived. */
+function sketch(M, S) {
   M.clean = 0.35; const L = liveryOf(S.livery ?? 0), W = paint(L.body, 0.32, 0, { coat: 1, dirt: 0.28 }), B = paint(L.band, 0.34, 0, { coat: 1, dirt: 0.28 }), I = paint(L.ink, 0.4), F = 1.52, T = -1.56, f = !M.far;
   // flanks that swell over both wheels, a low nose, a short tail that is drawn in
   const side = spline([[0.15, 0.800], [0.26, 0.832], [0.42, 0.846], [0.56, 0.852], [0.66, 0.850], [0.745, 0.838], [0.80, 0.816], [0.90, 0.770]]), plan = (z) => (z > 0.55 ? 1 - 0.085 * ((z - 0.55) / 0.97) ** 2 : z < -0.85 ? 1 - 0.080 * ((-0.85 - z) / 0.71) ** 2 : 1);
@@ -97,8 +121,30 @@ export function roadster(M, S) {
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.225, { rimR: 0.222, rim: C.rimDark, tread: "slick", nuts: 4 });
 }
 
+// ---------------------------------------------------------------- the GT class
+const gt = (name) => function build(M, S) {
+  const car = sculptOf(name), L = S.look, W = paint(L.body, 0.30, 0, { coat: 1, dirt: 0.22 }), B = paint(L.band, 0.32, 0, { coat: 1, dirt: 0.22 }), I = paint(L.ink, 0.4); M.clean = 0.35; if (!car || M.far) return block(M, S, W);
+  const P = palette(L, W, B, S); M.baked(car, (k) => P[k] ?? C.plastic); M.shell(0); runningGear(M, S, { x: 0.56, top: 0.26 });
+  for (const [q, d] of [["L", -1], ["R", 1]]) { M.smooth(); M.decals(2, () => M.rect(q, d * 0.06, 0.640, 0.36, 0.30, C.paper, { cut: 8, cutV: 6 })); M.decals(3, () => { M.text(q, String(L.n), d * 0.06, 0.545, 0.200, C.letterInk, { gap: 2, cut: 2, cutV: 2 }); M.text(q, L.team, d * -(S.axF - 0.95) - d * 0.9, 0.80, 0.055, I, { gap: 1, slant: 0.12 }); M.text(q, "KERBTRACE", d * 0.05, 0.215, 0.050, I, { gap: 3 }); }); }
+  M.decals(3, () => { M.text("H", L.team, 0, -(S.axF + 0.34), 0.085, I, { gap: 2, cut: 2 }); M.text("T", String(L.n), 0, -0.42, 0.34, I, { gap: 3, cut: 2, cutV: 2 }); M.text("B", L.team, 0, 0.690, 0.045, I, { gap: 2 }); });
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) { const back = b > 2; M.on_(b, () => tyre(M, (x * (back ? S.trackR : S.track)) / 2, x, back ? 0.355 : 0.340, z, back ? 0.325 : 0.310, 0.2365, "slick", 80)); } M.flat();
+};
+/** A plain shape of the same size, until the model is there and for the far distance. */
+function block(M, S, W) {
+  const h = S.W / 2; M.flat().box(0, 0.50, 0, S.W, 0.70, S.L * 0.96, W, { ch: 0.12, tx: 0.86, tz: 0.94 }); M.box(0, 1.03, -0.30, S.W * 0.78, 0.40, 2.3, C.shade, { ch: 0.08, tx: 0.78, tz: 0.55 }); M.box(0, 1.16, -S.L / 2 + 0.12, 1.86, 0.02, 0.30, C.blackGloss);
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * (h - 0.16), 0.345, z, 0.31, { rimR: 0.236, rim: C.rimDark, tread: "slick" });
+}
+
 const door = (q) => ({ doors: [{ bone: 5, hip: q, lean: 0.35, cushion: q[1] - 0.1, floor: { y: 0.2, x: [0.1, 0.7], z: [0.1, 0.7] }, sill: null, step: null, doorway: { y: [0.3, 1.1], z: [-0.6, 0.4] }, leaf: { x: [0.7, 0.9], y: [0.28, 1.1], z: [-0.6, 0.42] }, ground: [1.1, 0] }] });
+const gtSpec = (name, L, wb, look) => ({ L, W: 2.02, H: 1.25, wheelbase: wb, track: 1.690, trackR: 1.680, wheelR: 0.3475, axF: wb / 2, axR: -wb / 2, mass: 1350, vmax: 79, accel: 7, brake: 16, ayMax: 17, spring: 2.8, build: gt(name), fan: 0.12, bones: 9, roll: 0.2, look, entry: door([0.37, 0.40, -0.35]) });
 export const CLASS_CARS = Object.freeze({
-  roadster: { L: 3.94, W: 1.74, H: 1.23, wheelbase: 2.31, track: 1.495, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, bones: 9, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
+  roadster: { L: 3.94, W: 1.735, H: 1.27, wheelbase: 2.31, track: 1.50, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, fan: 0.15, bones: 9, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
+  falken: gtSpec("falken", 4.60, 2.51, { body: 0xe3e5e2, band: 0x16508c, ink: 0x14171a, pin: 0xd23a1e, n: 92, team: "AURACH" }),
+  lupo: gtSpec("lupo", 4.63, 2.66, { body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESSARO" }),
+  toro: gtSpec("toro", 4.63, 2.65, { body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "VANTOR" }),
+  bison: gtSpec("bison", 4.81, 2.72, { body: 0x17356e, band: 0xe9e8e2, ink: 0xe9e8e2, pin: 0xc42820, n: 64, team: "STRATTON" }),
+  lance: gtSpec("lance", 4.74, 2.72, { body: 0xe6b012, band: 0x17191c, ink: 0x15181b, pin: 0xf0f0ea, n: 81, team: "CARROW" }),
+  sabre: gtSpec("sabre", 4.77, 2.70, { body: 0x8c1420, band: 0xe8e6df, ink: 0xf2f2ee, pin: 0x14171a, n: 63, team: "NORWICK" }),
+  isen: gtSpec("isen", 4.92, 2.86, { body: 0x1c1f24, band: 0xd9541a, ink: 0xe9e8e2, pin: 0xe9e8e2, n: 32, team: "ISENAU" }),
 });
 for (const [k, s] of Object.entries(CLASS_CARS)) addVehicle(k, s);
