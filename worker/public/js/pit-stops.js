@@ -15,6 +15,7 @@ import { THICK } from "./pit-room.js";
 import { warmTyre } from "./pit-garage.js";
 import { PitBoard } from "./pit-board.js";
 import { teamCell, trimOf } from "./pit-suits.js";
+import { fuelTime } from "./gt-fuel.js";
 
 const FAR = 170;                                 // metres from the eye beyond which nobody moves or is drawn
 const PROPS = 90;                                // the same for loose wheels and hoses
@@ -453,17 +454,33 @@ export class PitStops {
     if (eye > FAR) { crew.hide(this.figures); for (let h = 4; h < 8; h++) this._hose(h, 0, null); this.out[1] = false; return; }
     this.out[1] = true; this.hisNear = eye < PROPS;
     this._track(car, r, dt, ox, oz);
-    const stop = c.pitPhase === "pitting", e = stop ? clamp(RIVAL_STOP - c.pitTimer, 0, RIVAL_STOP) : 0;
+    // The tyres come first. A refill extends the time on the ground.
+    const stop = c.pitPhase === "pitting", e = stop ? clamp(RIVAL_STOP + fuelTime(c.pitFuel ?? 0) - c.pitTimer, 0, RIVAL_STOP) : 0;
     // Nobody touches a car that serves a penalty
     car.serving = stop && car.v < 1.5 && c.pitWork !== false && !(c.pitHold > 0);
     car.released = c.pitPhase === "exiting"; car.coming = (c.pitPhase === "entering" && car.z < 4) || (stop && !car.serving); car.unseen = car.far > 60;
     car.prog = car.serving ? e / RIVAL_STOP : 0; for (let k = 0; k < 4; k++) car.corner[k] = clamp((e - 0.30 - 0.05 * k) / 2.15, 0, 1);
     car.lift = car.serving ? 0.095 * clamp((e - 0.05) / 0.2, 0, 1) * (1 - clamp((e - RIVAL_STOP + 0.22) / 0.08, 0, 1)) : 0;
-    if (car.serving) for (let k = 0; k < 4; k++) { const g = k % 2 ? -1 : 1, d = k < 2 ? 1 : -1, cy = Math.cos(car.yaw), sy = Math.sin(car.yaw), w = car.wheels[k]; w[0] = car.x + cy * g * HUB_X + sy * d * HUB_Z; w[1] = 0.33 + car.lift; w[2] = car.z - sy * g * HUB_X + cy * d * HUB_Z; }
+    if (car.serving) for (let k = 0; k < 4; k++) {
+      // The crew starts on the left, the car's wheel slots on the right.
+      const slot = k ^ 1, hub = c.carModel && r.userData.hubs?.[slot];
+      const g = k % 2 ? -1 : 1, d = k < 2 ? 1 : -1;
+      const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw), w = car.wheels[k];
+      if (hub) {
+        w[0] = car.x + cy * hub.x + sy * hub.z;
+        w[1] = (r.userData.wheels?.[slot]?.userData.radius ?? .33) + car.lift;
+        w[2] = car.z - sy * hub.x + cy * hub.z;
+      } else {
+        w[0] = car.x + cy * g * HUB_X + sy * d * HUB_Z;
+        w[1] = 0.33 + car.lift;
+        w[2] = car.z - sy * g * HUB_X + cy * d * HUB_Z;
+      }
+    }
     crew.update(dt, car); crew.draw(this.figures, ox, oz, oy);
     for (let k = 0; k < 4; k++) { const q = crew.corners[k]; this._hose(4 + k, dt, q.gun, ox, oz, ox + q.g * (q.g === this.side ? 2.15 : 2.0), 0.02, oz + q.e * 2.6, 0, q.e, true); }
-    const next = "hard";
-    for (let k = 0; k < 4; k++) { const q = crew.corners[k], B = this._base[4 + k], swapped = crew.mode === "go" || q.fresh.on, w = swapped ? q.old : q.fresh; B.q.setFromAxisAngle(this._up, F.yaw + (k % 2 ? Math.PI : 0)); const m = this._pose(w, B, this._m), a = m.elements; a[12] += ox; a[13] += oy; a[14] += oz; if (this.hisNear) this._loose(k > 1, m, swapped ? "medium" : next); if (this.hisNear && crew.mode === "serve" && !swapped && q.old.away > 0) this._bare(k, q, crew.ayaw, ox, oy, oz); }
+    const next = c.carModel ? NAMES[r.userData.pitCompound] ?? "medium" : "hard";
+    const used = c.carModel ? NAMES[c.compound] ?? "medium" : "medium";
+    for (let k = 0; k < 4; k++) { const q = crew.corners[k], B = this._base[4 + k], swapped = crew.mode === "go" || q.fresh.on, w = swapped ? q.old : q.fresh; B.q.setFromAxisAngle(this._up, F.yaw + (k % 2 ? Math.PI : 0)); const m = this._pose(w, B, this._m), a = m.elements; a[12] += ox; a[13] += oy; a[14] += oz; if (this.hisNear) this._loose(k > 1, m, swapped ? used : next); if (this.hisNear && crew.mode === "serve" && !swapped && q.old.away > 0) this._bare(k, q, crew.ayaw, ox, oy, oz); }
   }
 
   /** Called by the race once it has placed the car: its wheels are where the crew has them, and it stands on its jacks. */

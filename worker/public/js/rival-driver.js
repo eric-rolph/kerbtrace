@@ -223,13 +223,20 @@ export class RivalDriver {
     const most = 1.12 * steeringAt(fast, this.wet);
     wheel = clamp(wheel, -most, most) * (1 - 0.45 * this.over) * (1 - 0.6 * this.straight);
     // The tail comes round: the wheel goes where the car is going
-    const loose = Math.abs(this.slide) - 0.085, sliding = v > 6 && loose > 0 && this.slide * yaw < 0;
+    const gt = CAR.model >= 2;
+    const loose = Math.abs(this.slide) - (gt ? .072 : .085), sliding = v > 6 && loose > 0 && this.slide * yaw < 0;
     if (sliding) {
-      const much = clamp(loose / 0.09, 0, 1);
+      const much = clamp(loose / (gt ? .068 : .09), 0, 1);
       wheel += (clamp((side / v) / LOCK, -1, 1) - wheel) * much;
       // A large correction can swing the short car straight back across a
       // passing lane. Stay within the measured steer until the slide clears.
-      if (CAR.model) wheel = clamp(wheel, -most, most);
+      if (CAR.model) {
+        // A fast GT may already be pointing further into the corner than
+        // the steering angle of a settled turn. Let its front tyres follow
+        // their direction of travel as the tail moves out.
+        const limit = gt ? Math.max(most, Math.min(.5, Math.abs((side + .5 * AXLES * yaw) / v) / LOCK)) : most;
+        wheel = clamp(wheel, -limit, limit);
+      }
       if (much > 0.9 && this.caught <= 0) this.caught = 1;
     }
     if (this.caught > 0) this.caught -= DT;

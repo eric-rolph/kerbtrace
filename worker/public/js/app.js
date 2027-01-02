@@ -158,6 +158,8 @@ import { CockpitFeel, extractChassisAttitude } from "./cockpit-feel.js";
 import { displayPages } from "./cockpit-display.js";
 import { carOf } from "./car-classes.js";
 import { carChooser, carFacts } from "./car-chooser.js";
+import { GTInterventions, wheelPanel } from "./gt-controls.js";
+import { GT_TANK, GT_FLOW, fuelTime, toFill } from "./gt-fuel.js";
 import { entryFor, entryLink, entryStorage, switchCar } from "./car-entry.js";
 import { GamepadHaptics, DualSenseHaptics, RoadSample, roadContactMask, triggerGrip, signal } from "./haptics.js";
 import { parseSurfaceMap } from "./surface-map.js";
@@ -641,6 +643,7 @@ function selectRenderedCar(carModel) {
   }
   classView = next;
   car.userData = next?.userData ?? singleSeat.data;
+  document.body.classList.toggle("sideSeat", !!next);
   destruction.fitDetachedWheels();
   crumple = next?.userData.damage ?? singleSeat.crumple;
   if (next) car.add(next);
@@ -2435,6 +2438,54 @@ if (relListEl) {
 }
 
 let pitMfdOpen = false;
+let refillChoice = null, lastFuelWarning = 0;
+
+// Refuel only on the way to a race finish that needs it. A driver can
+// demand a full fill or decline it until the next service is complete.
+function refillPlan() {
+  if (refillChoice !== null) return refillChoice;
+  const need = aiRace.fuelToFinish();
+  return need + 0.58 > aiRace.playerFuel && (need + 0.58 <= GT_TANK || aiRace.fuelDue());
+}
+
+function showFuel(committed) {
+  const live = sessionCar.refuel && isLiveAiRace() && Number.isFinite(aiRace.playerFuel);
+  $("pmFuel").hidden = $("pmRange").hidden = !live;
+  if (!live) return;
+  const fill = $("pmFill"), serving = pitMgr.state === "servicing";
+  const fuel = aiRace.playerFuel, seconds = serving ? pitMgr.fuelSeconds : fuelTime(toFill(fuel));
+  const wants = serving ? seconds > 0 : refillPlan();
+  const litres = serving ? Math.max(0, Math.min(seconds, seconds - pitMgr.serviceRemaining)) * GT_FLOW : 0;
+  $("pmLitres").textContent = (fuel + litres).toFixed(1) + " L";
+  fill.disabled = committed || seconds < .05;
+  fill.setAttribute("aria-pressed", String(wants));
+  fill.textContent = (wants ? "Fill" : "Skip") + " · " + seconds.toFixed(1) + " s";
+  const short = aiRace.fuelToFinish() - fuel - litres;
+  $("pmRange").textContent = litres > 0 ? "Filling after tyre change" : short > 0
+    ? "Need " + short.toFixed(1) + " L more to finish" : "Enough to finish";
+}
+
+function watchFuel() {
+  if (!sessionCar.refuel || !isLiveAiRace()) return;
+  const dry = aiRace.playerOutReason === "fuel", due = dry || aiRace.fuelDue();
+  const next = dry ? 2 : due ? 1 : 0;
+  if (next && lastFuelWarning !== next) setStatus(dry ? "Out of fuel" : "Low fuel. Pit this lap and refuel.");
+  lastFuelWarning = next;
+}
+
+const gtPanel = wheelPanel(sessionCar, {
+  get: $, read: id => sim?.control(id) ?? 0,
+  allowed: () => started && !online?.race && !viewer && !raceReplayViewer && !drill && !menu.open && !config.open && !finishFilm && !carGivenUp,
+  click: (id, down) => audio.playControl("rotary", down ? -0.5 : 0.5),
+  confirm: (name, value) => { setStatus(name + " " + value); tellWheel("dial", name.toUpperCase(), value, "info"); },
+  hideStrategy: () => togglePitMfd(false),
+});
+$("pmFill").onclick = () => {
+  if (!sessionCar.refuel || !isLiveAiRace() || pitCommitted()) return;
+  refillChoice = !refillPlan();
+  syncPitMfdUI();
+};
+
 let _lastPitRejoinMs = 0;
 let _lastPitRejoinS = null;
 let _lastPitRejoinText = "";
@@ -3287,7 +3338,7 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
       _lastTvCamOnboard = false;
       tvCamPillEl.classList.toggle("onboard", false);
     }
-    const dur = snap?.serviceDuration ?? PIT_SERVICE_DURATION_SEC;
+    const dur = snap?.tyreDuration || snap?.serviceDuration || PIT_SERVICE_DURATION_SEC;
     audio.playPitService?.(dur, isCockpitLike(cameraMode), /* skipWheelGuns */ true, /* deferDrop */ true);
     const pitComp = snap.nextCompound;
     syncPitBox3D(true, true, false, 0, pitMgr.getCornerProgress?.(), pitComp, snap);
@@ -3314,7 +3365,8 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
       writeSet(sim, set);
       const fieldWet = aiRace.wet;
       if (changing.active) aiRace.wet = isWetTyre(nextComp); // what he fitted counts, not what the field drives on
-      aiRace.recordPlayerPitStop?.(nextComp, set?.wear > 0);
+      aiRace.recordPlayerPitStop?.(nextComp, set?.wear > 0, snap.fuelLitres ?? 0);
+      refillChoice = null;
       aiRace.wet = fieldWet;
       raceReport.release(aiRace, sim, curr, snap, set?.wear);
       dutyRadio.check(aiRace);
@@ -3827,6 +3879,7 @@ function syncPitRepairs() {
 
 function syncPitMfdUI() {
   const committed = pitCommitted();
+  showFuel(committed);
   if (pmBoxBtnEl) {
     pmBoxBtnEl.disabled = committed;
     pmBoxBtnEl.setAttribute("aria-pressed", String(Boolean(pitMgr.boxRequested)));
@@ -3899,6 +3952,7 @@ function togglePitMfd(force = undefined) {
   if (pitMfdEl) pitMfdEl.hidden = !pitMfdOpen;
   document.body.classList.toggle("pit-mfd-open", pitMfdOpen);
   if (pitMfdOpen) {
+    gtPanel?.close();
     syncPitMfdUI();
     updatePitRejoinEstimate(performance.now(), true);
   }
@@ -3926,7 +3980,7 @@ function updatePitRejoinEstimate(nowMs, force = false) {
   _lastPitRejoinMs = nowMs;
   const work = syncPitRepairs();
   const committed = pitCommitted();
-  if (pitMfdOpen) { showDuty($("pmDuty"), isLiveAiRace() ? aiRace : null, plannedPitCompound()); showOwed($("pmOwed"), isLiveAiRace() ? aiRace : null); }
+  if (pitMfdOpen) { showFuel(committed); showDuty($("pmDuty"), isLiveAiRace() ? aiRace : null, plannedPitCompound()); showOwed($("pmOwed"), isLiveAiRace() ? aiRace : null); }
   if (pitMfdOpen && pmBoxBtnEl && pmBoxBtnEl.disabled !== committed) syncPitMfdUI();
   if (committed) {
     _lastPitRejoinS = null;
@@ -5044,6 +5098,7 @@ let ffb = null;
 let lastThrottle = 0;
 let lastBrake = 0;
 const _driverFeedback = new DriverFeedback();
+const gtCuts = gtPanel ? new GTInterventions() : null;
 const audioRotors = new RotorTelemetry();
 let lastSteer = 0;
 let lastRackNm = 0;
@@ -5335,6 +5390,10 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   if (vscBannerEl) vscBannerEl.hidden = true;
   document.body.classList.remove("vsc-active");
   if (flagErsEl) flagErsEl.hidden = true;
+  gtPanel?.reset();
+  gtCuts?.reset();
+  refillChoice = null;
+  lastFuelWarning = 0;
   pitMfdOpen = false;
   if (pitMfdEl) pitMfdEl.hidden = true;
   document.body.classList.remove("pit-mfd-open", "pit-servicing");
@@ -6294,6 +6353,7 @@ function showGridPause() {
   gridPause.showModal();
 }
 function showMenu(reason = "Paused", message = "") {
+  gtPanel?.close();
   if (online?.race?.practice) {
     if (online.race.phase === "paused") showGridPause(); // interrupted count-in
     else online.race.pause();
@@ -6846,12 +6906,14 @@ function tellWheel(cap, label, value, tone) { car.userData.tellDriver?.({ cap, l
 /** What the dials of the drawn wheel stand at. A change is confirmed on its display (cockpit-display.js). */
 const _wheelSettings = { aero: 0, ratio: 0, tc: true, abs: true, gears: true, screen: 0, seat: 5, seatMm: 0, mirror: false, stop: "", penalty: "" };
 const HUD_MODES = ["full", "diegetic", "broadcast"], STOP_TYRES = { S: "soft", M: "medium", H: "hard", I: "inter", W: "wet" };
-function readWheelSettings(setup) {
+function readWheelSettings(setup, source) {
   const s = _wheelSettings, help = input.aidsFor(input.device);
   s.aero = setup?.wing ?? 0;
   s.ratio = setup?.gearing ?? 0;
-  s.tc = help.enabled !== false && !!help.traction;
-  s.abs = help.enabled !== false && !!help.abs;
+  s.tcStep = gtPanel && source.control ? 7 + source.control(9) : null;
+  s.absStep = gtPanel && source.control ? 7 + source.control(8) : null;
+  s.tc = carModel ? s.tcStep > 0 : help.enabled !== false && !!help.traction;
+  s.abs = carModel ? s.absStep > 0 : help.enabled !== false && !!help.abs;
   s.gears = input.gearAuto;
   s.screen = HUD_MODES.indexOf(hudMode);
   s.seatMm = Math.round(seatErgo.seatY * 1000);
@@ -6979,6 +7041,7 @@ addEventListener("keydown", e => {
   }
   if (e.target.closest?.("input,textarea,select")) return;
   const act = input.bindings.actionFor(e);
+  if (!act && gtPanel?.key(e)) { e.preventDefault(); return; }
   if (e.code === "Escape") {
     if (pitMfdOpen) { e.preventDefault(); togglePitMfd(false); return; }
     if (started) { e.preventDefault(); showMenu(); }
@@ -10649,10 +10712,12 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     const q = match ? match.world.inputs[match.seat] : quantize(raw,command);
     if (forming) q.flags = aiRace.start.follow ? raw.flags : q.flags & 7;
     else if (isLiveAiRace()) q.flags = raceFlags(q.flags, raw);
-    if (carModel) q.flags &= FLAG.HANDBRAKE | FLAG.SHIFT_UP | FLAG.SHIFT_DOWN;
+    const detent = gtPanel && !forming && !drill && !match ? gtPanel.tick() : 0;
+    if (carModel) q.flags = (q.flags & (FLAG.HANDBRAKE | FLAG.SHIFT_UP | FLAG.SHIFT_DOWN)) | detent;
     _boostHeld = !carModel && (match ? (q.flags & FLAG.BOOST) !== 0 : Boolean(raw.boost));
     lastSteer = q.steer / 32767;
     const status = match ? match.world.status[match.seat] : sim.step(q.steer, q.throttle, q.brake, q.flags);
+    if (detent) gtPanel.refresh(detent);
     const wasOff = lastOffTrack;
     lastOffTrack = (status & STATUS.OFF_TRACK) !== 0;
     if (!forming && lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
@@ -10661,6 +10726,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (!forming && !match && !drill) behavior.recordTick(raw.source ?? "keyboard", raw.padTs ?? 0, q.steer);
     prev = curr;
     curr = match ? match.world.states[match.seat] : sim.state();
+    gtCuts?.observe(sim, curr.tick);
     audioRotors.observe(curr, sim, q, DT_MS * .001, (sim.wet ?? wet) ? 1 : 0, runCar?.bias ?? 0);
     const told = match || drill || forming ? null : lapWatch.step(sim, status, curr);
     if (told) tellLap(told);
@@ -10708,6 +10774,10 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     }
     if (!forming && !match && !drill && pitMgr.pitLane) {
       const fastLaneBlocked = isLiveAiRace() ? aiRace.isPitFastLaneBlocked(pitMgr.along) : false;
+      if (sessionCar.refuel && isLiveAiRace()) {
+        if ((curr.tick & 127) === 0) watchFuel();
+        pitMgr.setFuel(aiRace.playerFuel, refillPlan());
+      }
       pitMgr.step(DT_MS / 1000, curr, sim, fastLaneBlocked, plannedPitCompound());
     }
     if (changing.active && !drill) changing.step(sim, curr.tick, {
@@ -11372,6 +11442,7 @@ function drawRaceReplayFrame(now, dtMs) {
       mesh.position.set(s.x, rv.review ? s.y : s.y + 0.30, s.z);
       mesh.quaternion.set(s.qx, s.qy, s.qz, s.qw);
       if (rv.review) mesh.translateY(mesh.userData.shellY ?? SHELL_Y);
+      mesh.userData.setRaceDistance?.(mesh.position.distanceTo(camera.position));
       const road = rivalFootprint(i, mesh, station);
       if (rv.review) drawRival(mesh, pose);
       else {
@@ -11426,7 +11497,10 @@ function drawRaceReplayFrame(now, dtMs) {
   _tvFocusPlayerSnap.trackLength = totalLen;
 
   const cut = cutter?.now;
-  if (cut && tvVisible(cut.car ? _rrRivalFocusView[cut.car - 1] : _tvFocusPlayerSnap)) { tvFocusIdx = cut.car - 1; tvFocusHoldSec = 0; }
+  // Local cockpit and helmet views sit in the recorded player's car. Its
+  // instruments, engine, rev lights and speed must follow that same entry.
+  if (localEye) tvFocusIdx = -1;
+  else if (cut && tvVisible(cut.car ? _rrRivalFocusView[cut.car - 1] : _tvFocusPlayerSnap)) { tvFocusIdx = cut.car - 1; tvFocusHoldSec = 0; }
   else chooseTvDriver(_rrRivalFocusView, rv.playing ? dtSec * rv.pace : 0);
 
   rv.inspector?.update(tvFocusIdx);
@@ -11448,7 +11522,7 @@ function drawRaceReplayFrame(now, dtMs) {
   if (rv.review) reviewGauges(focusMotion, focusCode);
   else {
     const focusSpec = carOf(focusObj?.userData?.carModel ?? carModel);
-  refreshRevLights(focusSlot.rpm, focusSpec.model ? focusSpec.shiftUpRpm : SHIFT_LIGHT_RPM, false, false, 0, focusSpec);
+    refreshRevLights(focusSlot.rpm, focusSpec.model ? focusSpec.shiftUpRpm : SHIFT_LIGHT_RPM, false, false, 0, focusSpec);
     refreshPedals(focusSlot.rpm, focusBrake, focusMotion?.throttle ?? 0, focusSlot.speed, lighting.wetness > .35, null, 0, focusSpec.model);
     gearEl.classList.remove("pop");
     setText(shiftModeEl, focusCode);
@@ -11853,7 +11927,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   // should slow or delay the wheel work.
   let pitJackLift = 0;
   if (!viewer && started && pitSnap && pitSnap.state === "servicing") {
-    const pitDur = Math.max(1.8, pitSnap.serviceDuration || PIT_SERVICE_DURATION_SEC);
+    const pitDur = Math.max(1.8, pitSnap.tyreDuration || pitSnap.serviceDuration || PIT_SERVICE_DURATION_SEC);
     const pitScale = pitDur / 3.2;
     const el = pitSnap.serviceElapsed;
     const liftEnd = 0.24 * pitScale;
@@ -11968,7 +12042,11 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     const isServ = pitSnap.state === "servicing";
     const isRel = pitSnap.state === "released" && pitSnap.penaltyWork !== false; // after a stop and go nobody has touched the car
     const isAct = isServ || isRel || pitSnap.state === "penalty" || pitSnap.state === "in_pit_lane" || pitSnap.state === "in_box";
-    const servProg = isServ ? Math.max(0, Math.min(1, pitSnap.serviceProgress ?? 0)) : (isRel ? 1 : 0);
+    // The hose comes out after the wheels are back on the ground.
+    const tyreProgress = pitSnap.fuelSeconds > 0
+      ? pitSnap.serviceElapsed / (pitSnap.tyreDuration || pitSnap.serviceDuration || PIT_SERVICE_DURATION_SEC)
+      : pitSnap.serviceProgress;
+    const servProg = isServ ? Math.max(0, Math.min(1, tyreProgress ?? 0)) : (isRel ? 1 : 0);
     const cornerProg = drivingPit.getCornerProgress();
     const pitComp = drivingPit === pitMgr ? plannedPitCompound() : online.race.choosesTyres ? drivingPit.serviceCompound ?? online.race.tyres.next : "M";
     const job = isServ ? pitSnap : isAct && !isRel && drivingPit.serviceEnabled ? pitRepairs(plannedWork, sim) : null;
@@ -12042,8 +12120,10 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   const matchForAudio=!viewer && online?.race?.phase==="live" ? online.race : null;
   const pedals=_driverFeedback.read(matchForAudio?.rollback?.world ?? matchForAudio?.world,matchForAudio?.seat,viewer ? null : input,
     lastThrottle,lastBrake,idle,dtMs);
-  const tcActiveNow=pedals.tc;
-  const absActiveNow=pedals.active;
+  if (gtCuts && idle) gtCuts.reset();
+  else if (gtCuts && viewer) gtCuts.observe(sim, curr.tick);
+  const tcActiveNow = gtCuts ? !idle && gtCuts.tcCut > .045 : pedals.tc;
+  const absActiveNow = gtCuts ? !idle && gtCuts.absCut > .035 : pedals.active;
   const stabActiveNow = !viewer && !idle && (
     Math.abs(input.kCounterEnv) > 0.035 || Math.abs(input.padCounterEnv) > 0.035
   );
@@ -13376,11 +13456,13 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     _carTelParams.lonG = liveLonG;
     _carTelParams.offTrack = visualOffTrack;
     _carTelParams.yellowFlag = aiYellowNow;
+    _carTelParams.absCut = gtCuts?.absCut ?? 0;
+    _carTelParams.tcCut = gtCuts?.tcCut ?? 0;
     _carTelParams.tcActive = tcActiveNow;
     _carTelParams.absActive = absActiveNow;
     const setupNow = viewer ? viewer.recording.setup : started ? runCar : nextCar;
-    _carTelParams.brakeBias = 58 + (setupNow?.bias ?? 0);
-    _carTelParams.wheelSettings = readWheelSettings(setupNow);
+    _carTelParams.brakeBias = sessionCar.bias + (gtPanel ? sim.control?.(1) ?? 0 : setupNow?.bias ?? 0);
+    _carTelParams.wheelSettings = readWheelSettings(setupNow, sim);
     _carTelParams.draftLevel = draftLevelNow;
     _carTelParams.boostHeld = !viewer && !idle && _boostHeld; // a thumb goes to the cap for the button alone, not for the car's own map
     _carTelParams.otsActive = _ersMode === "OTS"; // the tow of a car ahead is no button: draftLevel tells it
@@ -13636,11 +13718,12 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     _audioExtras.partFlags = _feelParams.partFlags;
     _audioExtras.gearing = rotors ? runCar?.gearing ?? 0 : 0;
     _audioExtras.brakeHeat = _audioExtras.rotors?.heat ?? liveBrakeHeat;
-    _audioExtras.absEnabled=pedals.enabled;
-    _audioExtras.absActive=pedals.active;
-    _audioExtras.absStroke=pedals.stroke;
-    _audioExtras.absRelief=pedals.relief;
-    _audioExtras.absAxle=pedals.axle;
+    _audioExtras.absEnabled = carModel ? gtPanel && (sim.control?.(8) ?? -7) > -7 : pedals.enabled;
+    _audioExtras.absActive = carModel ? gtPanel && absActiveNow : pedals.active;
+    _audioExtras.absStroke = gtCuts?.stroke ?? pedals.stroke;
+    _audioExtras.absRelief = gtCuts?.absCut ?? pedals.relief;
+    _audioExtras.absAxle = gtCuts?.axle ?? pedals.axle;
+    _audioExtras.tcCut = gtCuts?.tcCut ?? 0;
     _audioExtras.handbrake = lastHandbrake;
     _audioExtras.draftLevel = draftLevelNow;
     _audioExtras.draftPan = isLiveAiRace() ? (aiRace.playerDraftPan ?? 0) : 0;

@@ -44,23 +44,28 @@ export function classShape(car) {
   if (known && known.sculpt === sculpt) return known;
   const spec = CLASS_CARS[car.kind];
   if (!spec) throw new RangeError("Missing race body for " + car.id);
-  const cockpit = spec.cockpit ?? (sculpt && readCockpit(sculpt, car));
-  const eye = new T.Vector3().fromArray(cockpit?.eye ?? car.eye);
-  const wheel = cockpit?.wheel ?? [eye.x, .70, .06, .32, .155];
-  const dash = cockpit?.dash ?? [eye.x, .777, .229, .2, .178, .080];
+  const { cockpit } = spec;
+  const measured = sculpt && readCockpit(sculpt, car);
+  const eye = new T.Vector3().fromArray(measured?.eye ?? cockpit.eye);
+  const wheel = measured?.wheel ?? cockpit.wheel;
+  const dash = measured?.dash ?? cockpit.dash;
   // ABI order FR FL RR RL. The model's rigid wheel bones are FL FR RL RR.
   const front = car.class === "gt" ? .340 : spec.wheelR;
-  const rear = spec.wheelRearR ?? car.wheelRadius;
+  const rear = car.class === "gt" ? .355 : spec.wheelR;
   const radii = [front, front, rear, rear];
   const hubs = radii.map((r, i) => new T.Vector3(
     (i & 1 ? .5 : -.5) * ((i < 2 ? spec.track : spec.trackR) ?? spec.track),
     r + ROAD_Y, i < 2 ? spec.axF : spec.axR,
   ));
   // Static chassis datum from the hardpoint and front/rear ride in the kernel.
-  const height = car.class === "roadster" ? performanceOf(car.model).CAR.ride : .84;
+  const height = performanceOf(car.model).CAR.ride;
   const shellY = -height - ROAD_Y;
-  const lever = car.class === "roadster" ? new T.Vector3(.035, .40, .10) : null;
-  const shape = { spec, sculpt, eye, wheel, dash, hubs, radii, shellY, lever };
+  const lever = cockpit.lever ? new T.Vector3(...cockpit.lever) : null;
+  const hasRim = sculpt?.runs.some(run => run[1] === 9);
+  const hasLever = sculpt?.runs.some(run => run[1] === 10);
+  // Raise the adjustable cup column enough to clear the shift lights.
+  const spindleY = lever && sculpt ? Math.max(wheel[1], .790) : wheel[1];
+  const shape = { spec, sculpt, eye, wheel, spindleY, dash, hubs, radii, shellY, lever, hasRim, hasLever };
   kernels.set(car.model, shape);
   return shape;
 }
@@ -100,10 +105,9 @@ function sameColour(color, i, p) {
   return Math.abs(color.getX(i) - p.r) + Math.abs(color.getY(i) - p.g) + Math.abs(color.getZ(i) - p.b) < .00004;
 }
 
-function markPaint(geo, roadster, reduced) {
+function markPaint(geo, roadster) {
   const { color, aFleet, uv, position } = geo.attributes, tags = new Uint8Array(color.count);
   const stock = liveryOf(0), band = paint(stock.band), body = paint(stock.body), ink = paint(stock.ink);
-  const plate = paint(0x0c0d0e);
   const number = String(stock.n).padStart(2, "0");
   for (let i = 0; i < tags.length; i++) {
     if (aFleet.getY(i) === CODE.LETTER) {
@@ -118,17 +122,19 @@ function markPaint(geo, roadster, reduced) {
       }
     } else if (sameColour(color, i, body)) tags[i] = 1;
     else if (sameColour(color, i, band)) tags[i] = 2;
-    // The reduced bumper cuts across the rear plate's inset by 5 mm.
-    else if (reduced && roadster && position.getZ(i) < -1.9 && sameColour(color, i, plate)) {
-      position.setZ(i, position.getZ(i) - .010);
-    }
   }
   geo.setAttribute("aPaint", new T.BufferAttribute(tags, 1));
 }
 
-function partition(geo, shape, reduced) {
+// The outer panels and lamp housings follow the same creases. Switch them
+// together so a reduced tail lamp cannot break through a full-size corner.
+const NEAR_PANEL = 11, FAR_PANEL = 12;
+const panels = new Set(["body", "body2", "pin", "lens", "lensRed", "glass", "plate",
+  "tailIn", "lampIn", "tailBar", "turn", "drl", "bulb", "gapEdge"]);
+
+function partition(geo, shape, field) {
   const { position: p, skinIndex, color } = geo.attributes;
-  const body = [], rims = [], stick = [], wheels = [[], [], [], []], mirrors = [[], [], []];
+  const body = [], near = [], rims = [], stick = [], wheels = [[], [], [], []], mirrors = [[], [], []];
   const ix = geo.index.array, [x, y, z, tilt, r] = shape.wheel;
   const co = Math.cos(tilt), si = Math.sin(tilt);
   const glass = C.mirror;
@@ -138,14 +144,14 @@ function partition(geo, shape, reduced) {
     let bucket = body;
     if (bone >= 1 && bone <= 4) bucket = wheels[(bone - 1) ^ 1];
     else if (bone === 9) bucket = rims;
-    else if (shape.lever && (bone === 10 || (
+    else if (shape.lever && (bone === 10 || (!shape.hasLever &&
       p.getX(i) > .02 && p.getX(i) < .09 && p.getY(i) > .39 && p.getY(i) < .72 &&
       p.getZ(i) > .045 && p.getZ(i) < .13 && (sameColour(color, i, steel) || sameColour(color, i, suede))))) {
       bucket = stick;
     }
     else if (sameColour(color, i, glass)) {
       bucket = mirrors[p.getX(i) > .72 ? 1 : p.getX(i) < -.72 ? 0 : 2];
-    } else if (!shape.spec.cockpit) {
+    } else if (!shape.hasRim) {
       // The early, low-detail body baked the rim into the dashboard. Split
       // only what is in the rim plane and leave the column bolted to the car.
       const dx = (p.getX(i) + p.getX(j) + p.getX(k)) / 3 - x;
@@ -154,27 +160,60 @@ function partition(geo, shape, reduced) {
       const v = co * dy + si * dz, depth = co * dz - si * dy;
       if (Math.abs(depth) < .042 && dx * dx + v * v < (r + .022) ** 2) bucket = rims;
     }
-    bucket.push(i, j, k);
+    if (field && bucket === body && bone !== FAR_PANEL) near.push(i, j, k);
+    if (bone !== NEAR_PANEL) bucket.push(i, j, k);
   }
   const shell = piece(geo, body);
-  markPaint(shell, !!shape.lever, reduced);
+  markPaint(shell, !!shape.lever);
+  const close = piece(geo, near);
+  if (close) markPaint(close, !!shape.lever);
   const tyres = wheels.map((triangles, i) => {
     const hub = shape.hubs[i].clone();
     hub.y -= ROAD_Y;
     return piece(geo, triangles, hub);
   });
   return {
-    shell, tyres, mirrors: mirrors.map(tris => piece(geo, tris)),
+    shell, close, tyres, mirrors: mirrors.map(tris => piece(geo, tris)),
     rim: piece(geo, rims, new T.Vector3(x, y, z), tilt), stick: piece(geo, stick, shape.lever),
   };
 }
 
 // Keep the sculpted silhouette and its race paint on the reduced bodies.
 // The kit's general-purpose far mode uses a workshop placeholder.
-class FieldKit extends Mesher {
-  constructor(body) { super(); this.body = body; }
-  baked(source, paintOf) { return super.baked(this.body ?? source, paintOf); }
-  fine() { return this; }
+class RaceKit extends Mesher {
+  constructor(body, cockpit) {
+    super();
+    this.field = body;
+    this.panels = [cockpit.dash, cockpit.display];
+  }
+  baked(source, paintOf) {
+    if (!this.field) return super.baked(source, paintOf);
+    // Both skins are indexed while the kit projects race numbers, then
+    // selected by distance. There is still one draw call for the car body.
+    const mark = (model, id) => ({ ...model, runs: model.runs.map(run => {
+      if (!panels.has(model.paints[run[0]])) return run;
+      const tagged = run.slice();
+      tagged[1] = id;
+      return tagged;
+    }) });
+    super.baked(mark(this.field, FAR_PANEL), paintOf);
+    return super.baked(mark(source, NEAR_PANEL), name => panels.has(name) ? paintOf(name) : null);
+  }
+  sheet(origin, ...args) {
+    // The showroom builds stationary gauge labels. The race panel draws
+    // those fields from the recorded/live controls and travels with the rim.
+    for (const face of this.panels) if (face &&
+      Math.abs(origin[0] - face[0]) <= face[4] / 2 &&
+      Math.abs(origin[1] - face[1]) <= face[5] / 2 &&
+      Math.abs(origin[2] - face[2]) < .025) return this;
+    return super.sheet(origin, ...args);
+  }
+  text(face, label, u, v, h, ...rest) {
+    // Clear the upper edge of the cooling duct on both short-tailed GTs.
+    if (face === "B" && h === .045 && v < .72) v = .72;
+    return super.text(face, label, u, v, h, ...rest);
+  }
+  fine(fn) { return this.field ? this : super.fine(fn); }
 }
 
 export function raceGeometry(car, field = false) {
@@ -183,10 +222,14 @@ export function raceGeometry(car, field = false) {
   const key = car.kind + (!shape.sculpt ? " draft" : medium ? " field" : "");
   let model = shapes.get(key);
   if (!model) {
-    const kit = medium ? new FieldKit(medium) : new Mesher();
+    const kit = new RaceKit(medium, shape.spec.cockpit);
     const options = { ...shape.spec, live: true };
     if (options.look) options.look = { ...options.look, ...liveryOf(0) };
     shape.spec.build(kit, options);
+    if (shape.lever && shape.sculpt) {
+      kit.words([0, .448, -1.998], [-1, 0, 0], [0, 1, 0],
+        String(liveryOf(0).n), .064, C.letterWhite);
+    }
     const source = kit.geometry({ skinned: true });
     model = partition(source, shape, !!medium);
     shapes.set(key, model);

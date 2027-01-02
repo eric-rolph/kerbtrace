@@ -370,3 +370,36 @@ body:is([data-car=gt],[data-car=roadster]) :is(#balanceSetup, [data-tab=balance]
   #carChooser p { font-size: 14px }
   #chooseEntry { margin-top: 9px }
 }
+
+/* The driver's left mirror is directly below the order in a side seat.
+   Keep the leader and two neighbours each way in the two onboard views. */
+body.sideSeat:is([data-cam=cockpit],[data-cam=helmet]) #rtList:has(.you)
+  li:not(:first-child,.you,:has(+ .you),:has(+ li + .you),.you + li,.you + li + li) { display: none }
+@media (max-height: 640px) {
+  body.sideSeat:is([data-cam=cockpit],[data-cam=helmet]) #rtList:has(.you)
+    li:not(.you,:has(+ .you),.you + li) { display: none }
+}
+
+/* These controls belong to a closed car, even away from the pit lane. */
+#quickBar #gtSwitches[hidden], #gtControls[hidden], #gtKeys[hidden], #pmRange[hidden],
+body:is(.reviewing, .localReview) :is(#gtSwitches, #gtControls) { display:none !important }
+#gtControls {
+  max-height:calc(100dvh - 108px); overflow:auto; width:min(268px, calc(100vw - 32px));
+  padding:8px 10px 10px; font:600 14px/1.2 "Titillium Web", sans-serif;
+  background:#141619f5; color:#faf9f5; border:1px solid #ffffff24; border-radius:5px;
+  pointer-events:auto; font-variant-numeric:tabular-nums
+}
+#gtControls .gtRow { display:grid; grid-template-columns:1fr 36px 51px 36px; align-items:center; padding:3px 0; border-bottom:1px solid #ffffff21 }
+#gtControls .gtRow:first-child { display:flex; justify-content:space-between; padding-top:0 }
+#gtControls button { min-height:36px; min-width:36px; border:1px solid #ffffff36; border-radius:4px; background:#33363a; color:#fff; padding:0; font-size:19px; touch-action:manipulation }
+#gtControls button:disabled { opacity:.38 }
+#gtControls button:active, #gtSwitches[aria-expanded=true] { background:#edf25e; color:#171816 }
+#gtControls output { color:#edf25e; text-align:center }
+#gtControls kbd, #gtControls small { color:#c5c6cc }
+#gtControls small { display:block; margin-top:8px }
+#pmLitres { font-variant-numeric:tabular-nums; color:#fff }
+@media (pointer:coarse) {
+  #gtControls .gtRow { grid-template-columns:1fr 44px 51px 44px }
+  #gtControls button { min-width:44px; min-height:44px }
+  #gtControls :is(kbd, small) { display:none }
+}

@@ -102,13 +102,15 @@ export function rivalGear(c) {
   const { CAR: SPEC } = performanceOf(c.carModel);
   const rpm = c.v / SPEC.wheelRadius * 30 / Math.PI;
   const ratios = SPEC.gears;
-  let g = c.gear - 1;
+  let g = c.carModel ? clamp(c.gear - 1, 0, ratios.length - 1) : c.gear - 1;
   while (g + 1 < ratios.length && rpm * ratios[g] >= SPEC.shiftUpRpm) ++g;
   while (g > 0 && rpm * ratios[g] < SPEC.shiftDownRpm && rpm * ratios[g - 1] < SPEC.shiftUpRpm) --g;
   c.gear = g + 1;
   const launching = c.driveline && c.launchAge > 0 && c.launchAge < 4 && g === 0;
   const wheel = launching ? rpm * (1 + c.wheelspin) : rpm;
-  c.rpm = clamp(wheel * ratios[g], launching ? HOLD_RPM : SPEC.idle ?? 1150, SPEC.redlineRpm);
+  const rollingAway = c.carModel && !g && c.pitPhase === "track" && c.totalDist - c.gridAt < 45;
+  const floor = rollingAway ? Math.max(SPEC.idle, SPEC.holdRpm * c.launchBite) : launching ? HOLD_RPM : SPEC.idle ?? 1150;
+  c.rpm = clamp(wheel * ratios[g], floor, SPEC.redlineRpm);
 }
 
 function reach(fx, fz, x, z, halfL = CAR_HALF_L, halfW = CAR_HALF_W) {

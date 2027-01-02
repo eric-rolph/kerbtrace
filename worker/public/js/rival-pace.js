@@ -251,7 +251,18 @@ export function racingLine(track, geom, wet = false, scale = 1, carModel = 0) {
         const a = i >= st ? i - st : i - st + S, b = i + st < S ? i + st : i + st - S;
         const mx = (cx[a] + sideX[a] * off[a] + cx[b] + sideX[b] * off[b]) / 2 - cx[i];
         const mz = (cz[a] + sideZ[a] * off[a] + cz[b] + sideZ[b] * off[b]) / 2 - cz[i];
-        const want = mx * sideX[i] + mz * sideZ[i];
+        let want = mx * sideX[i] + mz * sideZ[i];
+        if (carModel) {
+          // A short line can hug the inside kerb all the way down the
+          // straight. Minimise bending as well as distance to open the
+          // entry, carry momentum and leave a real inside passing lane.
+          const l = (a - st + S) % S, r = (b + st) % S;
+          const fx = (cx[l] + sideX[l] * off[l] + cx[r] + sideX[r] * off[r]) / 2 - cx[i];
+          const fz = (cz[l] + sideZ[l] * off[l] + cz[r] + sideZ[r] * off[r]) / 2 - cz[i];
+          const far = fx * sideX[i] + fz * sideZ[i];
+          // (4 * near - far) / 3 minimises the squared second differences.
+          want += (want - far) * .32;
+        }
         const o = off[i] + 0.7 * (want - off[i]);
         off[i] = o < -lim[i] ? -lim[i] : o > lim[i] ? lim[i] : o;
       }

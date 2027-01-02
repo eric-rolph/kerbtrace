@@ -98,7 +98,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   const order = new Map(), seen = M.cars.map(() => 1), times = new Map(M.cars.map((c) => [c, []]));
   const still = new Map();
   const stats = carModel ? M.cars.map(c => ({
-    driver: c.profile.code, model: c.carModel, topKmh: 0, topGear: 0,
+    driver: c.profile.code, model: c.carModel, topKmh: 0, topGear: 0, passes: 0, passed: 0,
     peakBrakeG: 0, peakTurnG: 0, brakeSeconds: 0, turnSeconds: 0, nearSeconds: 0, sampleSeconds: 0,
     aheadSeconds: 0, draftSeconds: 0, maxTow: 0, alongsideSeconds: 0, grid: c.gridSlot + 1,
   })) : null;
@@ -171,7 +171,13 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
       const A = M.cars[a], B = M.cars[b], key = a * 100 + b;
       if (A.retired || B.retired || A.finished || B.finished) continue;
       const d = A.totalDist - B.totalDist, now = d > 4 ? 1 : d < -4 ? -1 : 0, was = order.get(key);
-      if (now && was && now !== was) passes++;
+      if (now && was && now !== was) {
+        passes++;
+        if (stats) {
+          stats[now > 0 ? a : b].passes++;
+          stats[now > 0 ? b : a].passed++;
+        }
+      }
       if (now) order.set(key, now);
     }
   }
@@ -185,6 +191,8 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
     stats[i].lapsMs = times.get(c);
     stats[i].targetMs = Math.round(c.paceMs);
     stats[i].attacks = c.attacks;
+    stats[i].pitStops = c.pitStops;
+    if (c.fuel != null) stats[i].fuel = +c.fuel.toFixed(3);
     stats[i].finish = c.finished ? rows.indexOf(c) + 1 : null;
   }
   return { ...(formation ? { formation } : {}), ...(stats ? { seed, wet, carModel, stats } : {}), place: rows.indexOf(you) + 1, cars: M.cars.length, passes: passes / laps, touches: M.rivalContacts, barriers: M.rivalBarrierHits, offTrackSeconds, maxDrift, mistakes: M.cars.reduce((s, c) => s + c.mistakes, 0), retired: M.retiredCount, why: M.cars.filter((c) => c.retired).map((c) => `${c.profile.code} ${c.why}`), helped: M.field?.helped ?? 0, spins: M.field ? M.field.seats.reduce((n, k) => n + k.driver.spins, 0) : 0,

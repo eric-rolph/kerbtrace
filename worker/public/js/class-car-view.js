@@ -2,6 +2,7 @@
 // single-seater. Their bodies and cockpit fixtures come from class-cars.js.
 import * as T from "../vendor/three.module.js";
 import { CARS, carOf } from "./car-classes.js";
+import { resolveTeamLivery } from "./liveries.js";
 import { loadSculpt } from "./sculpt.js";
 import { ROAD_Y } from "./car-size.js";
 import { createVehicleMaterial } from "./rescue-models.js";
@@ -32,7 +33,7 @@ function classDents(data, uniforms, shape) {
     data.dented = false;
   };
   function dent(point, normal, amount) {
-    if (!point || !(amount > 0)) return;
+    if (!point || !(amount > 0) || !Number.isFinite(amount)) return;
     const x = point.x ?? point[0], y = point.y ?? point[1], z = point.z ?? point[2];
     if (!Number.isFinite(x + y + z)) return;
     const a = uniforms[next], push = uniforms[next + 1];
@@ -143,6 +144,11 @@ export function buildClassCar(team, opacity, withWheels, heroAssets, opts) {
   body.position.y = ROAD_Y;
   group.add(body);
   data.bodyMeshes = [body];
+  if (rival && model.close) data.setRaceDistance = distance => {
+    // Hysteresis keeps the same panel as the cars move together in a tow.
+    if (distance < 18) body.geometry = model.close;
+    else if (distance > 21) body.geometry = model.shell;
+  };
   attachWheels(group, model, shape, wheelMaterial, withWheels, player);
   if (ghost) {
     data.ghost = true;
@@ -155,7 +161,8 @@ export function buildClassCar(team, opacity, withWheels, heroAssets, opts) {
   const cabin = fitCockpit(group, entry, shape, team, model, wheelMaterial, heroAssets, { ...opts, rival });
   data.damage = classDents(data, paint.material.userData.uDent.value, shape);
   data.setRaceWear = wear => { paint.wear.value = Math.max(0, wear?.[2] ?? 0, wear?.[1] ?? 0); };
-  data.setLivery = next => {
+  data.setLivery = teamOrId => {
+    const next = resolveTeamLivery(teamOrId);
     if (next === data.teamLivery) return;
     paint.setLivery(next); cabin.setTeam(next);
     data.teamLivery = next;

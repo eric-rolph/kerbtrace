@@ -15,7 +15,11 @@ const OLD = { dry: [12.17, 14.26], wet: [10.96, 9.98] };
 export function guidePace(wet, carModel = 0) {
   const { lateralAt, brakingAt } = performanceOf(carModel);
   const [side, stop] = wet ? OLD.wet : OLD.dry, [lateral, braking] = wet ? [6.4, 4.9] : [8.2, 8.6];
-  return { lateral: lateral * (lateralAt(0, wet) / side), braking: braking * (brakingAt(0, wet) / stop) };
+  // The GT tables include hard stops under lock control. On a demonstration
+  // lap leave enough in reserve to steer while releasing the pedal.
+  const corner = carModel < 2 ? 1 : wet ? .85 : .9;
+  return { lateral: lateral * (lateralAt(0, wet) / side) * corner,
+    braking: braking * (brakingAt(0, wet) / stop) * (carModel >= 2 ? .85 : 1) };
 }
 
 // Back-propagate a braking envelope from each bend, using actual sample

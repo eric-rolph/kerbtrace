@@ -502,10 +502,24 @@
   </div>
   <div class="dock" id="dockTR">
     <div id="quickBar" class="hud">
+      <button type="button" id="gtSwitches" hidden aria-controls="gtControls" aria-expanded="false" title="GT3 controls (F4)" aria-label="GT3 controls">GT<kbd>F4</kbd></button>
       <button id="raceCam" aria-label="Change camera" title="Change camera (C) · Drone (8)"><svg class="icon"><use href="#lens"/></svg></button>
       <button id="restart" aria-label="Restart lap" title="Restart lap (R)"><svg class="icon"><use href="#again-icon"/></svg><kbd>R</kbd></button>
       <button id="pause" aria-label="Menu" title="Menu (Esc)"><svg class="icon"><use href="#menu-icon"/></svg><kbd>Esc</kbd></button>
     </div>
+    <aside id="gtControls" class="hud" hidden aria-label="GT3 controls">
+      <div class="gtRow"><strong>GT3 controls</strong><button type="button" id="gtClose" aria-label="Close controls">×</button></div>
+      <div class="gtRow" id="gtCtrl1"><span>Front brake <kbd>0</kbd></span>
+        <button type="button">−</button><output aria-live="polite"></output><button type="button">+</button>
+      </div>
+      <div class="gtRow" id="gtCtrl8"><span>ABS <kbd>−</kbd></span>
+        <button type="button">−</button><output aria-live="polite"></output><button type="button">+</button>
+      </div>
+      <div class="gtRow" id="gtCtrl9"><span>Traction <kbd>=</kbd></span>
+        <button type="button">−</button><output aria-live="polite"></output><button type="button">+</button>
+      </div>
+      <small>Hold Shift with a key to turn down.</small>
+    </aside>
     <aside id="pitMfd" class="hud" hidden aria-label="Pit strategy">
       <div class="pmHead"><span>Pit strategy</span><button id="pitMfdClose" type="button" aria-label="Close pit strategy">×</button></div>
       <div id="pmOwed" class="pmDuty owed" role="status" hidden></div>
@@ -520,6 +534,11 @@
           <button type="button" data-comp="W" aria-pressed="false" title="Full wet" hidden>W</button>
         </div>
       </div>
+      <div class="pmRow" id="pmFuel" hidden>
+        <span class="pmLbl">Fuel <output id="pmLitres"></output></span>
+        <div class="pmPills"><button id="pmFill" type="button" aria-pressed="false">Fill tank</button></div>
+      </div>
+      <p id="pmRange" class="pmDuty" role="status" hidden></p>
       <p id="pmRoad" class="pmDuty" role="status" hidden></p>
       <div class="pmRow">
         <label class="pmLbl" for="pmRepair">Repairs</label>
@@ -1247,7 +1266,7 @@
       <p><span><kbd data-action="markPoint"></kbd> <kbd data-action="runPoint"></kbd></span>Free running · save, return</p>
       <p><span><kbd>Esc</kbd></span>Menu</p></section>
     <section><h3>Race</h3>
-      <p><span><kbd>P</kbd></span>Pit strategy</p><p><span><kbd data-action="pitRequest"></kbd></span>Request pit stop</p><p><span><kbd data-action="limiter"></kbd></span>Pit limiter</p><p><span><kbd>F2</kbd></span>Whole field or cars near me</p><p><span><kbd>F3</kbd></span>Ask the engineer</p><p><span><kbd data-action="page"></kbd></span>Page on the wheel display</p></section>
+      <p><span><kbd>P</kbd></span>Pit strategy</p><p><span><kbd data-action="pitRequest"></kbd></span>Request pit stop</p><p><span><kbd data-action="limiter"></kbd></span>Pit limiter</p><p><span><kbd>F2</kbd></span>Whole field or cars near me</p><p><span><kbd>F3</kbd></span>Ask the engineer</p><p id="gtKeys" hidden><span><kbd>F4</kbd></span>Brake balance, ABS and traction</p><p><span><kbd data-action="page"></kbd></span>Page on the wheel display</p></section>
     <section><h3>Camera</h3>
       <p><span><kbd data-action="camera"></kbd> <kbd>1</kbd>–<kbd>8</kbd></span>Camera · 8 for Drone</p><p><span><kbd>Tab</kbd></span>Next car on TV or Drone</p><p><span><kbd>[</kbd> <kbd>]</kbd></span>Look left, right</p><p><span><kbd data-action="lookBack"></kbd></span>Look back</p><p><span><kbd>V</kbd></span>Mirror at the top</p><p><span><kbd>H</kbd></span>Halo in the cockpit</p><p><span><kbd>O</kbd></span>Clear the visor</p></section>
     <section><h3>Other</h3>

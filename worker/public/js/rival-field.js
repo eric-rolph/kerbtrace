@@ -135,7 +135,10 @@ export class RivalField {
     w.pass = c.carModel === 1 && c.atkOn && !onLine;
     // Round somebody who hardly moves, away from his own line: with less than he would dare there on a free road
     if (obs.evadeDs < Infinity) { const calm = race.wet ? 0.84 : 0.92; w.mul *= calm; w.grip *= calm; }
-    else if (!onLine && race.wet) w.grip *= 0.95;
+    else if (!onLine && race.wet) {
+      // Following another car in the groove can still be on the wet line.
+      w.grip *= c.carModel ? 1 - .05 * clamp((Math.abs(c.lat - env.line) - .4) / 2, 0, 1) : .95;
+    }
     w.drs = c.drs; w.boost = c.boostOn;
     // Brakes later than on his own: the share of the brakes he adds, in metres
     w.late = 0;

@@ -16,7 +16,7 @@ import { lineUp, placeCar, suspend } from "../public/js/race-restart.js";
 import { restartTyres } from "../public/js/race-restart-view.js";
 import { gridOf, keepRace, resumeRace, wayOn } from "../public/js/race-save.js";
 import { rivalGear } from "../public/js/rival-dynamics.js";
-import { authorMs, boostAccel, engineAccel, racingLine, solvePace } from "../public/js/rival-pace.js";
+import { authorMs, boostAccel, engineAccel, racingLine, solvePace, straightsAhead } from "../public/js/rival-pace.js";
 import { FLAG, Sim } from "../public/js/sim.js";
 import { parseTrack } from "../public/js/track.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
@@ -74,7 +74,7 @@ describe("class fields", () => {
     const r = new AIRaceManager(track);
     const before = r.fieldLapMs(options);
     expect(CLASS_KERNEL).toBe(KERNEL);
-    expect(models).toContain(1);
+    expect(models).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     for (const model of models) {
       r.setCar(model);
       const spec = carOf(model), limits = performanceOf(model);
@@ -95,6 +95,80 @@ describe("class fields", () => {
     }
     r.setCar(0);
     expect(r.fieldLapMs(options)).toBe(before);
+  });
+
+  it("enters the first Club turn from outside and reserves the shorter lane for the attacker", () => {
+    const r = new AIRaceManager(track);
+    r.setCar(1);
+    const line = racingLine(track, r.geom, false, 1, 1), zones = straightsAhead(r.geom, line);
+    const entry = r.idxAt(100), apex = r.idxAt(220);
+    expect(line.off[entry] * line.off[apex]).toBeLessThan(0);
+    expect(zones.turn[entry]).toBe(Math.sign(r.geom.kappa[apex]));
+    expect(line.off[apex] * zones.turn[entry]).toBeLessThan(0);
+    expect(zones.left[entry]).toBeGreaterThan(50);
+    const car = { gear: 1, carModel: 1, v: 2, pitPhase: "track", totalDist: 2, gridAt: 0, launchBite: .95 };
+    rivalGear(car);
+    expect(car.rpm).toBe(performanceOf(1).CAR.holdRpm * .95);
+  });
+
+  it("keeps all seven GT models with their drivers after a qualifying sort and in the rain", () => {
+    const r = new AIRaceManager(track), settings = { ...options, gridSize: 8, carModel: 2, placementMode: "qualifying" };
+    const g = buildLocalFallbackGrid(settings);
+    r.startQualifying(g, settings);
+    const roster = new Map(r.cars.map(c => [c.id, c.carModel]));
+    expect(Array.from(roster.values()).sort()).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    r.setupRace(g, settings, { qualifyingLapMs: 60_000 });
+    const dry = r.cars.map(c => c.otherLine);
+    expect(dry.filter(Boolean)).toHaveLength(6);
+    r.setWet(true);
+    r.cars.forEach((c, i) => {
+      expect(roster.get(c.id)).toBe(c.carModel);
+      expect(c.line.carModel).toBe(c.carModel);
+      if (dry[i]) expect(c.otherLine).not.toBe(dry[i]);
+      expect([c.deploy, c.energy, c.wingOpen]).toEqual([0, 0, 0]);
+    });
+  });
+
+  it("restores the GT engines, controls and remaining fuel after a moving save", async () => {
+    const before = await grid(2, true, null, { gridSize: 8 });
+    drive(before, 3601);
+    const { race, sim, report } = before;
+    const saved = structuredClone(keepRace(race, sim, report, { key: event + "-c2" }));
+    expect(wayOn(saved, { key: event, today: "a".repeat(16) }).go).toBe("?car=falken");
+    const after = await grid(2, true, saved);
+    const field = race.cars.map(c => c.carModel);
+    expect([...field].sort()).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    expect(after.race.field.seats.map(k => k.car.e.sim_car())).toEqual(field);
+    expect(after.race.field.seats.map(k => k.state.carModel)).toEqual(field);
+    expect(after.race.field.seats.map(k => k.driver.limits.CAR.model)).toEqual(field);
+    expect(after.race.cars.map(c => c.line.carModel)).toEqual(field);
+    expect(drive(after, 1200)).toEqual(drive(before, 1200));
+    expect(race.cars.every(c => c.fuel < 110 && c.fuel > 109)).toBe(true);
+    expect(after.race.cars.map(c => c.fuel)).toEqual(race.cars.map(c => c.fuel));
+    expect(after.sim.stateHash()).toBe(sim.stateHash());
+  }, 30_000);
+
+  it("only accounts fuel for GT races and classifies both types of retirement", async () => {
+    const cup = await grid(1);
+    expect(cup.race.playerFuel).toBeNull();
+    expect(cup.race.cars.every(c => c.fuel == null)).toBe(true);
+    const gt = await grid(5), { race } = gt, c = race.cars[0];
+    expect(race.playerFuel).toBe(110);
+    expect(race.fuelDue()).toBe(false);
+    expect(race.fuelToFinish()).toBeGreaterThan(5);
+    c.fuel = race.playerFuel = .5;
+    expect(race.fuelDue()).toBe(true);
+    expect(race._pitReason(c, 50)).toBe("fuel");
+    race.recordPlayerPitStop("S", false, 109.5);
+    expect([race.playerCompound, race.playerFuel, race.playerPitStops]).toEqual(["M", 110, 1]);
+    drive(gt, 1200);
+    expect(c.v).toBeGreaterThan(0);
+    c.fuel = 0;
+    drive(gt, 1);
+    expect([c.retired, c.why]).toEqual([true, "fuel"]);
+    race.playerFuel = 0;
+    drive(gt, 1);
+    expect([race.playerOut, race.playerOutReason, race.phase]).toEqual([true, "fuel", "finished"]);
   });
 
   it("uses the measured brake map for driving help and a stock guide with six gears", async () => {

@@ -2,6 +2,7 @@
 // and the red flag are dealt with first by race control.
 import { CAR, tyreCondition } from "./rival-pace.js";
 import { computePitLossAndRejoin, GOOD_STOP_SEC } from "./pit-lane.js";
+import { fuelTime, toFill } from "./gt-fuel.js";
 
 export const RIVAL_STOP_SEC = 3;
 export const replacementTyres = (compound, wet, lapsLeft = 0, carModel = 0) =>
@@ -88,7 +89,8 @@ export function playerPitRejoin(pit, race, speed, repairSec, approachSpeed) {
   const lane = pit.pitLane, path = race._pitPath;
   if (!lane || pit.onPitAsphalt || race.playerInPits || pit.state === "servicing") return null;
   const length = race.geom.totalLen, dist = race.playerTotalDist;
-  const stop = GOOD_STOP_SEC + repairSec;
+  const fuelSec = race.carModel >= 2 && pit.refill ? fuelTime(toFill(race.playerFuel)) : 0;
+  const stop = GOOD_STOP_SEC + repairSec + fuelSec;
   const slow = cautionAtEntry(lane, race, approachSpeed);
   if (slow) {
     const loss = pitLoss(lane, length, length / speed, path.len, slow.pace, slow.remaining, stop);
