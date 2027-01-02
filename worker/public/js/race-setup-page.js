@@ -3,6 +3,14 @@
 import { mostStops, pitRule, ruleWords } from "./pit-rules.js";
 import { estimateMs, isLong, lapsOf, lengthWords } from "./race-length.js";
 
+import { startKind } from "./race-start.js";
+
+const START_NOTE = {
+  standing: "Launch when all five lights go out.",
+  formation: "Drive one lap, stop in your box and wait for lights out.",
+  short: "Join the field in pairs just before the safety car comes in.",
+  rolling: "Follow the safety car for one lap. Hold your row until green.",
+};
 const $ = (id) => document.getElementById(id);
 const press = (group, value) => {
   for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.val === String(value)));
@@ -13,6 +21,8 @@ const note = (el, text) => { el.hidden = !text; if (el.textContent !== text) el.
 export function syncRaceSetup(settings, circuit) {
   if (!$("rcLaps")) return;
   press($("rcLaps"), settings.laps);
+  if ($("rcStart")) press($("rcStart"), startKind(settings));
+  if ($("rcStartNote")) note($("rcStartNote"), START_NOTE[startKind(settings)]);
   const long = isLong(settings.laps), known = circuit?.lapM > 0 && circuit.lapMs > 0;
   const laps = known ? lapsOf(settings.laps, circuit.lapM) : long ? 99 : lapsOf(settings.laps, 0);
   const rule = pitRule(settings.pitRules, settings.laps, laps);
@@ -29,12 +39,17 @@ export function syncRaceSetup(settings, circuit) {
 export function wireRaceSetup(settings, changed) {
   const on = (id, take) => $(id)?.addEventListener("click", (e) => {
     const val = e.target.closest("button[data-val]")?.dataset.val;
-    if (val) { take(val); changed(); }
+    if (val) {
+      take(val);
+      changed();
+      if (id === "rcStart") $("rcStartNote")?.scrollIntoView?.({ block: "nearest" });
+    }
   });
   on("rcLaps", (val) => {
     settings.laps = isLong(val) ? val : Number(val) || 3;
     settings.pitRules = null; // every length starts with its usual rule
   });
+  on("rcStart", (val) => { settings.start = val; });
   on("rcPitRules", (val) => { settings.pitRules = val; });
   on("rcTyre", (val) => { settings.startTyre = val; });
 }

@@ -7,3 +7,26 @@ Model: `worker/public/js/weekend.js` (who is out, the grid, penalties, sessions 
 - **Trap:** a comparison with a missing time. `null <= x` is true in JavaScript, which once qualified a driver without a lap.
 - **Trap:** the result page is filled by `debrief()`, which empties it first. Add your own part afterwards.
 - **Open:** practice as a session of its own, several tries in one round, traffic on the road in qualifying, the championship that goes on at the next circuit.
+
+## Does a saved weekend keep the right grid?
+
+Open a local 22-car weekend on rot-970009, select a short rolling start and finish a qualifying lap. Save the resulting order from `__sttr.weekend.now.grid` and reload. Check every `car.gridSlot` against its driver's index and the player's station against the index of `player`. An absent driver leaves a vacant box. A car retired before green must still be recoverable. Its result is “Did not start”. A car lost on a restart has already started.
+
+On 1 January 2027 UTC, in Chrome on `37471e5`, the pilot from `tools/live_check.mjs` drove a counted lap in local practice, went out in the first round in P22 and reloaded. All 21 rivals kept the right slots. The player kept the last box and reached lap one with no penalty. This one drive covers elimination and reload. Use the weekend tests for advancing to the next rounds.
+
+Pass both the weekend settings and its grid into the function that places the cars. That function runs after loading the field. A variable called `event` from the calling function is out of scope there, and the browser can supply a different value.
+
+## Does every driver keep the tyres and the box?
+
+On the local practice server in Chrome, from the repository root with the tools dependencies installed, try
+
+```
+node tools/start-browser.mjs ../field --grid=22
+node tools/start-browser.mjs ../tail --grid=22 --slot=22 --circuit=rot-916938 short
+```
+
+Start with a new folder each time. For the full grid, expect four visible tyre instances at their actual corners on each of 21 rivals, 84 before and after the start. Look at the driver, last row and first row too. The place in the drawing pool is unrelated to the place on the grid.
+
+1 January 2027, 72cfda19 compared with 29228cd6 on rot-970009. The browser found 32 then 84 of 84, before and after the capacity correction. In five starts on the corrected field, including Skip, all 12 samples during formation, at the lights or underway had 84. This checks the submitted positions to 0.001 per matrix entry. It cannot establish whether a wheel is behind something in the picture.
+
+On the older circuit, the short test takes manual control on the way into a bend and gives it back. Previously the unseen driver kept applying more lock and gas in the background. The last row could leave the road as soon as Follow took over. Keep controls synchronized while driving manually, catch the slide first and then make up the distance. The test in `race-start.test.js` repeats the coasting interval at 21.5 s for 1.25 s. Use the original circuit bytes for this test. The launch comparison uses an upgraded copy.

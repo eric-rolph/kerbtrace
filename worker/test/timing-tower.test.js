@@ -66,3 +66,18 @@ it("does not count a restart as an overtake or carry a gain onto the new grid", 
   render("BRE YOU SAT BEL", 1560);
   expect(gains()).toEqual(["__player__"]);
 });
+
+it("keeps OUT for a pit exit and clears previous badges when the race restarts", () => {
+  const { render, nodes } = tower();
+  const badges = () => nodes.rtList.children.map(row => {
+    const badge = row.children.find(el => el.className?.startsWith("rtBadge"));
+    return badge.hidden ? "" : badge.textContent;
+  });
+  render(orders[0], 1000, "int", "racing", {
+    BRE: { outLap: true }, SAT: { retired: true, outLap: true }, MOR: { retired: true, disqualified: true },
+    YOU: { notStarted: true }, FRA: { inPit: true },
+  });
+  expect(badges()).toEqual(["OUT", "RET", "DSQ", "DNS", "PIT", ""]);
+  render(orders[0], 1250, "int", "grid_lights");
+  expect(badges()).toEqual(["", "", "", "", "", ""]);
+});
