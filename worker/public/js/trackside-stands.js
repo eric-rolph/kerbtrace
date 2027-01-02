@@ -471,7 +471,11 @@ function frame(vb, fr, s, design) {
       else vb.box("steel", fr, x, (top - skirt) * 0.5, z, 0.17, top + skirt, 0.19, hex, { faces: "xXzZ", ao: [0.8, 0.95], ...tone });
       if (temp && j) { // ledgers across and one diagonal per field
         const zp = z0 + 0.5 + ((backZ - z0 - 0.5) * (j - 1)) / (legs - 1);
-        for (let h = 0.4; h < top - 0.3; h += 1.9) vb.bar("fine", fr, x, h, zp, x, h, z, 0.024, hex, { sides: 3, ...tone });
+        // A level ledger runs through all the remaining posts on this
+        // frame. Join its collinear sections without losing a tube.
+        const below = j === 1 ? 0 : under(Math.min(zp, depth)) - .35;
+        for (let h = .4; h < top - .3; h += 1.9) if (h >= below)
+          vb.bar("fine", fr, x, h, zp, x, h, backZ, .024, hex, { sides: 3, ...tone });
         if (i % 2 === 0 || i === n) vb.bar("fine", fr, x, 0.1, zp, x, Math.min(top, 2.4), z, 0.022, hex, { sides: 3, ...tone });
       }
     }
@@ -482,7 +486,8 @@ function frame(vb, fr, s, design) {
       vb.bar("steel", fr, x, lo, backZ, xb, hi, backZ, temp ? 0.024 : 0.035, hex, { sides: 4, ...tone });
       vb.bar("steel", fr, xb, lo, backZ, x, hi, backZ, temp ? 0.024 : 0.035, hex, { sides: 4, ...tone });
     }
-    if (temp) for (let h = 0.4; h < topY - 0.4; h += 1.9) vb.bar("fine", fr, x, h, backZ, xb, h, backZ, 0.024, hex, { sides: 3, ...tone });
+    if (temp && i === 0) for (let h = .4; h < topY - .4; h += 1.9)
+      vb.bar("fine", fr, x, h, backZ, -x, h, backZ, .024, hex, { sides: 3, ...tone });
   }
   if (!temp) for (const h of [under(depth) - 0.25, under(depth) * 0.45]) vb.box("steel", fr, 0, h, backZ, L, 0.2, 0.14, hex, { faces: "yYzZ", ao: [0.8, 0.95], ...tone });
   // Back of the top row: a parapet of sheet or tarpaulin, open above it

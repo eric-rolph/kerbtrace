@@ -88,7 +88,7 @@ export function buildDoors(vb, fr, s, club, registry) {
       // Rear bridge, channel girders and uprights for the lighter stands.
       box(0, -.095, 2.33, 2, .17, 3.52, 0x707674);
       for (const side of [-1, 1]) {
-        box(.87 * side, -.18, 2.19, .14, .29, 3.8, 0x404951);
+        box(.87 * side, -.18, 2.19, .14, .29, 3.8, 0x404951, "xXYzZ");
         const foot = Math.min(-.56, s.ground(fr, x + side * .87, depth + 3.87) - topY);
         box(.87 * side, foot * .5, 3.87, .14, -foot + .18, .16, 0xa9b2b3, "xXzZ");
       }
@@ -107,12 +107,15 @@ export function buildDoors(vb, fr, s, club, registry) {
     box(0, 2.31, 2, 1.81, .12, 4, 0xa6aca9, "Y");
     box(0, 2.235, 1.58, .18, .04, 2.18, 0xfff5dd, "Y", "led");
     for (const side of [-1, 1]) {
-      box(side * .91, 1.18, 2.04, .105, 2.37, 3.94, club ? 0x758685 : 0x8b989c, "xXzZ");
-      box(side * .84, .92, 2.04, .052, .11, 3.86, 0xd3d6cc, "xXyZ");
-      box(side * .84, 1.15, -.046, .148, 2.3, .25, 0x556064, "xXyZ");
-      box(side * .755, 1.1, -.042, .035, 2.2, .066, 0xc9ccca, "xXZ");
+      // The wall ends inside the rear partition. Omit
+      // buried faces, including the side of each strip against the wall.
+      const inside = side < 0 ? "x" : "X";
+      box(side * .91, 1.18, 2.04, .105, 2.37, 3.94, club ? 0x758685 : 0x8b989c, "xXZ");
+      box(side * .84, .92, 2.04, .052, .11, 3.86, 0xd3d6cc, inside + "yZ");
+      box(side * .84, 1.15, -.046, .148, 2.3, .25, 0x556064, "xXZ");
+      box(side * .755, 1.1, -.042, .035, 2.2, .066, 0xc9ccca, inside + "Z");
       const locate = vb.loose(["steel"], fr, () => {
-        box(side * .385, 1.093, .015, .766, 2.177, .058, 0x36494f, "xXzZ");
+        box(side * .385, 1.093, .015, .766, 2.177, .058, 0x36494f, inside + "zZ");
         box(side * .269, 1.514, -.026, .32, .57, .026, 0x18282f, "Z");
         box(side * .385, .924, -.025, .75, .095, .024, 0xacb8b2, "Z");
         box(side * .055, 1.093, -.027, .064, 2.17, .024, 0x223136, "Z");
@@ -120,13 +123,15 @@ export function buildDoors(vb, fr, s, club, registry) {
       door.leaves.push({ locate, side });
     }
     box(0, 2.295, -.073, 1.84, .255, .24, 0x45525a, "xXyYZ");
-    box(0, 2.293, -.199, .65, .202, .04, 0x14714e, "xXYZ");
+    box(0, 2.293, -.199, .65, .202, .04, 0x14714e, "Z");
     // Lighted forward arrow and first aid cross at the concourse.
     box(-.104, 2.295, -.224, .036, .127, .009, 0xf7fff6, "Z", "led");
     box(-.104, 2.295, -.225, .124, .036, .009, 0xf7fff6, "Z", "led");
     box(.102, 2.29, -.225, .023, .124, .01, 0xf7fff6, "Z", "led");
-    for (const side of [-1, 1]) vb.bar("led", fr, x + .102, topY + 2.353, depth - .225,
-      x + .102 + side * .058, topY + 2.298, depth - .225, .015, 0xf7fff6, { sides: 4 });
+    // The arrow is printed on the illuminated sign.
+    const mark = (u, y) => [x + u, topY + y, depth - .226];
+    vb.quad("led", fr, mark(.033, 2.307), mark(.102, 2.37), mark(.102, 2.336), mark(.053, 2.286), 0xf7fff6);
+    vb.quad("led", fr, mark(.102, 2.37), mark(.171, 2.307), mark(.151, 2.286), mark(.102, 2.336), 0xf7fff6);
     box(0, .01, -.06, 1.512, .017, .087, 0xedcf6a, "yZ");
   }
 }
