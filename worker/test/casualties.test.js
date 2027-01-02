@@ -731,6 +731,66 @@ describe("privacy and reinforcement", () => {
 });
 
 describe("help from the public", () => {
+  it("checks on a colleague only when free, without taking the marshal away from the flag", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), { cl, C } = R;
+    camera(R, p, 14); run(R, .2);
+    const h = C.place(STATE.DEAD, p.x, p.z, { seed: 18, vx: 0, vz: 0, ais: 6 });
+    const staff = ["MARSHAL", "MARSHAL", "MEDIC", "FIRE", "RECOVERY", "MARSHAL"].map((role, i) => {
+      const x = p.x + 6, z = p.z - 3.65 + i * 1.35;
+      const handle = cl.castClaim(role, x, R.ground(x, z), z, -Math.PI / 2 + (i % 2 ? -.25 : .23),
+        { seed: 35 + i * 7, group: 419, helmet: i % 3 === 0 });
+      if (i === 5) cl.castAct(handle, "FLAG");
+      return cl._castOf(handle);
+    });
+    const publicRow = Array.from({ length: 10 }, (_, i) => {
+      const x = p.x + 9, z = p.z - 5.25 + i * 1.15;
+      const a = cl._care("FAN", x, R.ground(x, z), z, -Math.PI / 2 + (i % 2 ? -.29 : .29), 35 + 19 * i);
+      a.busy = false;
+      return a;
+    });
+    const flag = staff[5], post = [flag.act, flag.propR, flag.x, flag.y, flag.z];
+    const personal = new Set(), chain = new Set(), pairs = new Set();
+    let early = false, interference = false, starting = Infinity, last = 0, acted = 0;
+    run(R, 148, () => {
+      if (flag.act !== post[0] || flag.propR !== post[1] || flag.experience.contact ||
+          flag.experience.stage === "loss" || !flag.cast) interference = true;
+      for (const a of staff) {
+        const m = a.experience;
+        if (m.news >= 0 && !h.over) early = true;
+        if (m.stage === "loss") {
+          starting = Math.min(starting, m.news);
+          last = Math.max(last, m.news);
+          personal.add(a.i);
+        }
+        if (m.contact) {
+          pairs.add(a.i);
+          if (Math.abs(a.fin[CH.HY]) > .52 && a.posed) acted++;
+        }
+      }
+      for (const w of C.help) if (w.on && w.service && w.h === h) {
+        const m = w.a.experience;
+        if (m.stage === "loss" && w.job !== K.WATCH) interference = true;
+        if (m.helped && m.after >= 0 && m.news >= 0) chain.add(w.a.i);
+      }
+    });
+    expect(h.over && h.cover === 1).toBe(true);
+    expect(early || interference).toBe(false);
+    expect(personal.size).toBe(5);
+    expect(last - starting).toBeGreaterThan(1);
+    expect(pairs.size).toBeGreaterThanOrEqual(2);
+    expect(acted).toBeGreaterThan(45);
+    expect(chain.size).toBeGreaterThan(1);
+    expect([flag.act, flag.propR, flag.x, flag.y, flag.z]).toEqual(post);
+    const waiting = publicRow.filter(a => !a.taken);
+    expect(waiting.length).toBeGreaterThanOrEqual(4);
+    expect(waiting.filter(a => a.experience.news >= 0).length).toBeGreaterThan(1);
+    cl.reset();
+    for (const a of [...staff, ...publicRow]) {
+      expect(a.experience.contact).toBeNull();
+      expect(a.experience.news).toBe(-1);
+    }
+  });
+
   it("keeps care going until a medic actually reaches the other side in a crowded enclosure", () => {
     // At 30 Hz the previous handoff rule left a 121 s gap at the
     // seventh place when the incoming medic could not get past a bag.
@@ -769,10 +829,16 @@ describe("help from the public", () => {
     cl._witness(friend, inc);
     expect(friend.solemn).toBe(1);
     expect(friend.react).toBe(0);
+    expect(friend.experience.news).toBe(-1);
     C.time += 22; h.cared = C.time - 11; h.over = true;
     cl._time += 11;
     cl._witness(friend, inc);
-    expect(friend.react).toBeTruthy();
+    // Some people show it in their head and shoulders while they
+    // remain on the standing clip. Only this report is personal.
+    expect(friend.experience.stage).toBe("loss");
+    expect(friend.experience.personal).toBe(true);
+    expect(friend.experience.news).toBeGreaterThan(11);
+    expect(friend.experience.raised).toBe(true);
   });
 
   it("signals, calls, guides a helper and hands over for a patient whose breathing returns", () => {

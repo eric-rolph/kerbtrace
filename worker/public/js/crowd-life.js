@@ -30,7 +30,8 @@ import { feel, feelTime } from "./crowd-feel.js";
 import { Casualties } from "./casualties.js";
 import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
-import { acquainted, companions, witnessPhase } from "./spectator-witness.js";
+import { acquainted, companions } from "./spectator-witness.js";
+import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -687,6 +688,7 @@ class Actor {
     this.aside = 0; this.asideYaw = 0; // direction along the pane before ducking, or zero away from it
     this.leadR = false;       // the child they lead away walks on their right
     this.grief = this.hearAt = 0;
+    this.experience = new Experience();
     this.returnTo = null; this.parted = 0;
     this.solemn = 0; this.homeX = NaN; this.homeZ = 0; this.pair = -1; this.returned = false;
   }
@@ -2189,6 +2191,7 @@ export class CrowdLife {
     for (let i = 0; i < MAX_CARS; i++) this._cars.push(new Car());
     this._buildTrackLine();
     this._inc = new Incident(); this._mourn = this._mournR = 0;
+    this._incidentId = 0;
     this._quiet = { on: false, x: 0, z: 0, t: 0 }; this._mournAt = this._inc;
     this._clapT = 0; this._clapX = 0; this._clapZ = 0; this._clapR = 0; this._clapAmt = 0;
     this._changed = -9; // when somebody last got his real body before our eyes
@@ -2339,7 +2342,7 @@ export class CrowdLife {
     } catch (error) { console.warn("[crowd-life] rescuers keep their simple bodies:", error); }
 
     if (scene && typeof scene.add === "function") scene.add(this._root);
-    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
+    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
     this._unbindMarshals = ambience?.userData?.bindMarshalSolids?.(this.casualties.solids);
   }
 
@@ -2569,6 +2572,7 @@ export class CrowdLife {
     for (let k = 0; k < MAX_CARS; k++) this._cars[k].on = false;
     this._watchField(null);
     this.hush = 0; this.applause = 0;
+    this._incidentId = 0;
     this.joy = this._gladAmt = 0; this._inc.glad = 0; this._inc.on = false; this._inc.grade = 0; this._inc.wreck = false; this._inc.hurt = 0; this._inc.hurtT = 0; this._mourn = this._mournR = 0; this._clapT = 0; this._quiet.on = false;
     for (let k = 0; k < 2; k++) { this.clearSlots[k].amt = 0; this.clearSlots[k].r = 0.01; this.clearSlots[k].held = false; this._clearCar[k] = null; }
     for (let k = 0; k < this._anchors.length; k++) { this._anchors[k].busy = 0; this._anchors[k].occupied = 0; }
@@ -3271,6 +3275,7 @@ export class CrowdLife {
     const q = this._quiet, inc = this._inc;
     if (!on || q.on) { q.on = on && q.on; return; }
     if (!inc.on && !Number.isFinite(x + z)) return;
+    if (!inc.on) this._incidentId++;
     q.on = true; q.t = 0; q.x = inc.on ? inc.x : x; q.z = inc.on ? inc.z : z;
     this._clapT = 0;
     if (this._cue.strength >= 0) this._cue.radius = 0;
@@ -4541,7 +4546,9 @@ export class CrowdLife {
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
     a.hands = a.returnTo = null;
-    a.calling = 0;
+    forgetContact(a);
+    a.experience.reset();
+    a.calling = a.hearAt = 0;
     if (a.propR >= 0) this._freeProp(this._props[a.propR]);
     if (a.propL >= 0) this._freeProp(this._props[a.propL]);
     if (a.capProp >= 0) this._freeProp(this._props[a.capProp]);
@@ -5187,6 +5194,7 @@ export class CrowdLife {
 
   _openIncident(grade, x, y, z, byPlayer, heldBarrier = false) {
     const inc = this._inc;
+    if (!inc.on ? !this._quiet.on : !inc.hurt && (inc.t > 20 || Math.hypot(x - inc.x, z - inc.z) > 55)) this._incidentId++;
     inc.on = true;
     inc.grade = grade;
     inc.heldBarrier = heldBarrier;
@@ -5336,6 +5344,9 @@ export class CrowdLife {
 
   /** Over: some of those who ran drift back, the rest have had enough for today. */
   _closeIncident() {
+    if (this._inc.glad > 0 && !this._quiet.on && !this._inc.hurt) {
+      for (const a of this._actors) if (a.active) safeExit(a, this._incidentId, this._time);
+    }
     this._inc.on = false;
     for (let i = 0; i < MAX_CROWD; i++) {
       const a = this._actors[i];
@@ -5394,55 +5405,99 @@ export class CrowdLife {
     }
   }
 
-  /** Concern during treatment and a second response when news reaches them. */
+  _worker(a) {
+    return isCrew(a.role) || a.role === R_SECURITY || a.role === R_VENDOR ||
+      a.role === R_MECH || a.role === R_ENGINEER || a.role === R_PHOTOG;
+  }
+
+  // Borrowed personnel remain under their own controller. Only the
+  // upper body of an idle, empty-handed person can show a reaction.
+  _onDuty(a) {
+    return a.act !== A_IDLE || a.moving || a.pathI < a.pathN || a.panicStage || a.dodge ||
+      a.own || a.exact || a.set || a.brace || a.ghost || a.propR >= 0 || a.propL >= 0 ||
+      a.kitGrip || a.hands || a.attachTo >= 0 || a.pair >= 0 || a.exiting;
+  }
+
+  _listen(a) {
+    const worker = this._worker(a), m = a.experience;
+    let best = null, rank = 4;
+    for (const b of this._actors) {
+      if (b === a || !b.active || b.taken || b.role === R_KID || b.role === R_DRIVER ||
+          b.stand !== a.stand || this._worker(b) !== worker || !worker && (b.cast || b.busy || b.react) ||
+          this._onDuty(b) || b.experience.event !== m.event || b.experience.held > this._time) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d < .65 || d > 2.8 || Math.abs(b.y - a.y) > .66 ||
+          this.casualties.solids.between(a.x, a.z, b.x, b.z, Math.min(a.y, b.y) + 1.32)) continue;
+      // Turning the head and shoulders must suffice on both sides.
+      if (dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw) < -.28 * d ||
+          dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw) > .28 * d) continue;
+      const known = a.vig >= 0 && a.vig === b.vig || a.group && a.group === b.group;
+      const score = d - (known ? 1.3 : 0);
+      if (score < rank) { best = b; rank = score; }
+    }
+    return !!best && exchange(a, best, this._time);
+  }
+
+  /** The first alarm can precede news by a long time. Some people
+   *  check each other, some stand very still, some need to look away. */
   _witness(a, inc) {
-    // Nobody in a working role or still dodging stops to perform a
-    // reaction. Hold the impression between glances, even behind a wall.
-    if (a.moving || a.exiting || !this._canReact(a) || isRescueRole(a.role) ||
-        this.isStaff(a) || a.role === R_KID || a.pair >= 0 || a.react ||
-        this._time < a.hearAt) return;
-    a.hearAt = this._time + .83 + 1.37 * a.seed;
-    let x = inc.x, y = inc.y, z = inc.z, distance = 140, friend = null;
+    const worker = this._worker(a);
+    if (a.exiting || a.role === R_KID || a.role === R_DRIVER || a.pair >= 0 ||
+        !worker && (a.moving || !this._canReact(a) || a.cast || a.react) || this._time < a.hearAt) return;
+    a.hearAt = this._time + .68 + .83 * a.seed;
+    const quiet = this._quiet;
+    let x = inc.on ? inc.x : quiet.x, y = inc.on ? inc.y : this._ground(quiet.x, quiet.z, a.y);
+    let z = inc.on ? inc.z : quiet.z, distance = 140, friend = null, colleague = false;
     for (const h of this.casualties.hurt) {
       if (!h.on || h.quiet || !h.marked) continue;
       const d = Math.hypot(a.x - h.px, a.z - h.pz), known = acquainted(h, a);
       if (d > 140 || !known && (d >= distance || friend)) continue;
       x = h.px; y = h.y; z = h.pz; distance = d; friend = known ? h : null;
+      colleague = worker && h.over && h.e.role === a.role && d < 36;
     }
     if (distance === 140) distance = Math.hypot(a.x - x, a.z - z);
-    if (distance > 140) return;
-    const visible = !this.casualties.solids.blocksFlight(a.x, a.y + 1.48 * a.scale, a.z, x, y + .5, z);
-    // A loss across the enclosure doesn't tell anyone what happened
-    // to their own companion. Wait for that person's team.
-    const since = friend ? friend.over ? this.casualties.time - friend.cared : -1
+    if (distance > 140) { a.hearAt += 2; return; }
+    const target = y + (inc.hurt ? .5 : 1.15);
+    // A quiet flag alone tells the crowd to put things down. Until
+    // there is a visible incident, information travels by word of mouth.
+    const visible = inc.on && !this.casualties.solids.blocksFlight(a.x, a.y + 1.48 * a.scale, a.z, x, target, z);
+    const age = inc.hurt ? inc.hurtT : inc.on ? inc.t : quiet.t;
+    // News of another loss is no reason to assume that a companion
+    // currently receiving help has died.
+    const confirmed = friend ? friend.over ? this.casualties.time - friend.cared : -1
       : inc.hurt > 1 ? this._time - inc.lossAt : -1;
-    const phase = witnessPhase(a.seed, distance, visible, inc.hurtT, since, !!friend);
-    if (phase === "wait") return;
+    const duty = worker && this._onDuty(a);
+    const m = experience(a, this._incidentId, this._time, {
+      age, distance, visible, confirmed, heard: !inc.hurt && inc.on && distance < 85, personal: !!friend || colleague, worker,
+      working: duty, helped: false, serious: !!inc.hurt || quiet.on || inc.grade >= 3,
+      danger: this._stats.fires > 0 && !!this.heatNear(x, z, 22),
+      multiple: this.casualties.response.peak === 3
+    });
+    const phase = m.phase;
+    if (phase === "wait" || duty) return;
+    if (m.raised && (phase === "check" || phase === "ask")) this._listen(a);
+    if (worker) return;
     a.solemn = 1;
+    if (!m.raised || m.contact && m.contact.end > this._time) return;
     const free = this._handsFree(a);
-    if (phase === "quiet") {
+    if (phase === "quiet" || phase === "check" || phase === "still" || phase === "ask" ||
+        !visible && (inc.hurt || phase !== "mouth" && phase !== "freeze" && phase !== "turn")) {
       this._look(a, L_NONE);
       a.faceMode = FM_YAW; a.faceYaw = a.yaw;
-      a.hearAt = this._time + 5;
+      if (phase === "quiet") { a.hearAt += 1.2; return; }
+      if (free) { a.react = A_ARMS_CROSSED; a.reactT = 3.6 + 2.2 * a.seed; }
       return;
     }
-    a.faceMode = FM_LOOK;
-    this._look(a, L_POINT, x, y + .5, z);
-    a.reactT = 2.1 + 2.45 * hash2(a.seed, ++a.grief);
-    if (phase === "ask" || !visible && phase !== "down") {
-      // Ask someone nearby, rather than staring through a wall.
-      let other = null, nearest = 2.7;
-      for (const b of this._actors) {
-        if (b === a || !b.active || b.taken || b.moving || b.cast || b.dodge ||
-            b.stand !== a.stand || Math.abs(b.y - a.y) > .75) continue;
-        const d = Math.hypot(b.x - a.x, b.z - a.z);
-        if (d >= nearest || this.casualties.solids.between(a.x, a.z, b.x, b.z, a.y + 1.4)) continue;
-        nearest = d; other = b;
-      }
-      if (other) this._look(a, L_POINT, other.x, other.y + 1.45 * other.scale, other.z);
-      else { this._look(a, L_NONE); a.faceMode = FM_YAW; a.faceYaw = a.yaw; }
-      a.react = free ? A_ARMS_CROSSED : 0;
-    } else if (phase === "down") {
+    a.faceMode = visible ? FM_LOOK : FM_YAW;
+    if (visible) this._look(a, L_POINT, x, target, z);
+    else { this._look(a, L_NONE); a.faceYaw = a.yaw; }
+    a.reactT = (inc.hurt ? 2.1 : 4.4) + 2.45 * hash2(a.seed, ++a.grief);
+    if (!free) {
+      if (a.propL < 0 && (a.act === A_PHONE_LOW || a.act === A_DRINK) && a.propR >= 0)
+        a.react = A_COVER_MOUTH;
+      return;
+    }
+    if (phase === "down") {
       this._look(a, L_POINT, a.x + Math.sin(a.yaw), a.y, a.z + Math.cos(a.yaw));
       a.react = free ? A_ARMS_CROSSED : 0;
     } else if (phase === "turn") {
@@ -5454,29 +5509,8 @@ export class CrowdLife {
       a.reactT = 6 + 4 * a.seed;
     } else if (phase === "mouth" && free) a.react = A_COVER_MOUTH;
     else if (phase === "tremble" && free) a.react = A_NERVES;
-    else if (phase === "freeze" && free) a.react = A_GASP;
-  }
-
-  _grieve(a) {
-    const inc = this._inc;
-    if (inc.hurt) { this._witness(a, inc); return; }
-    if (a.solemn === 1 && !a.react && inc.t > 8) { a.solemn = 0; a.grief++; } // one feeling gives way to the next
-    if (a.solemn === 1 || a.react || inc.t < 2.1 + a.seed * 1.6 || !this._canReact(a) || a.exiting || isRescueRole(a.role) || a.role === R_VENDOR || a.role === R_SECURITY) return;
-    const dx = a.x - inc.x, dz = a.z - inc.z;
-    if (dx * dx + dz * dz > 125 * 125) return;
-    a.solemn = 1;
-    const r = (a.seed * 31.7 + a.grief * 0.37) % 1;
-    this._look(a, L_POINT, inc.x, inc.y + 0.4, inc.z);
-    if (!a.moving) a.faceMode = FM_LOOK;
-    const free = this._handsFree(a);
-    a.reactT = 14 + 16 * hash2(a.seed, a.grief);
-    if (r < 0.2) a.react = A_COVER_MOUTH;
-    else if (r < 0.34) a.react = A_HANDS_HEAD;
-    else if (r < 0.47) a.react = free ? A_NERVES : A_HANDS_HEAD;
-    else if (r < 0.6) { a.react = A_POINT; a.reactT = 4 + a.seed * 3; a.solemn = 0; a.grief++; }
-    else if (r < 0.74 && this._handProp(a, CAST_PROP.PHONE, true)) a.react = A_PHONE;
-    else if (r < 0.85 && !a.moving) { a.react = A_TURN_AWAY; a.faceMode = FM_YAW; a.faceYaw = Math.atan2(-dx, -dz) + (a.seed < 0.5 ? -1.9 : 1.9); }
-    else a.react = A_ARMS_CROSSED;
+    else if (phase === "freeze" && free) a.react = m.expressive < .56 ? A_GASP : A_HANDS_HEAD;
+    else if (phase === "watch" && free) a.react = A_ARMS_CROSSED;
   }
 
   /** Nothing in the hands and nobody on the shoulders. */
@@ -8411,7 +8445,9 @@ export class CrowdLife {
           }
         }
         if (a.reply && (a.replyWait -= dt) <= 0) this._join(a);
-        if (this._inc.on && this._inc.grade >= 2 && !a.taken && !a.cast && !a.panicStage && !a.dodge && !attached) this._grieve(a);
+        if (a.experience.contact && (a.dodge || a.panicStage || a.moving || a.taken && !a.experience.contact.released || a.experience.contact.end <= this._time)) forgetContact(a);
+        if ((this._inc.on && this._inc.grade >= 2 || this._quiet.on) && !a.taken &&
+            !a.panicStage && !a.dodge && !attached) this._witness(a, this._inc);
         if (a.gazeWait > 0) a.gazeWait -= dt; else if (a.gazeT > 0) a.gazeT -= dt;
         if (attached) {
           const h = this._actors[a.attachTo];
@@ -9803,6 +9839,14 @@ export class CrowdLife {
         osc[HY] = 0.12 * Math.sin(t * 0.9 + s * 5);
         break;
       case A_COVER_MOUTH:
+        if (a.propR >= 0 && (a.act === A_DRINK || a.act === A_PHONE_LOW)) {
+          // The empty hand comes up. Keep the drink upright and
+          // the phone down, with no item pushed into the face.
+          tg[LR] = 1.15; tg[LA] = -.22; tg[LE] = 2.17; tg[LT] = .43;
+          tg[RR] = .28; tg[RE] = a.act === A_DRINK ? 1.38 : .68; tg[RT] = .26;
+          tg[SB] = -.05; tg[HP] = .08;
+          break;
+        }
         // One hand or both over the mouth, eyes still on it
         tg[RR] = 1.15; tg[RA] = -0.25; tg[RE] = 2.2; tg[RT] = 0.66; tg[SB] = -0.05; tg[HP] = 0.08;
         if (s < 0.55) { tg[LR] = 1.15; tg[LA] = -0.22; tg[LE] = 2.17; tg[LT] = 0.64; }
@@ -10547,6 +10591,10 @@ export class CrowdLife {
       for (let c = LR; c <= RE; c++) a.gestureMemory[NPOSE + 4 + c - LR] = fin[c];
     }
     if (play) discReach(a, play, fin);
+    if (a.experience.event === this._incidentId && !a.taken && (act === A_IDLE || folded) && !this._onDuty(a) &&
+        !a.react && (this._inc.on || this._quiet.on || a.experience.stage === "relief")) {
+      bearing(a, fin, this._time, this._worker(a), folded);
+    }
     if (!a.set) this._limits(fin, act !== A_LIE && Math.abs(fin[RP]) < 0.3, !a.own || isCrew(a.role) && !a.brace && !a.exact);
     if (a.stand >= 0 && a.attachTo < 0) {
       const st = this._stands[a.stand], back = (a.x - st.ox) * st.fx + (a.z - st.oz) * st.fz;
