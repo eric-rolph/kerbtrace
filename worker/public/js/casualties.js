@@ -3234,11 +3234,30 @@ export class Casualties {
     }
     if (job === BEARER && h.row) {
       if (h.phase === LOAD && fasten(w, h, true)) return;
+      if (h.phase === LIE && !h.over) {
+        // Steady the folded frame, rest the free hand at the thigh
+        // and take cues from the person working at the shoulder.
+        const side = Math.sign(hc * h.row.s.fx - hs * h.row.s.fz) || 1;
+        const ready = ease((w.t - .42) / 1.28);
+        const look = ease((w.t - 1.24) / .81) * (.57 + .20 * Math.sin(.7 * T) + .13 * Math.sin(1.17 * T));
+        P[SB] = .37 + .054 * ready + .024 * Math.sin(T * 1.31);
+        P[SR] = .093 * side * ready;
+        P[HP] = .37 - .36 * look + .041 * Math.sin(T * .87);
+        P[HY] = side * (.43 - .70 * look);
+        const dx = side * .175, dz = .12 - .028 * ready;
+        armTo(P, side, a.x, a.y, a.z, a.yaw, a.scale,
+          a.x - (hc * dx + hs * dz) * a.scale, a.y + (.39 + .008 * Math.sin(.5 * T)) * a.scale,
+          a.z + (hs * dx - hc * dz) * a.scale, .61);
+        return;
+      }
       // Keep the hands near the ankles, then guide the foot end of
       // the board as it slides under the raised legs.
       const slide = h.phase === LOAD ? h.bedAt : 0;
-      P[SB] = .43 + (h.phase === LOAD ? .838 * ease((h.t - 1.3) / .98) : 0);
-      P[HP] = .33;
+      const feed = h.phase === LOAD ? ease((h.t - 1.03) / .94) : 0;
+      const turn = feed * ease((2.65 - h.t) / .54);
+      P[SB] = .43 + .838 * feed;
+      P[HP] = .33 - .218 * feed;
+      P[SR] += Math.sign(hc * h.row.s.fx - hs * h.row.s.fz) * .37 * turn;
       for (const hand of [1, -1])
         this._reach(w, h, hand, -.87 - .25 * slide, -hand * k * (.14 + .13 * slide), .23 - .22 * slide);
       return;

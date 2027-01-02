@@ -1026,8 +1026,41 @@ describe("CrowdLife access to occupied tiers", () => {
     const seen = [0, 0, 0], point = new THREE.Vector3(), bed = new THREE.Matrix4();
     let worst = 0, overlap = Infinity, separation = Infinity, latched = 0, head = 0, lifted = 0;
     const person = new Person();
+    let loadGap = Infinity, bearing = 0, supported = 0, leg = Infinity, hold = 0;
+    const rail = new Float64Array(7), patientBody = new Person();
     run(cl, ctx, 117, () => {
       if (!h.on || h.phase === K.CARRY) return false;
+      const helper = h.who[K.BEARER];
+      if (h.phase === K.LIE && h.row?.setDown && helper?.t > 2.5 && helper.a.posed) {
+        // Wait at the feet with a hand on the upper rail. Keep the
+        // second hand resting at the thigh between instructions.
+        const a = helper.a, r = readPerson(cl, a, person).C;
+        const pole = cl._props[h.bed];
+        bed.fromArray(cl._propArr[pole.kind], pole.idx * 16);
+        const side = bed.elements[1] > 0 ? 1 : -1;
+        point.set(side * .27, -.02, -1.718).applyMatrix4(bed);
+        hold = Math.max(hold, point.distanceTo(new THREE.Vector3().fromArray(a.fr, side > 0 ? 69 : 57)));
+        const hand = side > 0 ? 42 : 63, thigh = side > 0 ? 70 : 91;
+        const gap = segSeg(r, hand, r, thigh) - r[hand+6] - r[thigh+6];
+        leg = Math.min(leg, gap);
+        if (gap < .025) supported++;
+      }
+      if (h.phase === K.LOAD && h.t < 3.48) {
+        // Crossing the blanket from side to side can be invisible
+        // from above. Sweep both poles and the centre of the board
+        // against each segment of the raised passenger before settling.
+        const body = readPerson(cl, h.a, patientBody).C;
+        const pole = cl._props[h.bed];
+        bed.fromArray(cl._propArr[pole.kind], pole.idx * 16);
+        for (const x of [-.27, -.166, 0, .166, .27]) {
+          const edge = Math.abs(x) > .25;
+          point.set(x, edge ? -.02 : 0, edge ? -2.23 : -1.87).applyMatrix4(bed).toArray(rail, 0);
+          point.set(x, edge ? -.02 : 0, edge ? .39 : .03).applyMatrix4(bed).toArray(rail, 3);
+          for (let j = 0; j < 112; j += 7)
+            loadGap = Math.min(loadGap, segSeg(rail, 0, body, j) - body[j+6] - (edge ? .018 : 0));
+        }
+        bearing++;
+      }
       if (h.phase !== K.LOAD && h.phase !== K.RAISE) return;
       const prop = cl._props[h.belts];
       if (prop) {
@@ -1078,6 +1111,11 @@ describe("CrowdLife access to occupied tiers", () => {
         }
       }
     }, 1 / 30);
+    expect(bearing).toBeGreaterThan(95);
+    expect(loadGap).toBeGreaterThan(.031);
+    expect(supported).toBeGreaterThan(90);
+    expect(leg).toBeGreaterThan(-.01);
+    expect(hold).toBeLessThan(.02);
     expect(Math.min(...seen)).toBeGreaterThan(27);
     expect(latched).toBeGreaterThan(28);
     expect(worst).toBeLessThan(.02);
@@ -1296,8 +1334,12 @@ describe("CrowdLife access to occupied tiers", () => {
         // Follow the higher of the two poles with the hand that is
         // carrying it, including the change from walking to kneeling.
         const side = local.elements[1] > 0 ? 1 : -1;
-        p.set(side * .27, -.02, -1.08).applyMatrix4(local);
-        const f = foot.a.fr, j = side > 0 ? 57 : 69;
+        // With the face inwards, the higher rail is now on the
+        // outside. Slide the palm along it towards the load.
+        const down = h.row?.setDown;
+        const t = down ? Math.min(1, Math.max(0, (cl._time - down.time - .38) / 1.26)) : 0;
+        p.set(side * .27, -.02, -1.08 - .638 * t * t * (3 - 2 * t)).applyMatrix4(local);
+        const f = foot.a.fr, j = side > 0 ? 69 : 57;
         bar = Math.max(bar, Math.hypot(f[j] - p.x, f[j+1] - p.y, f[j+2] - p.z));
         if (h.row?.setDown) lowered++; else carried++;
       }

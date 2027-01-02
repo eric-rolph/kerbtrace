@@ -101,9 +101,9 @@ export function carryRowCase(C, w, rise = 1, down = 0) {
 // One person carries the empty folded stretcher by the top rail.
 // Read the same transform that draws the litter, including its tilt
 // and the patient's scale. Let go only once its lower rail has landed.
-export function foldedGrip(w, m, j, side, weight) {
+export function foldedGrip(w, m, j, side, weight, ready = 0) {
   if (weight <= 0) return;
-  const at = i => m[j+i+12] - side * .27 * m[j+i] - .02 * m[j+i+4] - 1.08 * m[j+i+8];
+  const at = i => m[j+i+12] + side * .27 * m[j+i] - .02 * m[j+i+4] - (1.08 + .638 * ready) * m[j+i+8];
   hold(w, -side, at(0), at(1), at(2), weight, .38);
   w.a.hands = side > 0 ? rightOnly : leftOnly;
 }
@@ -111,13 +111,15 @@ export function foldedGrip(w, m, j, side, weight) {
 // Take the high pole by the knee, walk the palm along it as the
 // litter opens and steady the other handle before changing grip.
 export function guideLitter(w, m, j, side, along) {
-  const t = w.h.t, z = Math.max(-2.17, Math.min(.34, along));
-  const take = ease(t / .39) * ease((2.32 - t) / .57);
-  const next = ease((t - 2.04) / .58) * ease((3.56 - t) / .42);
+  const t = w.h.t, feed = ease(t / .41);
+  const z = -1.718 + (Math.max(-2.17, Math.min(.34, along)) + 1.718) * feed;
+  const take = ease((2.82 - t) / .48);
+  const next = ease((t - 2.16) / .44) * ease((3.56 - t) / .42);
   if (!take && !next) return;
-  const at = i => m[j + i + 12] - side * .27 * m[j + i] + .007 * m[j + i + 4] + z * m[j + i + 8] + (i === 1 ? .04 * ease((t - 1.66) / .69) : 0);
-  if (take) hold(w, -side, at(0), at(1), at(2), take, .38);
-  if (next) hold(w, side, at(0), at(1), at(2), next, .42);
+  const at = (i, cross) => m[j + i + 12] + cross * .27 * m[j + i] + (.027 * feed - .02) * m[j + i + 4] +
+    z * m[j + i + 8] + (i === 1 ? .04 * ease((t - 1.66) / .69) : 0);
+  if (take) hold(w, -side, at(0, side), at(1, side), at(2, side), take, .38);
+  if (next) hold(w, side, at(0, -side), at(1, -side), at(2, -side), next, .42);
   w.a.hands = (take > next ? -side : side) > 0 ? leftOnly : rightOnly;
 }
 

@@ -529,33 +529,44 @@ export function rowBed(C, h, B, loading, arrived) {
   const bed = C._props[h.bed];
   if (!r.setDown && !loading && !arrived && B?.on) {
     const b = B.a, angle = b.yaw + Math.PI;
-    const x = b.x + .49 * k * Math.sin(angle) + side * .33 * Math.cos(angle);
-    const z = b.z + .49 * k * Math.cos(angle) - side * .33 * Math.sin(angle);
-    C._placeKit(h.bed, x, b.y + .72, z, angle, 0, -side * 1.37, .55 * k, .9 * k);
+    const x = b.x + .405 * k * Math.sin(angle) + side * .33 * Math.cos(angle);
+    const z = b.z + .405 * k * Math.cos(angle) - side * .33 * Math.sin(angle);
+    C._placeKit(h.bed, x, b.y + .72, z, angle, 0, side * 1.37, .45 * k, .9 * k);
     foldedGrip(B, C._propArr[bed.kind], bed.idx * 16, side, 1);
     return;
   }
   r.setDown ??= { time: C._time, x: B?.a.x ?? h.px, z: B?.a.z ?? h.pz };
   const drop = ease((C._time - r.setDown.time) / 1.45);
-  // Feed the folded end past the knees before opening the handles.
-  // Keep it clear of both boots and under the rising legs.
-  const feed = loading ? ease((h.t - .39) / 1.54) : 0;
-  const level = loading ? ease((h.t - 1.69) / 1.09) : 0;
-  const open = loading ? ease((h.t - 2.19) / .97) : 0;
-  const long = (.55 + .45 * open) * k;
-  const lateral = (.33 - .036 * drop) * (1 - h.bedAt);
+  // Feed the folded litter beside the legs with its face looking
+  // in. Roll the low edge under the raised calves, then extend the
+  // handles along the tread once the frame is flat.
+  const t = loading ? h.t : 0;
+  const feed = ease((t - .33) / 1.13);
+  const level = ease((t - 1.29) / .91);
+  const slide = ease((t - 1.83) / .78);
+  const open = ease((t - 2.51) / .85);
+  const long = (.45 + .55 * open) * k;
+  const angle = 1.37 * (1 - level);
+  const lateral = (.33 + (.413 * k - .33) * drop) * (1 - slide);
   const start = (r.setDown.x - h.px) * sn + (r.setDown.z - h.pz) * cs;
-  const centre = (start + (1.634 * k - start) * drop - 1.322 * k * feed) * (1 - open);
+  const centre = (start + (1.634 * k - start) * drop - k * 1.051 * feed) * (1 - open);
   const d = centre + .90 * long;
-  const height = .72 + (.267 * k - .72) * drop;
-  const y = height + (.115 - height) * level;
+  const bottom = .035 + .080 * level;
+  const height = bottom + .242 * k * Math.sin(angle);
+  const y = .72 + (height - .72) * drop;
   C._placeKit(h.bed, h.px + sn * d + s.fx * lateral, h.y + y, h.pz + cs * d + s.fz * lateral,
-    h.yaw, 0, -side * 1.37 * (1 - level), long, (.9 + .1 * open) * k);
+    h.yaw, 0, side * angle, long, (.9 + .1 * open) * k);
   if (B?.on && loading) {
     guideLitter(B, C._propArr[bed.kind], bed.idx * 16, side, (1.117 * k - d) / long);
   } else if (B?.on) {
-    const release = ease((C._time - r.setDown.time - 1.45) / .44);
-    if (release < 1) foldedGrip(B, C._propArr[bed.kind], bed.idx * 16, side, 1 - release);
+    const since = C._time - r.setDown.time;
+    const release = ease((since - 1.45) / .44);
+    // A frame left on one edge would topple. Keep the hand on
+    // the top pole through assessment, sliding it towards the feet.
+    const waiting = arrived && !h.over && !h.unsafe && !B.refuge;
+    if (waiting || release < 1)
+      foldedGrip(B, C._propArr[bed.kind], bed.idx * 16, side, waiting ? 1 : 1 - release,
+        ease((since - .38) / 1.26));
   }
 }
 

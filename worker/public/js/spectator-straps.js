@@ -20,6 +20,9 @@ export const beltVertex = `
     float elapsed = iKit.y - (z < -1.2 ? ${chest} : z > -.7 ? ${leg} : ${hip});
     float side = aAux.z;
     float goal = z < -1.2 ? .07 : .10;
+    // The unused webbing stays folded along the outside rail.
+    // Bring each free end up only as that pair of hands arrives.
+    float unfold = smoothstep(-.46, -.105, elapsed);
     float closed = smoothstep(.0, .82, elapsed);
     float edge = mix(side * (z > -.7 ? .278 : .293), goal, closed);
     float raise = smoothstep(-.125, .29, elapsed);
@@ -36,6 +39,10 @@ export const beltVertex = `
       float gather = 1.0 - smoothstep(.0, .086, nearEnd);
       transformed.y = mix(transformed.y, high, gather * (1.0 - lay));
     }
+    float home = z < -1.2 ? -1.35 : z > -.7 ? -.42 : -.92;
+    transformed.x = mix(side * .376, transformed.x, unfold * unfold);
+    transformed.y = mix(-.047, transformed.y, unfold);
+    transformed.z = mix(home, transformed.z, unfold);
   }
 `;
 
