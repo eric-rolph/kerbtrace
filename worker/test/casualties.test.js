@@ -713,6 +713,7 @@ describe("public transport after triage", () => {
     const held = new Set(), orientations = new Set();
     const closes = [0, 0];
     let hinge = 0, stale = 0, boots = 1, checked = 0, high = 0, low = 1;
+    let hop = 0, kick = 0;
     const carrier = new Person();
     const pt = new THREE.Vector3(), handle = new THREE.Vector3();
     let worst = 0, drift = 0, progress = 0, unsafe = 0;
@@ -763,6 +764,18 @@ describe("public transport after triage", () => {
               pt.fromArray(operator.fr, j);
               handle.set(side * .095, 1.22, -2.99).applyMatrix4(v.skin.bones[7 + i].matrixWorld);
               hinge = Math.max(hinge, handle.distanceTo(pt));
+              // Inspect both finished soles in the ground frame. A
+              // planted toe can hide a very high heel on the other leg.
+              const f = operator.fr;
+              let bottom = Infinity;
+              for (const o of [72, 84]) for (const z of [-.055, .115, .19]) {
+                const y = z === .19 ? -.0825 : -.097;
+                const at = j => f[o+9+j] + y * f[o+3+j] + z * f[o+6+j];
+                const air = at(1) - R.cl._floor(operator, at(0), at(2));
+                if (z < 0) kick = Math.max(kick, air);
+                bottom = Math.min(bottom, air);
+              }
+              hop = Math.max(hop, bottom);
               closes[i]++;
             }
           }
@@ -798,6 +811,8 @@ describe("public transport after triage", () => {
     expect(low).toBeLessThan(.001);
     expect(high).toBeGreaterThan(.011);
     expect(boots).toBeGreaterThan(0);
+    expect(hop).toBeLessThan(.02);
+    expect(kick).toBeLessThan(.21);
     expect(progress).toBeGreaterThan(20);
     expect(stale).toBe(0);
     expect(Math.min(...closes)).toBeGreaterThan(60);
@@ -812,7 +827,7 @@ describe("public transport after triage", () => {
     R.cl.reset();
     expect(C.posts).toBeNull();
     expect(meshes.every(m => !m.parent)).toBe(true);
-    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps || a.lids)).toBe(false);
+    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps || a.tread?.pushDoor || a.lids)).toBe(false);
   });
 });
 

@@ -86,6 +86,7 @@ export class Gait {
   reset() {
     this.walkRoute = false;
     this.loadingSteps = false;
+    this.pushDoor = 0;
     this.cut = true;
     this.fixedLift = false;
     this.leaningIn = false;
@@ -849,6 +850,13 @@ export class Gait {
       const turn = this.WT[i] - this.W0[i];
       this.W[i] = this.W0[i] + (this.walkRoute ? turn : wrap(turn)) * smooth(0.05, 0.9, u);
       this.P[i] = this._through(i, u, span / this.s);
+      if (this.pushDoor > 0) {
+        // Under load at the handle keep the moving boot low. Let the
+        // last planted toe unwind before limiting heel lift.
+        this.C[i] *= 1 - .5 * this.pushDoor;
+        const cap = Math.max(.21, this.P0[i] - .33);
+        this.P[i] = mix(this.P[i], Math.min(this.P[i], cap), this.pushDoor * smooth(0, .27, u));
+      }
       if (this.walkRoute && u > .5 && this.going) {
         // Transfer the load sooner if the supporting leg is at the
         // end of its reach. Keep the sole clear during the transfer.
@@ -1094,7 +1102,7 @@ export class Gait {
           const room = u > .5 ? mix(1, smooth(0, .046, this.C[i]), pivot * (1 - running)) : 1;
           flex = mix(.115, .142, this.run) * smooth(0, .23, u) * smooth(0, mix(.32, .23, running), 1 - u) * room;
         } else flex = (.024 + .052 * this.run) * smooth(0, .17, Math.min(u, 1 - u));
-        flex *= 1 - smooth(0, 1, this.bow);
+        flex *= (1 - .38 * this.pushDoor) * (1 - smooth(0, 1, this.bow));
         D = LONGEST - .5 * (margin + Math.sqrt(margin * margin + flex * flex));
       }
       if (D > LONGEST) { if (this.U[i] < 0 && D > LONGEST + 0.012) this.miss++; D = LONGEST; }

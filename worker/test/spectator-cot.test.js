@@ -10,6 +10,33 @@ function rig() {
 }
 
 describe("transfer from the folding frame to the deck", () => {
+  it("grounds the two boot shadows and lifts only the one leaving the ground", () => {
+    const { frames, ground } = rig();
+    const f = new Float64Array(96), actor = { fr: f, scale: 1, posed: true, y: 0 };
+    for (const i of [72, 84]) {
+      f[i] = f[i+4] = f[i+8] = 1;
+      f[i+9] = i === 72 ? -.16 : .16;
+      f[i+10] = .097;
+    }
+    const p = new THREE.Matrix4();
+    for (const [lift, count] of [[0, 4], [.12, 2]]) {
+      f[82] = .097 + lift;
+      frames.begin();
+      frames.steps(actor);
+      frames.finish();
+      expect(frames.shade.count).toBe(count);
+      for (let j = 0; j < count; j++) {
+        frames.shade.getMatrixAt(j, p);
+        const [x, y, z] = p.elements.slice(12);
+        expect(y - ground(x, z)).toBeCloseTo(.009, 6);
+        if (lift > 0) expect(x).toBeGreaterThan(0);
+      }
+    }
+    frames.begin(); frames.finish();
+    expect(frames.shade.visible).toBe(false);
+    frames.dispose();
+  });
+
   it("plants all four casters on a grade while the front carrier moves to the side", () => {
     const { frames, scene, ground } = rig();
     frames.begin();

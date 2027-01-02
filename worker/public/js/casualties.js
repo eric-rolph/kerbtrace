@@ -317,6 +317,10 @@ export class Casualties {
       const bed = this.crowd._props[h.bed];
       if (!bed.active || bed.zeroed) continue;
       frames.add(this.crowd._propArr[bed.kind], bed.idx * 16, h.back ? -1 : 1, h.lift, h.boarding);
+      if (h.phase === SLIDE) {
+        frames.steps(h.who[MEDIC2]?.a);
+        frames.steps(h.who[BEARER]?.a);
+      }
     }
     frames?.finish();
   }

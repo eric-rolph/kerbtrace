@@ -396,7 +396,7 @@ export class EnclosurePosts {
           h.leg > 0 && (h.px - v.x) ** 2 + (h.pz - v.z) ** 2 < 15 ** 2);
         const target = open ? 1 : 0;
         if (v.door !== target && !occupied(D, v, -HALF - 1.08, -HALF + .03, 1.63)) {
-          v.door += limit(target - v.door, dt / (h?.boarding?.secured ? 3.7 : 1.8));
+          v.door += limit(target - v.door, dt / (h?.boarding?.secured ? 4.6 : 1.8));
           v.doors[2] = Math.min(1, 1.52 * v.door);
           v.doors[3] = Math.max(0, 1.52 * v.door - .52);
         }

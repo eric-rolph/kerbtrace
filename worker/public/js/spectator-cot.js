@@ -53,10 +53,10 @@ export class CotFrames {
     color[3] = .59;
     patch.setAttribute("color", new T.BufferAttribute(color, 4));
     const shade = this.shade = new T.InstancedMesh(patch,
-      new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), count * 4);
+      new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), count * 12);
     shade.frustumCulled = shade.visible = false;
     shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    shade.name = "Cot tyre contacts";
+    shade.name = "Cot tyre and boot contacts";
     C._root.add(shade);
     this.pos = new T.Vector3();
     this.dir = new T.Vector3();
@@ -93,8 +93,23 @@ export class CotFrames {
     return this.p[i].set(x, y, this.sign * z - .92).applyMatrix4(this.bed);
   }
 
-  _shadow(x, y, z) {
-    const r = .083;
+  // Two soft pads per boot, sampled from the finished foot pose.
+  // The heel can lift a long way while the toe still bears weight.
+  steps(a) {
+    if (!a?.posed || a.zeroed) return;
+    const f = a.fr;
+    for (let o = 72; o <= 84; o += 12) for (let j = 0; j < 2; j++) {
+      const along = j ? .129 : -.012;
+      const x = f[o+9] + f[o+6] * along - f[o+3] * .094;
+      const y = f[o+10] + f[o+7] * along - f[o+4] * .094;
+      const z = f[o+11] + f[o+8] * along - f[o+5] * .094;
+      const bottom = this.ground(x, z, a.y);
+      const close = 1 - ease((y - bottom - .012) / .094);
+      if (close > .08) this._shadow(x, bottom, z, .145 * close * a.scale);
+    }
+  }
+
+  _shadow(x, y, z, r = .083) {
     const sx = .5 * (this.ground(x + r, z, y) - this.ground(x - r, z, y));
     const sz = .5 * (this.ground(x, z + r, y) - this.ground(x, z - r, y));
     this.mat.set(r, 0, 0, x, sx, 1, sz, y + .009, 0, 0, r, z, 0, 0, 0, 1);

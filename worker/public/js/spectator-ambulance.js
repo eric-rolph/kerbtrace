@@ -95,15 +95,17 @@ export function receive(P, v, time, seed) {
   const attend = ease((t - 9.13) / 1.41) * (1 - ease((t - 13.04) / 2.17));
   const ready = ease((t - 2.76) / 1.73) * (1 - ease((t - 9.45) / 1.87));
   P[SB] = -.075 + .16 * watch + .97 * reach + .18 * check + .53 * attend + .007 * Math.sin(1.9 * time + seed);
-  P[SY] = .095 * watch - .155 * reach + .26 * attend;
-  P[HP] = .255 + .13 * watch - .49 * reach - .35 * lookUp + .23 * nod + .14 * attend + .04 * Math.sin(1.5 * time + seed);
-  P[HY] = .23 + .13 * Math.sin(time * .71 + seed) - .17 * reach - .24 * lookUp + .08 * attend;
+  P[SY] = .095 * watch - .155 * reach + .082 * attend;
+  P[HP] = .255 + .13 * watch - .49 * reach - .35 * lookUp + .23 * nod + .015 * attend + .04 * Math.sin(1.5 * time + seed);
+  // Face the head cushion as the chair comes back into view. The
+  // eye target then takes up the smaller shifts of the patient's head.
+  P[HY] = .23 + .13 * Math.sin(time * .71 + seed) * (1 - attend) - .17 * reach - .24 * lookUp - .145 * attend;
   if (ready > 0) {
     const k = h.a.scale;
     // Stop short of the incoming bar until it comes within reach.
     const z = Math.max(-.47, b.along + 1.25 * k);
-    armTo(P, 1, .08, .64, chairZ, Math.PI, 1, -.216 + .27 * k - .125 * attend,
-      1.071 + .26 * (1 - reach) - .026 * check, z + .15 * attend, 1.12 - .62 * attend, true);
+    armTo(P, 1, .08, .64, chairZ, Math.PI, 1, -.216 + .27 * k - .053 * attend,
+      1.071 + .26 * (1 - reach) - .026 * check, z + .093 * attend, 1.12 - .73 * attend, true);
     armTo(P, -1, .08, .64, chairZ, Math.PI, 1, .38, 1.27, -.15, -.43, true);
     for (let j = CH.LR; j <= CH.RE; j++) P[j] = rest[j] + (P[j] - rest[j]) * ready;
     P[CH.LT] = rest[CH.LT] + (P[CH.LT] - rest[CH.LT]) * ready;

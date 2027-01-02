@@ -13,7 +13,10 @@ const { LR, RR, LT, RT, HP, SB } = CH;
 
 export function freeRails(w) {
   const a = w.a;
-  if (a) a.loadingSteps = false;
+  if (a) {
+    a.loadingSteps = false;
+    if (a.tread) a.tread.pushDoor = 0;
+  }
   if (!a?.railGrip) return;
   a.railGrip = null;
   if (a.hands === hands || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
@@ -161,6 +164,7 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   const pivot = first ? course - side * 1.42 * ease((t - 1.04) / 1.21) : course;
   const look = pivot + wrap(face - pivot) * ease((t - corner - .06) / 1.09);
   place(d, w, v, side * x, z, look, b.secured ? 1.74 : 1.15, dt);
+  a.tread.pushDoor = settle * (1 - ease((release - .98) / .7));
   const weight = settle * (1 - ease(release / .39));
   w.P.set(carrying);
   w.P[HP] = .14 + .12 * weight;
