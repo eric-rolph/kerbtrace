@@ -26,10 +26,13 @@ const THROUGH = 1.55, TAKEN = 2.0, SNAP = 4.95, AWAY = 5.15, FIRST = 3.7; export
 export const TIE = 2.4, CARRY_TIME = 1.7;                     // s: for one knot, at the locker
 const OVER_COM = 1.66;                                       // three straps: the hook so high over the origin of the car
 const NOSE = [0, 0.09, 2.36], NO_NOSE = [0, 0.15, 1.62], TAIL = [0, 0.125, -2.12]; // where the guide ropes are tied: round the nose behind the wing, or what is left of it, and the crash structure at the tail
-const OUT = 2.45, ALONG = [1.7, -1.7], ROPE_LONG = 4.2, NA = 20, NG = 24;
+const OUT = 1.40, ALONG = [1.35, -1.35], ROPE_LONG = 4.2, NA = 20, NG = 24;
 const DRAWN = new Float64Array((NG * 3 + 1) * 3), TAIL_END = new Float64Array(15);
 const H = new Float64Array(12), A3 = new Float64Array(3), B3 = new Float64Array(3), C3 = new Float64Array(3), E1 = new Float64Array(3), E2 = new Float64Array(3), K3 = new Float64Array(3), T0 = new Float64Array(3), T1 = new Float64Array(3), Q4 = new Float64Array(8);
 const set = (o, x, y, z) => { o[0] = x; o[1] = y; o[2] = z; return o; }, lerp = (o, a, b, t) => { for (let i = 0; i < 3; i++) o[i] = mix(a[i], b[i], t); return o; };
+
+/** How high the back of the car is under a slack strap, the hoop in the middle of it: with slopes, for a strap that is thrown off an edge and lifted back onto it never lies still. */
+export function cover(x, z) { const a = Math.abs(x), hoop = 1 - Math.max(ramp(0.10, 0.27, a), ramp(0.10, 0.26, Math.abs(z + 0.49))), b = Math.max(0, a - 0.2); return 0.47 - Math.max(0, -0.6 - z) * 0.35 - 0.13 * (1 - Math.exp(-b * 4.6)) + 0.13 * hoop; }
 
 export class LiftRig {
   constructor(rd, sc) {
@@ -66,14 +69,16 @@ export class LiftRig {
     if (held) { this._plan(v); s = this.ps; c = this.pc; const ax = a[0] * g.side, az = a[2] - this.along; x = this.px + c * ax + s * az; z = this.pz - s * ax + c * az; }
     else { s = Math.sin(sc.loaded === 2 ? v.yaw + (sc.backward ? Math.PI : 0) : sc.yaw); c = Math.cos(sc.loaded === 2 ? v.yaw + (sc.backward ? Math.PI : 0) : sc.yaw); const p = sc.posed ? sc.P : sc.pos; x = p.x + c * a[0] * g.side + s * a[2]; z = p.z - s * a[0] * g.side + c * a[2]; }
     const w = this.away(v), ox = Math.cos(v.yaw) * w, oz = -Math.sin(v.yaw) * w, l = ALONG[k];
-    x += ox * OUT * 0.86 + s * l; z += oz * OUT * 0.86 + c * l;
+    x += ox * OUT + s * l; z += oz * OUT + c * l;
     if (held && sc.lift > 4) { // the car has to come round: he goes ahead of his end of it, on the side it has to turn to, and draws it after him
       const need = clamp(Math.atan2(Math.sin(sc.yaw1 - this.load.yaw), Math.cos(sc.yaw1 - this.load.yaw)) / 0.6, -1, 1), m = Math.abs(need), e = k ? -1 : 1, ys = Math.sin(this.load.yaw), yc = Math.cos(this.load.yaw); this.anchor(k, T1);
       x = mix(x, T1[0] + e * (yc * Math.sign(need) * 1.9 + ys * 1.0), m); z = mix(z, T1[2] + e * (-ys * Math.sign(need) * 1.9 + yc * 1.0), m);
     }
-    const dx = x - v.x, dz = z - v.z, out = (dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw)) * w, least = v.spec.W / 2 + 1.25; if (out < least) { x += ox * (least - out); z += oz * (least - out); } // never between the load and the truck
+    const dx = x - v.x, dz = z - v.z, out = (dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw)) * w, least = v.spec.W / 2 + 0.85; if (out < least) { const n = Math.min(1, least - out) * 0.55 * l; /* beside the deck he stands further out, so less far ahead of his end */ x += ox * (least - out) - s * n; z += oz * (least - out) - c * n; } // never between the load and the truck
     o[0] = x; o[1] = z; return o;
   }
+  /** How long the longer of the two lines is that somebody holds while the car hangs [m]: the operator does not leave them behind. */
+  get paidOut() { let d = 0; if (this.sc.loaded === 1) for (let k = 0; k < 2; k++) { const g = this.guides[k], c = this.rd.crew[g.who]; if (g.state !== 2 || g.seen < this.rd.time - 0.25 || !c) continue; this.anchor(k, T1); d = Math.max(d, Math.hypot(T1[0] - c.px, T1[2] - c.pz)); } return d; }
   /** Hands on the car itself: from when the knots are tied until the tyre goes up with the car: it would take the hands along, and the forearms under it, and again when it comes down to the deck. */
   handsOn(k) {
     const sc = this.sc, g = this.guides[k], L = this.load; if (g.state !== 2 || g.far) return false;
@@ -274,7 +279,8 @@ export class LiftRig {
       const q = k * 3, x = p[q], y = p[q + 1], z = p[q + 2];
       if (w.on) {
         S.toCar(i, x, y, z, C3); const a = Math.abs(C3[0]), l = C3[2];
-        if (a < 0.74 && l > -1.05 && l < 0 && C3[1] < 1) { const h = a < 0.17 && l < -0.36 && l > -0.62 ? 0.60 : 0.47 - Math.max(0, -0.6 - l) * 0.35 - Math.min(0.13, Math.max(0, a - 0.2) * 0.6), R = w.R; S.toWorld(i, C3[0], h, l, C3); r.under(k, R[3], R[4], R[5], R[3] * C3[0] + R[4] * C3[1] + R[5] * C3[2]); continue; }
+        if (a < 0.74 && l > -1.05 && l < 0 && C3[1] < 1) { const h = cover(C3[0], l), nx = (cover(C3[0] - 0.01, l) - cover(C3[0] + 0.01, l)) / 0.02, nz = (cover(C3[0], l - 0.01) - cover(C3[0], l + 0.01)) / 0.02, m = 1 / Math.hypot(nx, 1, nz), R = w.R; S.toWorld(i, C3[0], h, l, C3);
+          const x1 = (R[0] * nx + R[3] + R[6] * nz) * m, y1 = (R[1] * nx + R[4] + R[7] * nz) * m, z1 = (R[2] * nx + R[5] + R[8] * nz) * m; r.under(k, x1, y1, z1, x1 * C3[0] + y1 * C3[1] + z1 * C3[2]); continue; }
         const d = S.surface(i, x, y, z, o); if (d < 0.12 && d > -0.10 && o[4] > -0.3) { r.under(k, o[3], o[4], o[5], o[3] * o[0] + o[4] * o[1] + o[5] * o[2] + 0.008); continue; }
       }
       const g = this.sc.loaded === 2 ? this.floorY : this.rd.ground(x, z); r.under(k, 0, 1, 0, (g === g ? g : -1e6) + 0.008);

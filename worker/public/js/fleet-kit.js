@@ -69,6 +69,13 @@ export function curve(table) {
 }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+/** A smooth way through all the points, each stretch in `n` pieces. */
+function smoothLine(P, n) {
+  if (n < 2 || P.length < 3) return P;
+  const out = [], at = (i) => P[Math.max(0, Math.min(P.length - 1, i))];
+  for (let i = 0; i + 1 < P.length; i++) { const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2); for (let k = 0; k < n; k++) { const t = k / n; out.push([0, 1, 2].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t))); } }
+  out.push(P[P.length - 1]); return out;
+}
 const unit2 = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
 const CREASE = Math.cos((38 * Math.PI) / 180), BIN = 0.14;
 
@@ -79,8 +86,8 @@ export class Kit {
   /** far: the cheap shape seen from a distance. Small things leave themselves out. */
   constructor({ far = false } = {}) {
     this.far = far;
-    this.p = []; this.t = []; this.k = []; this.b = []; this.g = []; this.l = []; this.d = []; this.s = [];
-    this.bone = 0; this.group = 0; this._groups = 0; this.layer = 0; this._depth = 0;
+    this.p = []; this.t = []; this.k = []; this.b = []; this.g = []; this.l = []; this.d = []; this.s = []; this.b2 = []; this.bw = [];
+    this.to = -1; this.bone = 0; this.group = 0; this._groups = 0; this.layer = 0; this._depth = 0;
     this.clean = 1; this.zones = null; this.back = null; this.plane = null; this._bins = null; this.moved = null; this.mirrored = false; this.loose = 0; this.small = 0;
   }
   get tris() { return this.k.length; }
@@ -88,14 +95,37 @@ export class Kit {
   /** As smooth, for shapes with few corners: heads, helmets. */
   round() { this.group = 191 + (this._groups++ % 60); return this; }
   flat() { this.group = 0; return this; }
+  /** A hose across joints. bones: what it hangs on at one end, perhaps what is half way, and at the other; the corners between them follow both. */
+  hose(pts, r, pt, bones, n = 7, ends = true) { const near = this.small; this.small = 1; this._hose(pts, r, pt, bones, n, ends); this.small = near; return this; }
+  _hose(pts, r, pt, bones, n, ends) {
+    const P = smoothLine(pts, this.far ? 1 : 4), L = [0]; for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]));
+    const legs = bones.length - 1, all = L[L.length - 1], was = [this.bone, this.to]; this.smooth(); const group = this.group;
+    for (let g = 0; g < legs; g++) {
+      const from = L.findIndex((l) => l >= (all * g) / legs - 1e-9), to = g === legs - 1 ? P.length - 1 : L.findIndex((l) => l >= (all * (g + 1)) / legs - 1e-9);
+      this.bone = bones[g]; this.to = bones[g + 1]; this.group = group;
+      this.tube(P, r, pt, n, null, { from, to, weight: (i) => { const t = i === from ? 0 : i === to ? 1 : clamp((L[i] - L[from]) / (L[to] - L[from]), 0, 1); return t * t * (3 - 2 * t); } });
+    }
+    this.to = -1;
+    if (ends && !this.far) for (const [b, a, c] of [[bones[0], P[0], P[1]], [bones[legs], P[P.length - 1], P[P.length - 2]]]) this.on_(b, () => this.fine(() => { // a pressed sleeve and the nut it is screwed on with
+      const d = norm3([c[0] - a[0], c[1] - a[1], c[2] - a[2]]), at = (t) => [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
+      this.along(at(-0.012), at(0.014), (l) => this.lathe(0, 0, 0, "z", [[0, 0], [r * 1.75, 0], [r * 1.75, l], [0, l]], 6, C.brass)); this.along(at(0.014), at(0.050), (l) => this.smooth().lathe(0, 0, 0, "z", [[r * 1.35, 0], [r * 1.42, 0.004], [r * 1.42, l - 0.004], [r * 1.05, l]], 8, C.galv)); this.flat();
+    }));
+    [this.bone, this.to] = was; return this.flat();
+  }
+  /** Builds along the line from a to b: in fn z runs from 0 to the length it is given, y is up as far as it can be. */
+  along(a, b, fn) {
+    const d = norm3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), x = Math.abs(d[1]) > 0.98 ? [1, 0, 0] : norm3(cross([0, 1, 0], d)), y = cross(d, x), was = this.moved;
+    this.moved = (v) => { const q = [0, 1, 2].map((k) => a[k] + x[k] * v[0] + y[k] * v[1] + d[k] * v[2]); q.w = v.w; return was ? was(q) : q; };
+    fn(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])); this.moved = was; return this;
+  }
   /** Build something on a bone. */
   on_(bone, fn) { const b = this.bone; this.bone = bone; fn(); this.bone = b; return this; }
 
   tri(a, b, c, pt, ua, ub, uc) {
-    const m = this.moved; if (m) { a = m(a); b = m(b); c = m(c); if (this.mirrored) { [b, c] = [c, b]; [ub, uc] = [uc, ub]; } }
+    const m = this.moved; if (m) { const w = [a.w, b.w, c.w]; a = m(a); b = m(b); c = m(c); a.w ??= w[0]; b.w ??= w[1]; c.w ??= w[2]; if (this.mirrored) { [b, c] = [c, b]; [ub, uc] = [uc, ub]; } }
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     if (ua) this.t.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]); else this.t.push(0, 0, 0, 0, 0, 0);
-    this.k.push(pt); this.b.push(this.bone); this.g.push(this.group); this.l.push(pt.code === CODE.GLASS && this.layer < 2 ? 2 : this.layer); this.d.push(this.layer & 1 ? this._depth || 1 : 0); this.s.push(this.small);
+    this.k.push(pt); this.b.push(this.bone); this.b2.push(this.to); this.bw.push(a.w || 0, b.w || 0, c.w || 0); this.g.push(this.group); this.l.push(pt.code === CODE.GLASS && this.layer < 2 ? 2 : this.layer); this.d.push(this.layer & 1 ? this._depth || 1 : 0); this.s.push(this.small);
   }
   quad(a, b, c, d, pt, ua, ub, uc, ud) {
     const same = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]) < 1e-6;
@@ -179,17 +209,19 @@ export class Kit {
     return this.lathe(x, y, z, axis, q, n, (i) => (!open && (i === 0 || i === q.length - 2) ? cap : pt));
   }
   /** Round bar, hose or cable through a list of points. cell: a pattern that repeats along it. */
-  tube(pts, r, pt, n = 6, cell = null) {
-    if (this.far) { if (r < 0.02) return this; n = 3; }
+  tube(pts, r, pt, n = 6, cell = null, part = null) {
+    const R = typeof r === "function" ? r : () => r;
+    if (this.far) { if (R(0.5) < 0.02) return this; n = 3; }
     let side = null, len = 0; const L = [];
     const rows = pts.map((p, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], t = norm3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
       if (!side) side = Math.abs(t[1]) > 0.9 ? [1, 0, 0] : norm3([t[2], 0, -t[0]]);
       const u = norm3(cross(cross(t, side), t)), v = cross(t, u), row = []; side = u;
       if (i) len += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]); L.push(len);
-      for (let k = 0; k <= n; k++) { const w = (k === n ? 0 : k / n) * TAU, c = Math.cos(w) * r, s = Math.sin(w) * r; row.push([p[0] + u[0] * c + v[0] * s, p[1] + u[1] * c + v[1] * s, p[2] + u[2] * c + v[2] * s]); }
+      const q = R(i / (pts.length - 1)); for (let k = 0; k <= n; k++) { const w = (k === n ? 0 : k / n) * TAU, c = Math.cos(w) * q, s = Math.sin(w) * q, o = [p[0] + u[0] * c + v[0] * s, p[1] + u[1] * c + v[1] * s, p[2] + u[2] * c + v[2] * s]; if (part) o.w = part.weight(i); row.push(o); }
       return row;
     });
+    if (part) { rows.length = part.to + 1; rows.splice(0, part.from); }
     const K = cell && cellOf(cell);
     this.loft(rows, pt, { uvAt: K ? (i, k) => [L[i] / K[4], (K[1] + 1 + (K[3] - 2) * (k / n)) / 1024] : null });
     return this;
@@ -363,28 +395,28 @@ export class Kit {
     const nc = keep.length * 3, head = new Map(), next = new Int32Array(T * 3).fill(-1), key = new Float64Array(T * 3);
     for (const t of keep) { const g = this.g[t]; if (!g) continue; for (let c = 0; c < 3; c++) { const i = t * 3 + c, k = (((Math.round(p[i * 3] * 2000) + 16384) * 32768 + Math.round(p[i * 3 + 1] * 2000) + 4096) * 65536 + Math.round(p[i * 3 + 2] * 2000) + 32768) * 128 + (g & 127), h = head.get(k); key[i] = k; if (h !== undefined) next[i] = h; head.set(k, i); } }
     // corners that agree in everything are shared
-    const pos = new Float32Array(nc * 3), nrm = new Int16Array(nc * 3), col = new Uint16Array(nc * 3), surf = new Uint8Array(nc * 4), uv = new Uint16Array(nc * 2), kind = new Uint8Array(nc * 4), bones = skinned ? new Uint8Array(nc * 4) : null, ix = new Uint32Array(nc);
+    const pos = new Float32Array(nc * 3), nrm = new Int16Array(nc * 3), col = new Uint16Array(nc * 3), surf = new Uint8Array(nc * 4), uv = new Uint16Array(nc * 2), kind = new Uint8Array(nc * 4), bones = skinned ? new Uint8Array(nc * 4) : null, share = skinned ? new Uint8Array(nc * 4) : null, ix = new Uint32Array(nc);
     const size = 1 << Math.ceil(Math.log2(nc * 2 + 2)), table = new Int32Array(size).fill(-1); let nv = 0, w = 0;
     for (const t of keep) {
-      const pt = plain ? this._flat(t) : this.k[t], cr = Math.round(pt.r * 65535), cg = Math.round(pt.g * 65535), cb = Math.round(pt.b * 65535), bone = this.b[t], depth = this.d[t];
+      const pt = plain ? this._flat(t) : this.k[t], cr = Math.round(pt.r * 65535), cg = Math.round(pt.g * 65535), cb = Math.round(pt.b * 65535), bone = this.b[t], bone2 = Math.max(0, this.b2[t]), depth = this.d[t];
       for (let c = 0; c < 3; c++) {
         const i = t * 3 + c; let x = fn[t * 3], y = fn[t * 3 + 1], z = fn[t * 3 + 2];
         if (this.g[t]) { const crease = this.g[t] > 190 ? 0.3 : CREASE, fx = x, fy = y, fz = z; x = y = z = 0; for (let j = head.get(key[i]); j >= 0; j = next[j]) { const u = (j / 3) | 0, a = fn[u * 3], b = fn[u * 3 + 1], d = fn[u * 3 + 2]; if (a * fx + b * fy + d * fz < crease) continue; x += a * fa[u]; y += b * fa[u]; z += d * fa[u]; } const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l; }
-        const X = p[i * 3], Y = p[i * 3 + 1], Z = p[i * 3 + 2], nx = Math.round(x * 32767), ny = Math.round(y * 32767), nz = Math.round(z * 32767), u = plain ? 0 : Math.round(this.t[i * 2] * 4096), v = plain ? 0 : Math.round(this.t[i * 2 + 1] * 4096);
-        let h = Math.imul(Math.round(X * 4000) + 7919, 73856093) ^ Math.imul(Math.round(Y * 4000), 19349663) ^ Math.imul(Math.round(Z * 4000), 83492791) ^ Math.imul(nx * 31 + ny * 17 + nz, 2654435761) ^ Math.imul(u * 4099 + v, 40503) ^ (cr + bone * 977); h = (h ^ (h >>> 15)) & (size - 1);
+        const part = skinned ? Math.round(this.bw[i] * 255) : 0, X = p[i * 3], Y = p[i * 3 + 1], Z = p[i * 3 + 2], nx = Math.round(x * 32767), ny = Math.round(y * 32767), nz = Math.round(z * 32767), u = plain ? 0 : Math.round(this.t[i * 2] * 4096), v = plain ? 0 : Math.round(this.t[i * 2 + 1] * 4096);
+        let h = Math.imul(Math.round(X * 4000) + 7919, 73856093) ^ Math.imul(Math.round(Y * 4000), 19349663) ^ Math.imul(Math.round(Z * 4000), 83492791) ^ Math.imul(nx * 31 + ny * 17 + nz, 2654435761) ^ Math.imul(u * 4099 + v, 40503) ^ (cr + bone * 977 + part * 131 + bone2 * 7); h = (h ^ (h >>> 15)) & (size - 1);
         let f = -1;
-        for (; table[h] >= 0; h = (h + 1) & (size - 1)) { const q = table[h]; if (pos[q * 3] === Math.fround(X) && pos[q * 3 + 1] === Math.fround(Y) && pos[q * 3 + 2] === Math.fround(Z) && nrm[q * 3] === nx && nrm[q * 3 + 1] === ny && nrm[q * 3 + 2] === nz && uv[q * 2] === u && uv[q * 2 + 1] === v && col[q * 3] === cr && col[q * 3 + 1] === cg && col[q * 3 + 2] === cb && surf[q * 4] === Math.round(pt.rough * 255) && surf[q * 4 + 2] === pt.lamp && surf[q * 4 + 3] === (pt.retro ? 255 : pt.coat ? 128 : 0) && kind[q * 4] === depth && kind[q * 4 + 1] === pt.code && (!skinned || bones[q * 4] === bone)) { f = q; break; } }
+        for (; table[h] >= 0; h = (h + 1) & (size - 1)) { const q = table[h]; if (pos[q * 3] === Math.fround(X) && pos[q * 3 + 1] === Math.fround(Y) && pos[q * 3 + 2] === Math.fround(Z) && nrm[q * 3] === nx && nrm[q * 3 + 1] === ny && nrm[q * 3 + 2] === nz && uv[q * 2] === u && uv[q * 2 + 1] === v && col[q * 3] === cr && col[q * 3 + 1] === cg && col[q * 3 + 2] === cb && surf[q * 4] === Math.round(pt.rough * 255) && surf[q * 4 + 2] === pt.lamp && surf[q * 4 + 3] === (pt.retro ? 255 : pt.coat ? 128 : 0) && kind[q * 4] === depth && kind[q * 4 + 1] === pt.code && (!skinned || (bones[q * 4] === bone && bones[q * 4 + 1] === bone2 && share[q * 4 + 1] === part))) { f = q; break; } }
         if (f < 0) {
           f = nv++; table[h] = f; pos[f * 3] = X; pos[f * 3 + 1] = Y; pos[f * 3 + 2] = Z; nrm[f * 3] = nx; nrm[f * 3 + 1] = ny; nrm[f * 3 + 2] = nz; uv[f * 2] = u; uv[f * 2 + 1] = v; col[f * 3] = cr; col[f * 3 + 1] = cg; col[f * 3 + 2] = cb;
           surf[f * 4] = Math.round(pt.rough * 255); surf[f * 4 + 1] = Math.round(pt.metal * 255); surf[f * 4 + 2] = pt.lamp; surf[f * 4 + 3] = pt.retro ? 255 : pt.coat ? 128 : 0;
-          kind[f * 4] = depth; kind[f * 4 + 1] = pt.code; kind[f * 4 + 2] = Math.round(pt.ao * 255); kind[f * 4 + 3] = Math.round(pt.dirt * this.clean * roadDirt(Y, nz, ny) * 255); if (skinned) bones[f * 4] = bone;
+          kind[f * 4] = depth; kind[f * 4 + 1] = pt.code; kind[f * 4 + 2] = Math.round(pt.ao * 255); kind[f * 4 + 3] = Math.round(pt.dirt * this.clean * roadDirt(Y, nz, ny) * 255); if (skinned) { bones[f * 4] = bone; bones[f * 4 + 1] = bone2; share[f * 4] = 255 - part; share[f * 4 + 1] = part; }
         }
         ix[w++] = f;
       }
     }
     const geo = new THREE.BufferGeometry(), put = (n, a, s, z) => geo.setAttribute(n, new THREE.BufferAttribute(a.slice(0, nv * s), s, z));
     put("position", pos, 3, false); put("normal", nrm, 3, true); put("color", col, 3, true); put("aSurf", surf, 4, true); if (!plain) { put("uv", uv, 2, false); put("aFleet", kind, 4, false); }
-    if (skinned) { put("skinIndex", bones, 4, false); const ws = new Uint8Array(nv * 4); for (let i = 0; i < nv; i++) ws[i * 4] = 255; geo.setAttribute("skinWeight", new THREE.BufferAttribute(ws, 4, true)); }
+    if (skinned) { put("skinIndex", bones, 4, false); put("skinWeight", share, 4, true); }
     const index = (list) => new THREE.BufferAttribute(nv < 65536 ? Uint16Array.from(list) : Uint32Array.from(list), 1);
     geo.setIndex(index(ix)); geo.computeBoundingBox(); geo.computeBoundingSphere();
     if (skinned) { // the same corners with fewer triangles, for the distance

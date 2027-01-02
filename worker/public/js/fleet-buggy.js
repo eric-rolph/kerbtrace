@@ -43,6 +43,6 @@ export function marshalBuggy(M, S) {
   beaconPot(M, 0, 1.895, -0.52, AMBER, 2, 0.055, 0.11); both((s) => workLight(M, s * 0.36, 1.835, 0.175, 0.15, 0.07));
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) {
     if (f) M.fine(() => { M.smooth(); const s = x; M.cyl(s * (S.track / 2 - 0.22), S.wheelR, z, 0.035, 0.22, "x", C.chassis, 8); M.tube([[s * 0.36, 0.80, z - 0.04], [s * 0.46, S.wheelR + 0.03, z]], 0.030, C.red, 7); M.flat(); });
-    wheel(M, b, x * S.track / 2, S.wheelR, z, 0.24, { rimR: 0.165, style: "steel", rim: C.rimDark, nuts: 4, lugs: 0 });
+    wheel(M, b, x * S.track / 2, S.wheelR, z, 0.24, { rimR: 0.165, style: "steel", rim: C.rimDark, nuts: 4, tread: "knobbly" });
   }
 }

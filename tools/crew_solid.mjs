@@ -181,7 +181,7 @@ export function depthInVehicle(models, cl, a, v) {
         for (let i = 0; i < P.length; i += 3) {
           const X = M[o] * P[i] + M[o + 4] * P[i + 1] + M[o + 8] * P[i + 2] + M[o + 12] - e[12], Y = M[o + 1] * P[i] + M[o + 5] * P[i + 1] + M[o + 9] * P[i + 2] + M[o + 13] - e[13], Z = M[o + 2] * P[i] + M[o + 6] * P[i + 1] + M[o + 10] * P[i + 2] + M[o + 14] - e[14];
           const d = solid.depth(e[0] * X + e[1] * Y + e[2] * Z, e[4] * X + e[5] * Y + e[6] * Z, e[8] * X + e[9] * Y + e[10] * Z);
-          if (d > best.deep) { best.deep = d; best.what = `${PART[m]}${two ? (s ? " R" : " L") : ""} in ${k ? "the door" : "the body"} of ${v.kind}`; }
+          if (d > best.deep) { best.deep = d; best.at = [e[0] * X + e[1] * Y + e[2] * Z, e[4] * X + e[5] * Y + e[6] * Z, e[8] * X + e[9] * Y + e[10] * Z].map((q) => +q.toFixed(2)); best.what = `${PART[m]}${two ? (s ? " R" : " L") : ""} in ${k ? "the door" : "the body"} of ${v.kind}`; }
         }
       }
     }
