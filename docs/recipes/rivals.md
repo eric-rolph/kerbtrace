@@ -63,7 +63,7 @@ Everybody finished or was out after an accident, nobody was stuck. After these r
 
 Cost of 21 rivals, three runs with other work on the computer, so rather too high: racecraft as before 237 µs a tick; on the full physics 465 µs (18.6 % of a thread), of that kernel 245 µs and drivers 4 µs, together 10 % of a thread. With nothing else running the kernel alone took 167 µs ([SEVERAL-CARS.md](../SEVERAL-CARS.md)).
 
-**Open:** touches are about half of what they were, the target is under 0.1. Nine cars out of 126 on rot-970009 are too many; most lost a wheel at the wall behind a short run-off. Not seen in a browser yet, not with a person in the race.
+**Open:** touches are about half of what they were, the target is under 0.1. Nine cars out of 126 on rot-970009 are too many; most lost a wheel at the wall behind a short run-off. Not seen in a browser yet, not with a person in the race. For online races the plan itself (`solvePace`, `ownPlan` through `lapMsOn`) still uses `**` and `Math.hypot`; only the driver is free of them.
 
 ### Larger grids on the old movement (1 January 2027, rot-916939, five laps, one race each)
 
