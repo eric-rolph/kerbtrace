@@ -75,7 +75,8 @@ export function rowPlan(C, h) {
   // Keep the case at the head. The foot end is the volunteer's way
   // out and the space for the folded board, on either side of an aisle.
   const bagLeft = Math.cos(h.yaw) * s.fx - Math.sin(h.yaw) * s.fz < 0;
-  return h.row = { s, i, x, feet, to, exit, turn, head, foot, bagLeft,
+  const doors = ud?.standDoors, door = doors?.at(s, to);
+  return h.row = { s, i, x, feet, to, exit, turn, head, foot, bagLeft, doors, door,
     release() { close?.(); front?.(); back?.(); release?.(); this.releasePanel?.(); },
   };
 }
@@ -105,7 +106,12 @@ export function rowAccess(d, h) {
   const r = rowPlan(d.crowd, h);
   if (!r) return false;
   for (const w of d.help) {
-    if (!w.on || w.h === h || w.a.stand !== h.stand || (!w.rowDuty && !w.station) || w.phase !== 0) continue;
+    if (!w.on || w.h === h || w.a.stand !== h.stand || (!w.rowDuty && !w.station)) continue;
+    // The two people holding a loaded litter are still at their
+    // posts while they climb. Reserve the flight through the last bag.
+    const row = w.h.row;
+    if (row?.carry && (row.to === r.head || row.to === r.foot)) return false;
+    if (w.phase !== 0) continue;
     if (!w.station && w.h.cared && !w.h.row?.carry) continue;
     const lane = along(r.s, w.a.x, w.a.z);
     if ((Math.abs(lane - r.head) < .77 || Math.abs(lane - r.foot) < .77) &&
@@ -131,7 +137,8 @@ export function rowTeam(d, h, medic, second, bearer) {
       : job === second ? -first : job === medic ? first : 0;
     // Start the two people using the same stair on opposite sides of
     // the landing. The bag goes first, with room to start down.
-    const z = top * s.stepD + (oneSide ? (rank === 2 ? .78 : .24) : job === medic ? .21 : .54);
+    const door = row.doors?.at(s, x);
+    const z = door ? s.depth + .87 + .91 * rank : top * s.stepD + (oneSide ? (rank === 2 ? .78 : .24) : job === medic ? .21 : .54);
     C._standPt(h.stand, x + lane, (top + 1) * s.stepH, z, p);
     const a = C._care(job === bearer ? "MARSHAL" : "MEDIC", p.x, p.y, p.z,
       Math.atan2(-s.fx, -s.fz), 931 + h.slot * 37 + job);
@@ -142,6 +149,7 @@ export function rowTeam(d, h, medic, second, bearer) {
         at.push(w);
         w.rowDuty = job === medic ? "medic" : job === bearer ? "foot" : "head";
         w.rowRank = rank; w.entrance = x;
+        if (door) w.entering = door;
         w.rowWait = rank * (oneSide ? 3.18 : 1.83) + (job === second && rank ? 1.16 : 0);
         if (job === medic) {
           const kit = row.bagLeft ? d.props.BAG_LEFT : d.props.BAG;
@@ -203,7 +211,10 @@ export function tierPanel(d, h) {
 export function returnPanel(d, w, dt) {
   const a = w.a, r = w.h.row, p = w.panel;
   if (!p.returning) {
-    const { s } = r, same = p.lane === r.to, level = same ? p.level : s.tiers - 1;
+    const { s } = r;
+    const occupied = d.help.some(q => q.on && q !== w && q.a.stand === a.stand &&
+      (q.panel?.returning && q.panel.lane === p.lane || q.h !== w.h && q.h.row?.carry && q.h.row.to === p.lane));
+    const same = p.lane === r.to || occupied, level = same ? p.level : s.tiers - 1;
     const offset = same ? Math.sign(p.u - p.lane) * 1.48 : 0;
     const x = p.lane + offset;
     const goal = d.crowd._standPt(a.stand, x, (level + 1) * s.stepH, landing(s, level), {});
@@ -352,6 +363,13 @@ export function leadFromRow(C, h) {
 // Start each separate leg at zero progress so stairWalk can own it.
 export function walkRow(d, w, dt) {
   const a = w.a, C = d.crowd, s = C._stands[a.stand];
+  if (w.entering) {
+    if (depth(s, a.x, a.z) < s.depth - .45) w.entering = null;
+    else {
+      w.h.row.doors.approach(w.entering);
+      if (w.entering.open < 1) return false;
+    }
+  }
   const other = w.yieldTo;
   let wait = false;
   if (other) {
@@ -384,6 +402,11 @@ export function walkRow(d, w, dt) {
     const start = along(s, a.x, a.z), x = along(s, w.gx, w.gz);
     const lane = w.trailing ? w.h.row.to : aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x);
     const points = [];
+    if (w.entering && i === end) {
+      // Top row call. Reach the landing before turning along the
+      // tread, keeping the people against the bench out of the path.
+      points.push(C._standPt(a.stand, lane, (i + 1) * s.stepH, landing(s, i), {}));
+    }
     if (!w.refuge && i === end && (w.seat && !w.seat.calling || w.reserve) && depth(s, w.gx, w.gz) - Math.max(landing(s, end), depth(s, a.x, a.z)) > .18) {
       // Back clear of the footwell before moving past the carrier.
       points.push(C._standPt(a.stand, start, (end + 1) * s.stepH, depth(s, w.gx, w.gz), {}));
@@ -537,7 +560,10 @@ export function carryRow(d, h, head, foot, dt) {
   const t = h.t - b.time, bend = Math.PI * .5 * ease(t / corner);
   const after = Math.max(0, t - corner), advance = .71 * after * ease(after / 1.1);
   const across = b.x + (to - b.x) * ease(h.t / b.time);
-  const z = start + advance, high = end + .64;
+  // Align inside the covered level landing. The following clinician
+  // comes through on the free side of the rear carrier.
+  const high = r.door ? s.depth + .996 : end + .64;
+  const z = r.door ? Math.min(start + advance, high + (turn < 0 ? run : 0)) : start + advance;
   const fz = z + turn * run * Math.sin(bend);
   const fx = across, tx = fx - exit * length * Math.cos(bend);
   const fy = z => floor(s, i) + (Math.min(end, z) - start) * slope;
@@ -553,8 +579,17 @@ export function carryRow(d, h, head, foot, dt) {
   const facing = Math.atan2((fx - tx) * s.rx + (frontZ - backZ) * s.fx,
     (fx - tx) * s.rz + (frontZ - backZ) * s.fz);
   const settle = (r.shift || 0) * (1 - ease(h.t / Math.min(.86, b.time)));
-  carrier(d, lead, r, fx, frontZ + settle, fy(frontZ), facing + Math.PI, t > 0 ? b.first : null, dt);
-  carrier(d, tail, r, tx, backZ + settle, fy(backZ), facing, t > 0 ? b.last : null, dt);
+  let side = 0;
+  if (r.door) {
+    const inside = behind >= high - .0001;
+    b.inside = inside;
+    side = (r.bagLeft ? -.312 : .312) * ease((behind - end) / 1.57);
+    const following = r.following?.on && r.following.h === h && r.following.trailing && !r.arrived;
+    if (t > corner - 1.7 && Math.max(frontZ, backZ) > s.depth - 1.86 && (!inside || following))
+      r.doors.approach(r.door);
+  }
+  carrier(d, lead, r, fx + side, frontZ + settle, fy(frontZ), facing + Math.PI, t > 0 ? b.first : null, dt);
+  carrier(d, tail, r, tx + side, backZ + settle, fy(backZ), facing, t > 0 ? b.last : null, dt);
   const M = head.a, B = foot.a;
   const dx = B.x - M.x, dz = B.z - M.z;
   h.yaw = Math.atan2(dx, dz);
@@ -568,5 +603,5 @@ export function carryRow(d, h, head, foot, dt) {
   r.lift = lift;
   h.lift = .8; h.roll = 0;
   h.y = .5 * (M.y + B.y + .918 * (M.scale + B.scale)) - .92 * k * Math.sin(h.pitch) - h.lift + (turn > 0 ? .434 : .477) * lift;
-  return behind > high;
+  return r.door ? b.inside && r.door.open === 0 : behind > high;
 }

@@ -1300,6 +1300,49 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("uses the same opening as the stair, keeps it clear through the last bag and closes behind", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const doors = cl._amb.userData.standDoors;
+    const h = patient(3, 2.86, 5, 1), entered = new Set(), left = new Set();
+    let exit, closing = 0, waiting = 0;
+    run(cl, ctx, 150, () => {
+      if (!h.on) return false;
+      if (!h.row) return;
+      exit = h.row.door;
+      for (const w of C.help) {
+        if (!w.on || w.h !== h || !w.service || !w.rowDuty || w.reserve) continue;
+        const a = w.a, x = (a.x - s.ox) * s.rx + (a.z - s.oz) * s.rz;
+        const z = (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz - s.depth;
+        const leaving = h.phase === K.CARRY, d = leaving ? exit : doors.at(s, w.entrance);
+        if (Math.abs(z) < .36 && d && Math.abs(x - d.x) < .77) {
+          expect(d.open).toBe(1);
+          expect(Math.abs(x - d.x)).toBeLessThan(.42);
+          (leaving ? left : entered).add(w.rowDuty);
+        }
+        if (leaving && h.row.carry?.inside) {
+          if (!h.row.arrived) { expect(d.open).toBe(1); waiting++; }
+          else if (d.open < 1) { expect(z).toBeGreaterThan(.39); closing++; }
+        }
+      }
+    }, 1 / 30);
+    expect(h.on).toBe(false);
+    expect(entered).toEqual(new Set(["medic", "head", "foot"]));
+    expect(left).toEqual(entered);
+    expect(waiting).toBeGreaterThan(0);
+    expect(closing).toBeGreaterThan(80);
+    expect(exit.open).toBe(0);
+    doors.approach(exit);
+    doors.step(.42);
+    expect(exit.open).toBeCloseTo(.5);
+    cl.reset();
+    expect(doors.moving.size).toBe(0);
+    for (const leaf of exit.leaves) {
+      const { attr, first, count } = leaf.at;
+      expect(attr.array.slice(first, first + count)).toEqual(leaf.closed);
+    }
+    cl.dispose();
+  });
+
   it("stages separate teams and keeps screens out of a multiple casualty response", () => {
     const { cl, ctx, C, patient } = start();
     const cases = [patient(1, -1.4, 6, 1), patient(7, 3.6, 6, 10), patient(6, 8.8, 6, 11),

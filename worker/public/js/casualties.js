@@ -258,7 +258,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.entering = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -304,6 +304,7 @@ export class Casualties {
     this.response.reset(); this._burning = 0;
     for (const h of this.hurt) h.clear();
     C._amb?.userData?.raceDayWorld?.stairs?.reset?.();
+    C._amb?.userData?.standDoors?.reset();
     C._amb?.userData?.crowdSystem?.restorePeople?.();
     for (const w of this.help) {
       if (w.on) {
@@ -337,6 +338,7 @@ export class Casualties {
     }
     for (const f of this.frozen) if (f.a) this._thaw(f, dt);
     if (this.posts) this.posts.step(dt);
+    this.crowd._amb?.userData?.standDoors?.step(dt);
     if (!this.n) { if (this.scene.active && !this.scene.dead) this._over(); return; }
     this._paths = 0;
     if ((this._plan -= dt) <= 0) { this._plan = 0.25; this._organise(); }
@@ -1231,7 +1233,7 @@ export class Casualties {
     if (h.drv) { h.drv.x = h.px; h.drv.z = h.pz; h.drv.done = true; h.drv.doors = false; h.drv.h = null; }
     const C = this.crowd, seen = h.a && h.a.active && C._inView(h.a.x, h.a.y + 1, h.a.z, 130);
     for (const w of this.help) if (w.on && w.h === h) {
-      if (w.job === MEDIC2 || w.job === BEARER || w.job === MEDIC || w.job === KIN) { this._drop(w, !loaded && h.phase >= LOAD || !C._inView(w.a.x, w.a.y + 1, w.a.z, 130)); } else this._leave(w);
+      if (w.job === MEDIC2 || w.job === BEARER || w.job === MEDIC || w.job === KIN || w.trailing) { this._drop(w, !loaded && h.phase >= LOAD || !C._inView(w.a.x, w.a.y + 1, w.a.z, 130)); } else this._leave(w);
     }
     for (const g of [h.kit, h.collar, h.bed, h.belts, h.bagAt, h.helmet]) if (g >= 0) C._freeProp(C._props[g]);
     if (h.phase === CARRY) this.response.transfer(h, this.time);
@@ -2712,13 +2714,20 @@ export class Casualties {
     if (h.row && w.job === WATCH && w.rowDuty === "medic" && h.phase === CARRY && h.row.carry?.clear) {
       if (!w.trailing) {
         const r = h.row, i = r.s.tiers - 1;
-        const exit = this.crowd._aislePt(h.stand, r.to, i, 0, {});
+        const exit = r.door
+          ? this.crowd._standPt(h.stand, r.to + (r.bagLeft ? .245 : -.245), (i + 1) * r.s.stepH, r.s.depth + .44, {})
+          : this.crowd._aislePt(h.stand, r.to, i, 0, {});
+        r.following = w;
         w.gx = exit.x; w.gz = exit.z; w.rowFloor = i;
         w.trailing = true; w.v = 1.07;
       }
       const near = g => g && Math.hypot(g.a.x - a.x, g.a.y - a.y, g.a.z - a.z) < 1.22;
-      if (near(h.who[BEARER]) || near(h.who[MEDIC2])) w.rowWait = .06;
-      if (walkRow(this, w, dt)) w.gyaw = Math.atan2(h.px - a.x, h.pz - a.z);
+      const r = h.row;
+      if (!r.carry.inside && (near(h.who[BEARER]) || near(h.who[MEDIC2]))) w.rowWait = .06;
+      if (!r.arrived && walkRow(this, w, dt)) {
+        w.gyaw = Math.atan2(h.px - a.x, h.pz - a.z);
+        if (r.door) r.arrived = true;
+      }
       this._withBag(w, dt);
       return;
     }
