@@ -41,3 +41,10 @@ On the older circuit, the short test takes manual control on the way into a bend
 - Further past: the display says so, and he comes in again.
 - No automatic brake may hold a car without an end. Behind a car that stands, reversing is always free, and four seconds of throttle let the driver go round it slowly.
 - Online rooms share one protocol, so none of this applies there yet.
+
+## Does the field move like people or like a train?
+
+`worker/test/tyre-warmth.test.js` drives a formation lap and compares the sideways speed of every pair of rivals. 1 means that they move as one; before this was measured it was exactly 1. Now the average is below 0.16.
+
+- One rule that depends only on the time or on the leader moves everybody at once. Give each driver an own delay, rhythm and strength (`tyre-warmth.js`).
+- After a change, `node tools/start_batch.mjs --delayed` and `--size 22 --handover` show whether anybody is touched.
