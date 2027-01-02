@@ -16,6 +16,7 @@ export function freeRails(w) {
   if (a) {
     a.loadingSteps = false;
     if (a.tread) a.tread.pushDoor = 0;
+    if (w.rowDuty && a.tread) a.tread.fixedLift = a.tread.liftingBed = false;
   }
   if (!a?.railGrip) return;
   a.railGrip = null;
@@ -63,6 +64,19 @@ export function foldedGrip(w, m, j, side, weight) {
   const at = i => m[j+i+12] - side * .27 * m[j+i] - .02 * m[j+i+4] - 1.08 * m[j+i+8];
   hold(w, -side, at(0), at(1), at(2), weight, .38);
   w.a.hands = side > 0 ? rightOnly : leftOnly;
+}
+
+// Take the high pole by the knee, walk the palm along it as the
+// litter opens and steady the other handle before changing grip.
+export function guideLitter(w, m, j, side, along) {
+  const t = w.h.t, z = Math.max(-2.17, Math.min(.34, along));
+  const take = ease(t / .39) * ease((2.32 - t) / .57);
+  const next = ease((t - 2.04) / .58) * ease((3.56 - t) / .42);
+  if (!take && !next) return;
+  const at = i => m[j + i + 12] - side * .27 * m[j + i] + .007 * m[j + i + 4] + z * m[j + i + 8] + (i === 1 ? .04 * ease((t - 1.66) / .69) : 0);
+  if (take) hold(w, -side, at(0), at(1), at(2), take, .38);
+  if (next) hold(w, side, at(0), at(1), at(2), next, .42);
+  w.a.hands = (take > next ? -side : side) > 0 ? leftOnly : rightOnly;
 }
 
 // Foot placement and gait can both move the shoulder after the work

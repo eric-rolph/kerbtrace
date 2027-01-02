@@ -4,7 +4,7 @@
 
 import { stairWalk } from "./aisle-walk.js";
 import { STATE } from "./injury.js";
-import { foldedGrip } from "./spectator-boarding.js";
+import { foldedGrip, guideLitter } from "./spectator-boarding.js";
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -195,6 +195,30 @@ export function tierPanel(d, h) {
     }
   }
   return null;
+}
+
+// Carry the folded screen back through the reserved part of its own
+// row. Leave the stretcher aisle clear, even if the crew turns down
+// the stairs before moving up to the exit. A different aisle is free.
+export function returnPanel(d, w, dt) {
+  const a = w.a, r = w.h.row, p = w.panel;
+  if (!p.returning) {
+    const { s } = r, same = p.lane === r.to, level = same ? p.level : s.tiers - 1;
+    const offset = same ? Math.sign(p.u - p.lane) * 1.48 : 0;
+    const x = p.lane + offset;
+    const goal = d.crowd._standPt(a.stand, x, (level + 1) * s.stepH, landing(s, level), {});
+    w.gx = goal.x; w.gz = goal.z; w.rowFloor = level;
+    w.v = 1.09; w.route = null;
+    p.returning = true;
+  }
+  if (!p.parked) p.parked = walkRow(d, w, dt);
+  if (p.parked) {
+    // Wait facing back into the row, with both hands still on the
+    // folded uprights. No part of it should stick out into the aisle.
+    const side = Math.sign(p.u - p.lane), angle = Math.atan2(side * r.s.rx, side * r.s.rz);
+    a.yaw = wrap(a.yaw + clamp(wrap(angle - a.yaw), -2.2 * dt, 2.2 * dt));
+    d.space.body(w.id, a.x, a.z, .31);
+  }
 }
 
 export function rowEntry(d, h, seed, panel = null) {
@@ -428,18 +452,23 @@ export function rowBed(C, h, B, loading, arrived) {
   }
   r.setDown ??= { time: C._time, x: B?.a.x ?? h.px, z: B?.a.z ?? h.pz };
   const drop = ease((C._time - r.setDown.time) / 1.45);
-  const level = loading ? ease((h.t - .82) / 1.04) : 0;
-  const open = loading ? ease((h.t - 1.35) / 1.05) : 0;
+  // Feed the folded end past the knees before opening the handles.
+  // Keep it clear of both boots and under the rising legs.
+  const feed = loading ? ease((h.t - .39) / 1.54) : 0;
+  const level = loading ? ease((h.t - 1.69) / 1.09) : 0;
+  const open = loading ? ease((h.t - 2.19) / .97) : 0;
   const long = (.55 + .45 * open) * k;
   const lateral = (.33 - .036 * drop) * (1 - h.bedAt);
   const start = (r.setDown.x - h.px) * sn + (r.setDown.z - h.pz) * cs;
-  const centre = (start + (1.634 * k - start) * drop) * (1 - open);
+  const centre = (start + (1.634 * k - start) * drop - 1.322 * k * feed) * (1 - open);
   const d = centre + .90 * long;
   const height = .72 + (.267 * k - .72) * drop;
   const y = height + (.115 - height) * level;
   C._placeKit(h.bed, h.px + sn * d + s.fx * lateral, h.y + y, h.pz + cs * d + s.fz * lateral,
     h.yaw, 0, -side * 1.37 * (1 - level), long, (.9 + .1 * open) * k);
-  if (B?.on && !loading) {
+  if (B?.on && loading) {
+    guideLitter(B, C._propArr[bed.kind], bed.idx * 16, side, (1.117 * k - d) / long);
+  } else if (B?.on) {
     const release = ease((C._time - r.setDown.time - 1.45) / .44);
     if (release < 1) foldedGrip(B, C._propArr[bed.kind], bed.idx * 16, side, 1 - release);
   }

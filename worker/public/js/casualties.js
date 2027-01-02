@@ -23,7 +23,7 @@ import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spe
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
 import { EnclosurePosts } from "./spectator-posts.js";
 import { board, carryGrip, carryHeight, CASE_REACH, freeRails, lowerRowCase, startBoarding } from "./spectator-boarding.js";
-import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, rowBed, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
+import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, returnPanel, rowBed, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
 import { drawSheet, freeSheet, laySheet, SHEET_BACK, sitBack } from "./spectator-sheet.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
@@ -343,9 +343,9 @@ export class Casualties {
     for (const h of this.hurt) if (h.on) this._stepHurt(h, dt);
     for (const w of this.help) if (w.on) this._stepHelper(w, dt);
     // Before final arm placement, after the last step along the row.
-    for (const h of this.hurt) if (h.on && h.row && h.bed >= 0 && h.phase < LOAD) {
+    for (const h of this.hurt) if (h.on && h.row && h.bed >= 0 && h.phase <= LOAD) {
       const w = h.who[BEARER];
-      rowBed(this.crowd, h, w, false, w?.phase === DO);
+      rowBed(this.crowd, h, w, h.phase === LOAD, w?.phase === DO);
     }
   }
   /** What lies on them or under them follows the pose they were given this frame. */
@@ -1056,13 +1056,33 @@ export class Casualties {
     if (!B || !M || !B.on || !M.on) { if (h.post) this.posts.cancel(h); if (h.phase !== LIE) { h.phase = LIE; h.lift = 0; h.team = 0; h.bedAt = 0; } return; }
     if (h.phase === LOAD) { // three lift, the fourth pushes the stretcher under from the feet
       const t = h.t; h.bedLong = 1;
-      h.lift = t < 1.1 ? 0.17 * ease(t / 1.1) : t < 2.6 ? 0.17 : 0.17 - 0.05 * ease((t - 2.6) / 0.7);
-      h.bedAt = ease((t - 1.1) / 1.4);
+      if (h.row) {
+        h.lift = .20 * ease(t / 1.02) - .08 * ease((t - 3.18) / .67);
+        h.bedAt = ease((t - 1.32) / 1.22);
+      } else {
+        h.lift = t < 1.1 ? .17 * ease(t / 1.1) : .17 - .05 * ease((t - 2.6) / .7);
+        h.bedAt = ease((t - 1.1) / 1.4);
+      }
       if (h.boardTurn) {
         h.yaw = wrap(h.fyaw + h.boardTurn * ease((t - .74) / 1.54));
         this._box(h);
       }
-      if (t > 3.6) { h.phase = RAISE; h.t = 0; h.riseY = h.y; h.risePitch = h.pitch; this.space.unbox(h.id); this._post(M); this._post(B); const m = h.who[MEDIC]; if (m) this._standBack(m, h.drv ? 1.9 : 1.95); }
+      if (t > (h.row ? 4 : 3.6)) {
+        h.phase = RAISE; h.t = 0; h.riseY = h.y; h.risePitch = h.pitch;
+        this.space.unbox(h.id);
+        if (h.row) {
+          for (const w of [M, B]) {
+            w.sx = w.a.x; w.sz = w.a.z;
+            w.k = w.t = 0;
+            this._target(w);
+          }
+        } else { this._post(M); this._post(B); }
+        const m = h.who[MEDIC];
+        if (m && h.row) {
+          m.sx = m.kx = m.a.x; m.sz = m.kz = m.a.z;
+        }
+        if (m) this._standBack(m, h.drv ? 1.9 : 1.95);
+      }
     } else if (h.phase === RAISE) {
       if (!(M.phase === DO && B.phase === DO)) {
         // An occupied handle delays the lift. Keep the original
@@ -1074,7 +1094,18 @@ export class Casualties {
         h.t = 0; return;
       }
       h.asked = 0;
-      if (!h.drv && !h.confined) {
+      const lift = ease((h.t - (h.row ? 1.55 : .5)) / 1.5);
+      if (h.row) {
+        // Rock back off both knees. The shins clear the end bar before
+        // either foot comes underneath the body. Move forward with the
+        // handles only after they are above knee height.
+        const seat = ease(h.t / .81), load = 1 - ease((h.t - 2.22) / .96);
+        for (const w of [M, B]) {
+          const back = (w === M ? .26 : .35) * load;
+          w.a.x = w.sx + (w.gx - w.sx - Math.sin(w.gyaw) * back) * seat;
+          w.a.z = w.sz + (w.gz - w.sz - Math.cos(w.gyaw) * back) * seat;
+        }
+      } else if (!h.drv && !h.confined) {
         // Adjust stance a few centimetres before lifting. A carrier
         // already within reach must not snap to a pole on the next tick.
         for (const w of [M, B]) {
@@ -1084,12 +1115,12 @@ export class Casualties {
           if (w.a.stand < 0) w.a.y = this.crowd._floor(w.a, w.a.x, w.a.z);
         }
       }
-      h.lift = 0.12 + (0.80 - 0.12) * ease((h.t - 0.5) / 1.5);
+      h.lift = .12 + .68 * lift;
       if (!h.drv && !h.confined) {
         h.y = h.riseY; h.pitch = h.risePitch;
-        carryHeight(h, M.a, B.a, ease((h.t - .5) / 1.5));
+        carryHeight(h, M.a, B.a, lift);
       }
-      if (h.t > 2.3) { h.phase = CARRY; h.t = 0; h.room = 1; h.held = 0;
+      if (h.t > (h.row ? 3.44 : 2.3)) { h.phase = CARRY; h.t = 0; h.room = 1; h.held = 0;
         if (h.row) return;
         if ((h.drv || h.post) && this._vanAt(h, 7.2)) h.leg = 1; else { h.wayAt = 0; this._wayOut(h); }
         if (h.drv && !h.over) for (const w of this.help) if (w.on && w.lent === h.drv && w.no < 2 && w.job === WATCH) { h.who[MEDIC] = w; w.job = MEDIC; w.k = 0; w.phase = DO; w.n = 0; } // the doctor stays with him
@@ -1223,10 +1254,7 @@ export class Casualties {
     if (h.collar >= 0 && a.posed && !a.zeroed) C._placeKit(h.collar, a.fr[HEAD_AT] * 0.55 + a.fr[33] * 0.45, a.fr[HEAD_AT + 1] * 0.55 + a.fr[34] * 0.45 + 0.012, a.fr[HEAD_AT + 2] * 0.55 + a.fr[35] * 0.45, h.yaw, -HALF_PI + h.pitch, 0, a.scale, a.scale);
     if (h.bed >= 0) {
       const B = h.who[BEARER], k = a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
-      if (h.row && h.phase <= LOAD) {
-        if (h.phase === LOAD) rowBed(C, h, B, true, false);
-        return;
-      }
+      if (h.row && h.phase <= LOAD) return;
       if (h.phase >= LOAD && h.phase !== DRAW) { // pushed under from the feet, then it carries them
         const d = 1.95 * (1 - h.bedAt), up = h.phase === LOAD ? Math.min(h.lift, 0.115) : h.lift;
         C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD || h.post && h.phase === SLIDE ? h.roll : 0, k, k);
@@ -2584,7 +2612,8 @@ export class Casualties {
     if (w.pause) recall(this, w);
     this._staffNews(w, h);
     if (w.panel) {
-      const release = this.response.careFirst || h.unsafe || h.phase >= LED || w.job !== SCREEN;
+      const urgent = this.response.careFirst || h.unsafe || w.job !== SCREEN;
+      const release = urgent || h.phase >= LED && !(w.station && h.phase === LOAD);
       if (!release && !w.station && w.phase === DO && !w.panel.spread && !panelFits(this, h, w, a.x, a.z, a.yaw)) {
         const place = choosePanel(this, h, w);
         if (place && w.panel.retry !== true) {
@@ -2599,6 +2628,11 @@ export class Casualties {
         tendPanel(this, w, dt, w.phase === DO && !release);
         if (release) {
           if (w.panel?.spread > 0 && !h.unsafe) return;
+          if (!urgent && w.station && w.panel) {
+            returnPanel(this, w, dt);
+            this._does(w, this.acts.SCREEN);
+            return;
+          }
           lowerPanel(this, w);
           if (this.response.careFirst && !h.unsafe) {
             if (this._station(w)) return;
@@ -2862,7 +2896,7 @@ export class Casualties {
   /** Both hands on the poles of the stretcher. */
   _grip(w, h) {
     if (!h.drv && !h.confined && (h.phase === CARRY || h.phase === RAISE)) {
-      carryGrip(w, h, w.job === MEDIC2, h.phase === CARRY ? 1 : ease(h.t / .45));
+      carryGrip(w, h, w.job === MEDIC2, h.phase === CARRY ? 1 : h.row ? ease((h.t - .88) / .57) : ease(h.t / .45));
       return;
     }
     const a = w.a, end = w.job === BEARER ? -1.29 + 0.06 : 1.33 - 0.06, up = h.phase === LOAD ? 0.1 : -0.02, k = h.a.scale;
@@ -2880,7 +2914,13 @@ export class Casualties {
       w.k = Math.min(1, w.k + dt / 0.8);
       // Make room for the drape at the shoulder. Ease back onto the
       // heels after letting go and before putting a boot down.
-      const clear = h.over && h.row && w.rowDuty === "medic" ? SHEET_BACK * ease((h.cover - .489) / .213) : 0;
+      let clear = 0;
+      if (h.row && w.rowDuty === "medic") {
+        if (h.over) clear = SHEET_BACK * ease((h.cover - .489) / .213);
+        else if (h.phase === LOAD) clear = .083 * ease(h.t / .61);
+      } else if (h.row && h.phase === LOAD && w.rowDuty === "head") {
+        clear = .127 * ease((h.t - .52) / 1.02);
+      }
       const e = ease(w.k), x = w.sx + (w.kx - w.sx) * e - clear * Math.sin(w.gyaw);
       const z = w.sz + (w.kz - w.sz) * e - clear * Math.cos(w.gyaw);
       a.x = x; a.z = z; if (a.stand < 0) a.y = C._floor(a, x, z);
@@ -2892,9 +2932,24 @@ export class Casualties {
     }
     this.space.body(w.id, a.x, a.z, 0.3);
     if (w.job === BEARER || w.job === MEDIC2) { // crouched at the poles, then up together
-      const u = h.phase === RAISE && this._both(h) ? ease((h.t - 0.5) / 1.5) : 0;
-      for (let q = 0; q < NPOSE; q++) P[q] = SQUAT[q] + (CARRYING[q] - SQUAT[q]) * u;
-      this._grip(w, h); this._show(w, dt, 9); return;
+      const u = h.phase === RAISE && this._both(h) ? ease((h.t - (h.row ? 1.55 : .5)) / 1.5) : 0;
+      const crouch = h.row ? ease((h.t - .34) / .84) : 1;
+      for (let q = 0; q < NPOSE; q++) {
+        const down = SUPPORT[q] + (SQUAT[q] - SUPPORT[q]) * crouch;
+        P[q] = down + (CARRYING[q] - down) * u;
+      }
+      if (h.row) {
+        P[SB] = .43 + .836 * crouch - 1.24 * u * u;
+        P[HP] = .33 - .48 * crouch + .19 * u;
+      }
+      this._grip(w, h);
+      if (h.row) {
+        // Both thighs can reach seat height. Stay on the soles during
+        // the squat, even when the hips travel back to balance the load.
+        a.tread.fixedLift = h.t < 2.15;
+        a.tread.liftingBed = h.t >= .87 && h.t < 2.15;
+      }
+      this._show(w, dt, 9); return;
     }
     a.yaw = wrap(a.yaw + wrap(w.gyaw - a.yaw) * (1 - Math.exp(-5 * dt)));
     if (w.job === SCREEN) { this._does(w, act.SCREEN); C._look(a, 0); if (!w.panel && h.phase >= LED) this._standBack(w, 4 + w.u); return; }
@@ -3000,6 +3055,10 @@ export class Casualties {
     }
     if (h.phase === LOAD && (job === MEDIC || job === MEDIC2)) { // hands under the back
       P[SB] = 0.72; P[HP] = 0.2;
+      if (h.row && job === MEDIC) {
+        sitBack(P, ease(h.t / .52));
+        P[SB] += .18 * ease(h.t / .82);
+      }
       if (job === MEDIC) { this._reach(w, h, headLeft, 0.34, own * 0.2, 0.02); this._reach(w, h, -headLeft, -0.12, own * 0.2, 0.02); } else { this._reach(w, h, 1, 0.62, 0.12, 0.06); this._reach(w, h, -1, 0.62, -0.12, 0.06); }
       return;
     }
@@ -3007,7 +3066,7 @@ export class Casualties {
       // Keep the hands near the ankles, then guide the foot end of
       // the board as it slides under the raised legs.
       const slide = h.phase === LOAD ? h.bedAt : 0;
-      P[SB] = .43 + .21 * slide;
+      P[SB] = .43 + (h.phase === LOAD ? .838 * ease((h.t - 1.3) / .98) : 0);
       P[HP] = .33;
       for (const hand of [1, -1])
         this._reach(w, h, hand, -.87 - .25 * slide, -hand * k * (.14 + .13 * slide), .23 - .22 * slide);
