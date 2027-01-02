@@ -3445,6 +3445,14 @@ export class CrowdLife {
       if (a.active && a.cast && a.group === group) this.castRelease(a.gen * 256 + a.i, now);
     }
   }
+  /** Somebody whom nobody has borrowed (any more) stands where a vehicle has to pass: there he goes. False: he is busy with a scene of his own. */
+  castAside(i, x, z) {
+    const a = this._actors[i];
+    if (!a?.active || a.cast || a.taken || a.dodge || a.panicStage || a.attachTo >= 0 || a.stand >= 0 || a.moving) return false;
+    const y = this._floor(a, x, z); if (!Number.isFinite(y)) return false;
+    a.faceMode = FM_MOVE; this._moveTo(a, x, y, z, 1.8);
+    return true;
+  }
   castCount(group) {
     let n = 0;
     if (this._enabled) for (let i = MAX_CROWD; i < MAX_ACTORS; i++) if (this._actors[i].active && this._actors[i].cast && this._actors[i].group === group) n++;
