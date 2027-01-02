@@ -2548,20 +2548,14 @@ static void sDrivetrainAndRearSpin( Vehicle* v, int handbrake, float throttle, f
 		// Track version 3: the motor as a generator on the crank.
 		car2_crank( v, beta, th_eff, rev_cut * sGearTorque( v, rpm_now ) * eng_scale, omega, eb_keep, dt, &t_comb, &t_eb );
 	}
-	// Record the actual demand removed in this step. Take the strongest
-	// intervention across tyre substeps, without feeding it back into motion.
-	if ( v->car != SIM_CAR_FORMULA )
-	{
-		for ( int i = 0; i < 5; ++i )
-		{
-			v->aid_torque[i] = 1.0f;
-		}
-	}
 	const float tc_aim = sAidAim( t->tc_slip, v->aid[1] );
 	if ( tc_aim > 0.0f && v_fwd > 2.5f )
 	{
 		float factor = sAid( b3MaxFloat( v->wheels[2].sigma_x_rel, v->wheels[3].sigma_x_rel ), tc_aim );
-		v->aid_torque[4] = t_comb > 0.0f ? factor : 1.0f;
+		if ( t_comb > 0.0f )
+		{
+			v->aid_torque[4] = b3MinFloat( v->aid_torque[4], factor );
+		}
 		t_comb *= factor;
 	}
 	float t_eng = t_comb + t_eb;
@@ -2870,6 +2864,15 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 		// The brakes grow with the tyre (TYRE2_BRAKE).
 		front_brake *= TYRE2_BRAKE;
 		rear_brake *= TYRE2_BRAKE;
+	}
+	// Record the actual demand removed in this step. Take the strongest
+	// intervention across tyre substeps, without feeding it back into motion.
+	if ( v->car != SIM_CAR_FORMULA )
+	{
+		for ( int i = 0; i < 5; ++i )
+		{
+			v->aid_torque[i] = 1.0f;
+		}
 	}
 	const float abs_aim = sAidAim( t->abs_slip, v->aid[0] );
 	int static_hold = ( brake > 0.1f && chassis_speed < 0.15f && throttle <= 0.05f );
