@@ -112,10 +112,10 @@ function expectQuiet(r) {
 /**
  * Most triangles of a whole vehicle seen from close by: a sixth more than before they got their kit, light bars with single diodes and names (the brief of
  * 31 December allows up to twice as many near by). Since 2 January their axles, springs, brakes and the treads of their tyres are there as well (about 3,000 triangles for a wheel, near by only). The crane truck has more: its hydraulics, axles and chassis are all there to be looked at, there is only one of it, and
- * it is the one vehicle the camera stays beside for minutes. From afar the small things are left out, and then nobody may cost more than he did before.
+ * it is the one vehicle the camera stays beside for minutes. Steering wheels, instruments, switches, door linings and seats (fleet-inside.js) are about 9,000 more, near by only. From afar the small things are left out, and then nobody may cost much more than he did before: a little for mud flaps and rounder wheels, and the two people in the safety car.
  */
-const TRIANGLES = { firePickup: 33000, medicalCar: 34000, ambulance: 32000, rescueTruck: 37500, craneFlatbed: 78500, telehandler: 23500, courseCar: 25500, marshalBuggy: 17000 };
-const AFAR = { firePickup: 18300, medicalCar: 15500, ambulance: 16700, rescueTruck: 20300, craneFlatbed: 26000, telehandler: 12300, courseCar: 13700, marshalBuggy: 8300 };
+const TRIANGLES = { firePickup: 45500, medicalCar: 44500, ambulance: 42500, rescueTruck: 52000, craneFlatbed: 91500, telehandler: 26500, courseCar: 36000, marshalBuggy: 24500 };
+const AFAR = { firePickup: 18700, medicalCar: 15500, ambulance: 16700, rescueTruck: 20300, craneFlatbed: 26700, telehandler: 12900, courseCar: 16400, marshalBuggy: 9500 };
 describe("vehicles", () => {
   it("leaves the ambulance doorway clear when the rear doors swing open", () => {
     const g = vehicleGeometry("ambulance", { skinned: true });

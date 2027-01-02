@@ -51,9 +51,13 @@ await page.waitForTimeout(2500); // the atlas
 const CRANE = { rest: {}, ride: { main: 0.42, jib: -0.42 }, work: { yaw: 1.35, main: 1.0, jib: -1.35, ext: 1.0, legs: 1 }, low: { yaw: 1.5, main: 1.55, jib: -2.35, ext: 0.3, legs: 1 }, far: { yaw: -1.2, main: 0.62, jib: -0.95, ext: 3.4, legs: 1 } };
 const SIZE = { firePickup: [5.5, 1.9], medicalCar: [4.9, 1.7], ambulance: [6, 2.6], rescueTruck: [6.8, 2.8], craneFlatbed: [8.6, 2.9], telehandler: [4.9, 2.1], courseCar: [4.9, 1.5], marshalBuggy: [3, 1.9] };
 /** Cameras by name; L length, H height. */
+const HIP = { firePickup: [0.40, 0.815, 0.12], medicalCar: [0.40, 0.72, 0.12], ambulance: [0.46, 1.11, 1.34], rescueTruck: [0.46, 1.11, 1.52], craneFlatbed: [0.56, 1.39, 3.06], courseCar: [0.37, 0.47, 0.02], telehandler: [0.46, 1.10, -0.10], marshalBuggy: [0.35, 0.72, -0.20] };
 const VIEWS = {
   left: (L, H) => ({ from: [L * 1.75, H * 0.6, 0], at: [0, H * 0.48, 0] }), right: (L, H) => ({ from: [-L * 1.75, H * 0.6, 0], at: [0, H * 0.48, 0] }),
   front: (L, H) => ({ from: [L * 0.95, H * 0.75, L * 1.35], at: [0, H * 0.42, L * 0.06] }), back: (L, H) => ({ from: [-L * 0.95, H * 0.85, -L * 1.35], at: [0, H * 0.42, -L * 0.04] }),
+  flap: (L, H, S) => ({ from: [S.track / 2 + 1.15, 0.62, S.axR - 2.25], at: [S.track / 2, 0.38, S.axR - 0.62], fov: 30 }), flapIn: (L, H, S) => ({ from: [-0.35, 0.34, S.axR - 1.9], at: [S.track / 2 - 0.05, 0.42, S.axR - 0.55], fov: 34 }),
+  // inside, from the eyes of the driver, from above the seats and through the door
+  cabin: (L, H, S, k) => { const [x, y, z] = HIP[k] ?? [0.37, H * 0.45, 0]; return { from: [x, y + 0.66, z - 0.10], at: [x * 0.55, y + 0.20, z + 1.0], fov: 78 }; }, cabinBack: (L, H, S, k) => { const [x, y, z] = HIP[k] ?? [0.37, H * 0.45, 0]; return { from: [-x * 0.3, y + 0.62, z + 0.62], at: [x * 0.4, y + 0.05, z - 0.5], fov: 78 }; }, cabinDoor: (L, H, S, k) => { const [x, y, z] = HIP[k] ?? [0.37, H * 0.45, 0]; return { from: [x + 1.7, y + 0.75, z + 0.75], at: [x, y + 0.05, z + 0.15], fov: 42, doors: [1.1, 1.1] }; },
   under: (L, H) => ({ from: [L * 0.62, 0.16, L * 0.62], at: [0, 0.62, L * 0.22], fov: 32 }), underBack: (L, H) => ({ from: [L * 0.6, 0.18, -L * 0.62], at: [0, 0.60, -L * 0.18], fov: 32 }),
   // the tyres: face and tread of the front one turned out, the tread of the rear one from behind, and the inner walls from the other side of the lorry
   tyre: (L, H, S) => ({ from: [S.track / 2 + 1.05, S.wheelR + 0.30, S.axF + 1.45], at: [S.track / 2, S.wheelR, S.axF], fov: 30, steer: -0.35 }), tyreRear: (L, H, S) => ({ from: [S.track / 2 + 0.75, S.wheelR + 0.05, S.axR - 1.75], at: [S.track / 2, S.wheelR, S.axR], fov: 28 }), tyreInner: (L, H, S) => ({ from: [S.track / 2 - 1.5, 0.16, S.axF + 1.5], at: [S.track / 2, S.wheelR * 0.8, S.axF], fov: 30, steer: 0.30 }),
@@ -68,7 +72,7 @@ for (const kind of kinds) for (const view of views) for (const pose of kind === 
   const [L, H] = SIZE[kind], C = CRANE[pose], j = (y, z, t, py, pz) => [py + (y - py) * Math.cos(t) - (z - pz) * Math.sin(t), pz + (y - py) * Math.sin(t) + (z - pz) * Math.cos(t)];
   // the knuckle and the hook are where the crane holds them
   const el = j(2.44, -0.32, C.main ?? 0, 2.44, 1.98), yaw = C.yaw ?? 0, E = [Math.sin(yaw) * (el[1] - 1.98), el[0], 1.98 + Math.cos(yaw) * (el[1] - 1.98)];
-  const V = view.startsWith("knuckle") && kind === "craneFlatbed" ? { from: [E[0] + Math.cos(yaw) * (view === "knuckleR" ? -2.3 : 2.3) - Math.sin(yaw) * 0.7, E[1] + 0.9, E[2] - Math.sin(yaw) * (view === "knuckleR" ? -2.3 : 2.3) - Math.cos(yaw) * 0.7], at: [E[0], E[1], E[2]], fov: 34 } : CLOSE[kind]?.[view] ?? VIEWS[view]?.(L, H, vehicleSpec(kind)); if (!V) continue;
+  const V = view.startsWith("knuckle") && kind === "craneFlatbed" ? { from: [E[0] + Math.cos(yaw) * (view === "knuckleR" ? -2.3 : 2.3) - Math.sin(yaw) * 0.7, E[1] + 0.9, E[2] - Math.sin(yaw) * (view === "knuckleR" ? -2.3 : 2.3) - Math.cos(yaw) * 0.7], at: [E[0], E[1], E[2]], fov: 34 } : CLOSE[kind]?.[view] ?? VIEWS[view]?.(L, H, vehicleSpec(kind), kind); if (!V) continue;
   let shot = { ...V, crane: CRANE[pose] };
   if (pose !== "rest" && VIEWS[view] && !view.startsWith("knuckle")) { const k = 1.45; shot = { ...shot, from: V.from.map((q, i) => (i === 1 ? q * 1.5 : q * k)), at: [V.at[0] + Math.sin(CRANE[pose].yaw ?? 0) * -1.2, 2.0, V.at[2] + 0.6] }; }
   const tris = await page.evaluate(([k, s]) => window.shoot(k, s), [kind, shot]);
