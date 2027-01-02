@@ -2,6 +2,7 @@
  * fleet-build.js: the cars. fire pickup, medical car and course car stand on the same kind of body: a skinned lower part and a glasshouse.
  * Measures, hinges, bones and wheels come from SPECS in rescue-models.js: people, doors and paths rely on them.
  */
+import { doorInside, strapped } from "./fleet-inside.js";
 import { AMBER, BLUE, C, CLEAR, GREEN, both, clamp, curve, mix, tinted } from "./fleet-kit.js";
 import { LOOK } from "./fleet-look.js";
 import { bag, bottle, dome, hung, jerry, longTools, sandBoards, sceneLight, wedge } from "./fleet-gear.js";
@@ -27,7 +28,7 @@ export function firePickup(M, S) {
   });
   const bonnet = spline([[0.95, 1.248], [1.5, 1.232], [2.0, 1.190], [2.4, 1.125], [2.62, 1.082]]); lid(M, sh, 0.98, bonnet, W, { crest: 0.016 }); apron(M, sh, -1.06, 1.02, W, doors);
   for (const k of [0, 1]) arch(M, sh, k, { w: 0.075, out: 0.034, pt: C.plastic }); rocker(M, sh, 1.13, -0.94, { y0: 0.43, y1: 0.56 });
-  underbody(M, 1.1, 0.34, 0.50, -2.55, 2.45, [{ z: S.axF, r: 0.50 }, { z: S.axR, r: 0.50 }], 0.86); runningGear(M, S, { live: true });
+  underbody(M, 1.1, 0.34, 0.50, -2.55, 2.45, [{ z: S.axF, r: 0.50 }, { z: S.axR, r: 0.62 }], 0.86); runningGear(M, S, { live: true });
   const g = { levels: [{ y: 1.17, zF: 1.135, zR: -1.085, w: 0.888 }, { y: 1.248, zF: 1.050, zR: -1.085, w: 0.872 }, { y: 1.46, zF: 0.780, zR: -1.085, w: 0.818 }, { y: 1.655, zF: 0.520, zR: -1.085, w: 0.756 }, { y: 1.690, zF: 0.470, zR: -1.085, w: 0.742 }], glass: [1, 3], roof: { r: 0.115, crown: 0.028, b: 0.20 }, front: { x: 0.105, z: 0.16 }, rear: { x: 0.05, z: 0.03 }, bow: 0.065, bowR: 0.015, posts: [-0.04, -0.975], post: 0.085, panes: ["door", "door"], pillar: C.blackGloss, doors, paint: () => W, frame: W };
   const up = upper(M, g); M.shell(0);
   if (!M.far) {
@@ -43,7 +44,7 @@ export function firePickup(M, S) {
   sides((f, d, s) => {
     shut(M, f, [[d * 0.98, 1.205], [d * 0.98, 0.562], [d * -0.62, 0.562]]); shut(M, f, [[d * -0.04, 0.562], [d * -0.04, 1.215]]); shut(M, f, [[d * -0.94, 0.88], [d * -0.94, 1.215]]); shut(M, f, [[d * -1.08, 0.92], [d * -1.08, 1.215]]);
     grip(M, f, d * 0.13, 1.112, 0.22); grip(M, f, d * -0.76, 1.112, 0.22);
-    M.decals(3, () => { M.text(f, "FIRE", d * 0.46, 0.755, 0.23, INK, { gap: 2 }); M.text(f, "RESCUE", d * -0.47, 0.775, 0.125, INK, { gap: 1.5 }); M.text(f, "F1", d * 1.28, 0.945, 0.13, INK, { gap: 2 }); M.text(f, LOOK.circuit, d * -1.80, 1.015, 0.060, INK, { gap: 1, fit: 0.86 }); M.text(f, LOOK.service, d * -1.80, 0.955, 0.034, C.letterInk, { gap: 1, fit: 0.80 }); });
+    M.decals(3, () => { M.text(f, "FIRE", d * 0.46, 0.755, 0.23, INK, { gap: 2 }); M.text(f, "RESCUE", d * -0.47, 0.775, 0.125, INK, { gap: 1.5 }); M.text(f, "F1", d * 1.28, 0.945, 0.13, INK, { gap: 2 }); M.text(f, LOOK.circuit, d * -1.80, 1.015, 0.060, INK, { gap: 1, fit: 0.86 }); M.text(f, LOOK.service, d * -1.66, 0.955, 0.034, C.letterInk, { gap: 1, fit: 0.52 }); });
     battenburg(M, f, d > 0 ? -2.42 : 1.95, d > 0 ? -1.95 : 2.42, 0.735, 0.13, ...own.blocks, 0.235);
     mud(M, f, d * 0.80, 0.68, 0.34, 0.24, d); mud(M, f, d * -2.10, 0.70, 0.36, 0.28, d);
     shut(M, f, [[d * -1.32, 1.075], [d * -1.17, 1.075], [d * -1.17, 1.185], [d * -1.32, 1.185]], { closed: true });
@@ -56,7 +57,7 @@ export function firePickup(M, S) {
   both((s) => {
     M.smooth().cyl(s * 0.66, 0.60, 2.72, 0.062, 0.05, "z", C.plastic, 14, { ch: 0.008 }); M.flat(); M.decals(1, () => M.sheet([s * 0.66, 0.60, 2.7465], [1, 0, 0], [0, 1, 0], 0.105, 0.105, C.work, "roundClear"));
     M.smooth().tube([[s * 0.84, 0.49, 1.02], [s * 0.965, 0.44, 0.92], [s * 0.965, 0.44, -0.72], [s * 0.84, 0.49, -0.82]], 0.036, C.plastic, 8); M.flat(); if (!M.far) M.tiled([s * 0.965, 0.4765, 0.10], [0, 0, s], [s, 0, 0], 1.3, 0.05, C.step, "checker", 0.05);
-    mudFlap(M, s * 0.80, 0.30, -1.965, 0.27, 0.32); M.box(s * 0.44, 0.47, 2.79, 0.05, 0.06, 0.07, C.red, { ch: 0.012 });
+    mudFlap(M, s * 0.785, 0.30, -1.965, 0.25, 0.32); mudFlap(M, s * 0.785, 0.30, 1.188, 0.25, 0.24, { up: 0.04 }); M.box(s * 0.44, 0.47, 2.79, 0.05, 0.06, 0.07, C.red, { ch: 0.012 });
   });
   if (!M.far) M.tiled([0, 0.6845, -2.71], [-1, 0, 0], [0, 0, 1], 1.5, 0.10, C.step, "checker", 0.10);
   M.flat().box(0, 0.655, 2.775, 0.54, 0.13, 0.05, C.chassis, { ch: 0.01 }); M.smooth().cyl(0, 0.660, 2.795, 0.045, 0.30, "x", C.rope, 12); M.flat(); both((s) => M.box(s * 0.185, 0.660, 2.79, 0.05, 0.11, 0.09, C.ink, { ch: 0.012 }));
@@ -75,13 +76,13 @@ export function firePickup(M, S) {
     M.decals(1, () => M.sheet([-0.36, 1.05, -2.2915], [-1, 0, 0], [0, 1, 0], 0.34, 0.20, C.louvrePic, "louvre", { crop: [0, 0, 0.21, 1] })); M.smooth(); for (const s of [1, -1]) M.tube([[-0.36 + s * 0.31, 0.88, -1.84], [-0.36 + s * 0.31, 1.40, -1.84], [-0.36 + s * 0.31, 1.40, -2.40], [-0.36 + s * 0.31, 0.88, -2.40]], 0.016, C.ink, 6); M.tube([[-0.67, 1.40, -2.40], [-0.05, 1.40, -2.40]], 0.016, C.ink, 6);
     M.cyl(-0.18, 1.10, -2.36, 0.045, 0.10, "z", C.alu, 12, { ch: 0.008 }); M.cyl(-0.54, 1.10, -2.36, 0.045, 0.10, "z", C.alu, 12, { ch: 0.008 }); M.tube([[-0.18, 1.10, -2.41], [-0.10, 1.09, -2.50], [0.02, 1.0, -2.48], [0.06, 0.88, -2.36]], 0.030, C.hoseRed, 6);
   }
-  M.smooth().cyl(0.33, 1.60, -1.50, 0.10, 0.46, "x", C.ink, 12); if (M.far) M.cyl(0.33, 1.60, -1.50, 0.25, 0.44, "x", C.hose, 10); else { for (let k = 0; k < 6; k++) M.round().lathe(0.33 - 0.1925 + k * 0.077, 1.60, -1.50, "x", [[0.228, -0.0395], [0.258, 0], [0.228, 0.0395]], 14, C.hose); }
+  M.smooth().cyl(0.33, 1.60, -1.50, 0.235, 0.46, "x", C.ink, 16); if (M.far) M.cyl(0.33, 1.60, -1.50, 0.25, 0.44, "x", C.hose, 10); else { for (let k = 0; k < 6; k++) M.round().lathe(0.33 - 0.1925 + k * 0.077, 1.60, -1.50, "x", [[0.228, -0.0395], [0.258, 0], [0.228, 0.0395]], 14, C.hose); }
   for (const x of [0.33 - 0.25, 0.33 + 0.25]) { M.smooth().lathe(x, 1.60, -1.50, "x", [[0.302, -0.010], [0.330, 0], [0.302, 0.010]], 18, C.alu); M.flat(); if (!M.far) for (let k = 0; k < 3; k++) M.box(x, 1.60, -1.50, 0.012, 0.60, 0.032, C.alu, { rx: (k * Math.PI) / 3 }); }
   M.flat().box(0.33, 1.47, -1.50, 0.62, 0.05, 0.30, C.ink, { ch: 0.01 }); both((s) => M.box(0.33 + s * 0.285, 1.53, -1.50, 0.02, 0.17, 0.10, C.ink));
   extinguisher(M, 0.20, 0.84, -2.36); extinguisher(M, 0.43, 0.84, -2.36); extinguisher(M, 0.66, 0.84, -2.36); if (!M.far) { M.box(0.43, 1.06, -2.452, 0.68, 0.035, 0.012, C.ink); cones(M, 0.50, 0.84, -1.95, 3, 0.9); }
   if (!M.far) {
     M.decals(1, () => M.tiled([0, 1.450, -1.118], [-1, 0, 0], [0, 1, 0], 1.36, 0.40, C.guard, "mesh", 0.0385 * 2)); sandBoards(M, -0.800, 1.15, -1.90, 1.22, 0.30); longTools(M, 0.795, 1.275, -1.30, -2.28); jerry(M, 0.06, 0.845, -1.95); wedge(M, 0.72, 1.085, -1.30, 1); wedge(M, 0.72, 1.085, -1.56, 1);
-    M.smooth(); both((s) => M.tube([[s * 0.60, 1.05, -2.50], [s * 0.62, 1.195, -2.585], [s * 0.625, 1.205, -2.660], [s * 0.62, 1.10, -2.690], [s * 0.58, 0.80, -2.705], [s * 0.40, 0.66, -2.790], [s * 0.24, 0.50, -2.785]], 0.020, C.strapGreen, 5, "strap")); M.flat(); // ready for whoever has to pull a car
+    M.smooth(); both((s) => M.tube([[s * 0.60, 1.05, -2.50], [s * 0.62, 1.195, -2.585], [s * 0.625, 1.205, -2.660], [s * 0.62, 1.10, -2.690], [s * 0.58, 0.80, -2.705], [s * 0.40, 0.64, -2.788], [s * 0.16, 0.50, -2.786], [s * 0.04, 0.44, -2.760]], 0.020, C.strapGreen, 5, "strap")); M.flat(); // ready for whoever has to pull a car
     M.fine(() => { M.smooth().tube([[-0.10, 0.655, 2.835], [0, 0.615, 2.845], [0.05, 0.64, 2.84]], 0.012, C.steel, 5); M.flat().box(0.09, 0.655, 2.838, 0.06, 0.05, 0.025, C.red, { ch: 0.01 }); }); both((s) => sceneLight(M, s * 0.40, 1.800, -1.158, 0.24, 0));
   }
   // roll frame, lamps, light bar
@@ -103,7 +104,7 @@ export function medicalCar(M, S) {
   const plan = (z) => (z > 1.1 ? 1 - 0.050 * ((z - 1.1) / 0.9) ** 2 : z < -1.2 ? 1 - 0.040 * ((-1.2 - z) / 0.8) ** 2 : 1), hip = (z, a) => 0.010 * Math.exp(-(((z - a) / 0.50) ** 2)), hw = (y, z) => side(y) * plan(z) + (hip(z, S.axF) + hip(z, S.axR)) * clamp((y - 0.4) * 3, 0, 1);
   const top = spline([[-2.0, 1.092], [-1.0, 1.102], [1.05, 1.105], [1.5, 1.085], [2.0, 1.030]]), low = spline([[-2.0, 0.40], [-1.0, 0.36], [1.0, 0.36], [2.0, 0.30]]), line = spline([[-2.0, 0.945], [0, 0.930], [1.2, 0.918], [2.0, 0.880]]);
   const doors = [{ front: 1.04, rear: -0.03, y: 0.50, row: 1, left: 5, right: 6, pane: 0 }, { front: -0.03, rear: -0.92, y: 0.50, row: 1, left: 7, right: 8, pane: 1 }], W = C.white, MED = tinted(LOOK.medical, { rough: 0.35 }); M.zones = doors;
-  const lamp = [0.35, 1.18], tail = [0.18, 1.30], F = 2.0, B = -2.0, holes = (j, u) => (j >= 3 && j < 6 && ((u > F + lamp[0] && u < F + lamp[1]) || u > F + lamp[1] || (u < B - tail[0] && u > B - tail[1]))) || (j === 1 && u > F + 1.18);
+  const lamp = [0.35, 1.18], tail = [0.18, 1.00], F = 2.0, B = -2.0, holes = (j, u) => (j >= 3 && j < 6 && ((u > F + lamp[0] && u < F + lamp[1]) || u > F + lamp[1] || (u < B - tail[0] && u > B - tail[1]))) || (j === 1 && u > F + 1.18);
   const sh = shell(M, {
     hw, rx: (u) => (u > F ? mix(0.05, 0.10, clamp(u - F, 0, 1)) : 0.05), ry: (u) => (u > F ? 0.050 : 0.035), z: [2.0, 1.55, 1.32, 1.04, 0.52, -0.03, -0.48, -0.92, -1.18, -1.40, -1.62, -2.0], arches: [{ z: S.axF, y: 0.39, r: 0.44, m: 0.012, mr: 0.05 }, { z: S.axR, y: 0.39, r: 0.44, m: 0.005, mr: 0.03 }], doors, frame: W,
     rows: (z) => { const t = top(z) - 0.035, l = line(z); return [low(z), 0.50, 0.68, 0.856, l, l + 0.024, t]; },
@@ -113,8 +114,8 @@ export function medicalCar(M, S) {
   });
   const bonnet = spline([[1.04, 1.128], [1.5, 1.112], [2.0, 1.050], [2.4, 0.875]]); lid(M, sh, 1.04, bonnet, W); apron(M, sh, B - 2, 1.10, W, doors);
   for (const k of [0, 1]) arch(M, sh, k, { w: 0.050, out: 0.012, pt: C.plastic }); rocker(M, sh, 1.10, -0.915, { y0: 0.33, y1: 0.50 });
-  underbody(M, 1.1, 0.22, 0.38, -2.28, 2.24, [{ z: S.axF, r: 0.47 }, { z: S.axR, r: 0.47 }], 0.86); runningGear(M, S);
-  const g = { levels: [{ y: 1.07, zF: 1.225, zR: -2.385, w: 0.895 }, { y: 1.128, zF: 1.145, zR: -2.365, w: 0.885 }, { y: 1.37, zF: 0.805, zR: -2.285, w: 0.827 }, { y: 1.598, zF: 0.475, zR: -2.165, w: 0.750 }, { y: 1.632, zF: 0.420, zR: -2.14, w: 0.736 }], glass: [1, 3], roof: { r: 0.105, crown: 0.028 }, front: { x: 0.105, z: 0.16 }, rear: { x: 0.12, z: 0.17 }, bow: 0.07, rearGlass: C.tint, posts: [-0.03, -0.98], post: 0.085, panes: ["door", "door", "glass"], pillar: C.blackGloss, doors, paint: () => W, frame: W };
+  underbody(M, 1.1, 0.22, 0.38, -2.28, 2.24, [{ z: S.axF, r: 0.47 }, { z: S.axR, r: 0.58 }], 0.86); runningGear(M, S);
+  const g = { levels: [{ y: 1.07, zF: 1.225, zR: -2.385, w: 0.895 }, { y: 1.128, zF: 1.145, zR: -2.365, w: 0.885 }, { y: 1.37, zF: 0.805, zR: -2.285, w: 0.827 }, { y: 1.598, zF: 0.475, zR: -2.165, w: 0.750 }, { y: 1.632, zF: 0.420, zR: -2.14, w: 0.736 }], glass: [1, 3], roof: { r: 0.105, crown: 0.028 }, front: { x: 0.105, z: 0.16 }, rear: { x: 0.22, z: 0.30 }, bow: 0.07, rearGlass: C.tint, posts: [-0.03, -0.98], post: 0.085, panes: ["door", "door", "glass"], pillar: C.blackGloss, doors, paint: () => W, frame: W };
   const up = upper(M, g); M.shell(0);
   if (!M.far) {
     cabin(M, S, { w: 0.86, wf: 0.84, fire: 1.12, dash: { z: 0.85, y: 1.035, h: 0.21 }, foot: [1.13, 1.118], back: -1.12, wall: 0, belt: 1.10, frame: W, drive: 1, wheelBox: [-0.95, 0.88, 0.60], crew: "medic", cap: "hair" });
@@ -147,9 +148,9 @@ export function medicalCar(M, S) {
     mud(M, f, d * 0.83, 0.62, 0.42, 0.24, d); mud(M, f, d * -1.93, 0.56, 0.22, 0.24, d); if (s < 0) shut(M, f, [[-1.62, 0.955], [-1.47, 0.955], [-1.47, 1.065], [-1.62, 1.065]], { closed: true });
   });
   shut(M, "H", [[-0.80, -1.16], [-0.785, -1.60], [-0.75, -1.95], [-0.68, -2.14], [-0.56, -2.22], [-0.30, -2.26], [0.30, -2.26], [0.56, -2.22], [0.68, -2.14], [0.75, -1.95], [0.785, -1.60], [0.80, -1.16]], { miss: 1.0 }); M.decals(3, () => M.text("H", "MEDICAL", 0, -1.80, 0.17, MED, { miss: 1.08, gap: 2, cut: 2 })); M.decals(3, () => { M.text("T", "M1", 0, -1.22, 0.46, MED, { miss: 1.65, gap: 4 }); M.text("B", "MEDICAL CAR", 0, 0.975, 0.052, MED, { miss: 2.38, gap: 2 }); });
-  both((s) => { flasher(M, s * 0.33, 0.585, 2.415, 0.15, 0.036, BLUE, s > 0 ? 0 : 1); M.smooth().tube([[s * 0.655, 1.70, 0.08], [s * 0.675, 1.765, -0.02], [s * 0.665, 1.775, -0.9], [s * 0.65, 1.755, -1.72], [s * 0.63, 1.69, -1.84]], 0.015, C.blackGloss, 6); M.flat(); mudFlap(M, s * 0.82, 0.27, -1.84, 0.22, 0.22); M.smooth().cyl(s * 0.52, 0.33, -2.36, 0.040, 0.12, "z", C.chrome, 10, { cap: C.well, ch: 0.004 }); M.flat(); });
-  chevrons(M, 0, 0.70, 0.645, 0.785, C.reflRed, C.reflYellow, { miss: 2.40, size: 0.10 }); shut(M, "B", [[-0.72, 1.05], [-0.72, 0.632], [0.72, 0.632], [0.72, 1.05]], { miss: 2.38 }); M.onPlane(2.424, () => numberPlate(M, "B", 0, 0.90, "M1")); M.onPlane(2.446, () => numberPlate(M, "F", 0, 0.435, "M1")); M.box(0, 0.435, 2.425, 0.48, 0.12, 0.036, C.ink, { skip: "Z" });
-  M.flat().box(0, 1.690, -2.09, 1.12, 0.032, 0.22, C.blackGloss, { ch: 0.012 }); M.box(0, 1.695, -2.205, 0.40, 0.020, 0.012, C.lensRed); aerial(M, 0.30, 1.735, -1.62, 0.16); aerial(M, -0.30, 1.735, -1.50, 0.34); dome(M, 0, 1.69, 0.14);
+  both((s) => { flasher(M, s * 0.33, 0.585, 2.415, 0.15, 0.036, BLUE, s > 0 ? 0 : 1); M.smooth().tube([[s * 0.655, 1.70, 0.08], [s * 0.675, 1.765, -0.02], [s * 0.665, 1.775, -0.9], [s * 0.65, 1.755, -1.72], [s * 0.63, 1.69, -1.84]], 0.015, C.blackGloss, 6); M.flat(); mudFlap(M, s * 0.785, 0.27, -1.84, 0.23, 0.22); M.smooth().cyl(s * 0.52, 0.33, -2.36, 0.040, 0.12, "z", C.chrome, 10, { cap: C.well, ch: 0.004 }); M.flat(); });
+  chevrons(M, 0, 0.70, 0.645, 0.785, C.reflRed, C.reflYellow, { miss: 2.40, size: 0.10 }); shut(M, "B", [[-0.62, 1.05], [-0.62, 0.632], [0.62, 0.632], [0.62, 1.05]], { miss: 2.38 }); M.onPlane(2.424, () => numberPlate(M, "B", 0, 0.90, "M1")); M.onPlane(2.446, () => numberPlate(M, "F", 0, 0.435, "M1")); M.box(0, 0.435, 2.425, 0.48, 0.12, 0.036, C.ink, { skip: "Z" });
+  M.flat().box(0, 1.672, -2.09, 1.12, 0.032, 0.22, W, { ch: 0.012 }); M.box(0, 1.695, -2.205, 0.40, 0.020, 0.012, C.lensRed); aerial(M, 0.30, 1.735, -1.62, 0.16); aerial(M, -0.30, 1.735, -1.50, 0.34); dome(M, 0, 1.69, 0.14);
   lightBar(M, 1.785, -0.18, 1.18, [AMBER, BLUE, AMBER, GREEN, AMBER, BLUE, AMBER]); mirrorPod(M, doors[0], 0.895, 1.215, 0.86, { w: 0.19, pt: W, n: 18 });
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.255, { rimR: 0.262, rim: C.rim, tread: "touring" });
 }
@@ -168,12 +169,16 @@ export function courseCar(M, S) {
     tail: { c: B, z: -2.375, flat: 0.68, bow: 0.050, k: 0.80, prof: spline([[0.25, -0.035], [0.45, 0.012], [0.62, 0.015], [0.75, 0.0], [0.92, 0.008]]), ts: [0.14, 0.40, 0.70, 1, 1.5, 2], rows: [[0.27, 0.27, 0.27], [0.36, 0.36, 0.36], [0.52, 0.52, 0.52], [0.63, 0.63, 0.63], [0.735, 0.735, 0.735], [0.835, 0.835, 0.835], [0.853, 0.853, 0.853], [0.905, 0.900, 0.898]] },
     paint: (i, j, q) => (!M.far && ((j === 4 && q.u > F + lamp[0] && q.u < F + lamp[1]) || (j === 1 && (q.u > F + 0.60 || (q.u > F + 0.24 && q.u < F + 0.42))) || (j === 4 && q.u < B - tail[0] && q.u > B - tail[1])) ? null : q.arch ? W : j === 0 || (j === 1 && q.u < B) ? C.blackGloss : W),
   });
-  const bonnet = spline([[0.95, 0.962], [1.5, 0.925], [1.96, 0.824], [2.2, 0.718], [2.38, 0.604]]); lid(M, sh, 1.02, bonnet, W, { crest: 0.006 }); lid(M, sh, -1.39, spline([[-2.38, 0.955], [-2.0, 1.012], [-1.3, 1.020]]), W, { dir: -1, crest: 0.004 }); apron(M, sh, -1.42, 1.06, W);
-  arch(M, sh, 0, { w: 0.052, out: 0.024, pt: W }); arch(M, sh, 1, { w: 0.056, out: 0.026, pt: W }); rocker(M, sh, 1.04, -0.965, { y0: 0.175, y1: 0.292, out: 0.022, pt: C.blackGloss }); underbody(M, 1.1, 0.15, 0.30, -2.2, 2.15, [{ z: S.axF, r: 0.42 }, { z: S.axR, r: 0.42 }], 0.82); runningGear(M, S, { top: 0.30 });
+  const bonnet = spline([[0.95, 0.962], [1.5, 0.925], [1.96, 0.824], [2.2, 0.718], [2.38, 0.604]]); lid(M, sh, 1.02, bonnet, W, { crest: 0.006 }); lid(M, sh, -1.39, spline([[-2.38, 0.945], [-2.0, 0.975], [-1.3, 0.950]]), W, { dir: -1, crest: 0.004 }); apron(M, sh, -1.42, 1.06, W);
+  arch(M, sh, 0, { w: 0.052, out: 0.024, pt: W }); arch(M, sh, 1, { w: 0.056, out: 0.026, pt: W }); rocker(M, sh, 1.04, -0.965, { y0: 0.175, y1: 0.292, out: 0.022, pt: C.blackGloss }); underbody(M, 1.1, 0.15, 0.225, -2.2, 2.15, [{ z: S.axF, r: 0.42 }, { z: S.axR, r: 0.42 }], 0.82); runningGear(M, S, { top: 0.30 });
   const g = { levels: [{ y: 0.885, zF: 1.180, zR: -1.985, w: 0.862 }, { y: 0.955, zF: 1.055, zR: -1.850, w: 0.846 }, { y: 1.12, zF: 0.760, zR: -1.560, w: 0.784 }, { y: 1.272, zF: 0.465, zR: -1.255, w: 0.712 }], glass: [1, 3], roof: { r: 0.115, crown: 0.030, f: 2.4, b: 2.4 }, front: { x: 0.12, z: 0.20 }, rear: { x: 0.15, z: 0.26 }, bow: 0.075, rearGlass: C.tint, posts: [-0.18], post: 0.085, panes: ["glass", "glass"], pillar: C.blackGloss, paint: () => W, frame: W }, up = upper(M, g); M.shell(0);
   if (!M.far) {
     cabin(M, S, { w: 0.80, wf: 0.76, fire: 1.12, dash: { z: 0.62, y: 0.880, h: 0.24 }, foot: [1.06, 0.950], back: -1.50, wall: 0, belt: 0.94, frame: W, drive: 1, reach: 0.40, reachY: 0.34, tilt: 0.36, wheelR: 0.175, hump: 0.2 });
     M.flat().sheet([0, 0.86, -1.62], [1, 0, 0], [0, 0.10, -1], 1.52, 0.70, C.carpet); M.quad([-0.80, 0.24, -1.30], [0.80, 0.24, -1.30], [0.78, 0.86, -1.30], [-0.78, 0.86, -1.30], C.carpet); both((s) => { const q = [[s * 0.80, 0.24, 1.0], [s * 0.80, 0.24, -1.5], [s * 0.84, 0.90, -1.5], [s * 0.84, 0.90, 1.0]]; if (s > 0) q.reverse(); M.quad(...q, C.dashLow); });
+    doorInside(M, { left: 0, right: 0 }, 0.800, 0.30, 0.90, -0.14, 0.96);
+    // a hoop behind the seats with its stays: it goes as fast as it can, in front of the whole field
+    M.smooth().tube([[-0.66, 0.24, -0.50], [-0.665, 0.84, -0.50], [-0.645, 0.94, -0.50], [-0.535, 1.265, -0.50], [-0.45, 1.315, -0.50], [0.45, 1.315, -0.50], [0.535, 1.265, -0.50], [0.645, 0.94, -0.50], [0.665, 0.84, -0.50], [0.66, 0.24, -0.50]], 0.021, C.satin, 12); M.tube([[-0.64, 0.80, -0.50], [0.64, 0.80, -0.50]], 0.019, C.satin, 10); both((s) => M.tube([[s * 0.46, 1.305, -0.50], [s * 0.52, 0.88, -1.28]], 0.019, C.satin, 10)); M.flat();
+    { const d = S.entry.doors[0], [hx, hy, hz] = d.hip, R = 0.175; strapped(M, d.hip, d.lean, [[hx + R * 0.95, hy + 0.37, hz + 0.40], [hx - R * 0.95, hy + 0.37, hz + 0.40]], [0.90, 0.32], C.overall, C.helmetA); strapped(M, [-hx, hy, hz], d.lean, [[-hx + 0.09, hy + 0.17, hz + 0.27], [-hx - 0.09, hy + 0.17, hz + 0.27]], [0.86, 0.31], C.overall, C.helmetB); M.box(-hx, hy + 0.165, hz + 0.30, 0.24, 0.006, 0.17, C.blackGloss, { rx: -0.35, ch: 0.002 }); M.box(-hx, hy + 0.1695, hz + 0.299, 0.21, 0.001, 0.14, C.lcd, { rx: -0.35 }); }
     // slim lamps, a wide mouth with a net of bars, a band of light across the tail
     headLamp(M, sh, [sh.i(F + lamp[1]), sh.i(F + lamp[0]), 4, 5], { depth: 0.085, trim: false, bowls: [[0.20, 0.46, 0.026, 0.62], [0.40, 0.48, 0.026, 0.62], [0.60, 0.50, 0.026, 0.62]], strips: [[0.05, 0.90, 0.95, 0.90, 0.010, C.drl], [0.76, 0.46, 0.93, 0.50, 0.026, C.amberIn, 0.015]] });
     grille(M, sh, [sh.i(F + 2), sh.i(F + 0.60), 1, 2], { n: 4, h: 0.013, depth: 0.12, back: 0.030, pt: C.slats, frame: C.aluDull, fw: 0.022, posts: 3 });
@@ -189,11 +194,11 @@ export function courseCar(M, S) {
   shut(M, "H", [[-0.76, -1.16], [-0.74, -1.60], [-0.68, -1.95], [-0.56, -2.13], [-0.30, -2.20], [0.30, -2.20], [0.56, -2.13], [0.68, -1.95], [0.74, -1.60], [0.76, -1.16]], { miss: 0.85 }); M.decals(3, () => { M.text("H", "SAFETY", 0, -1.90, 0.19, INK, { miss: 0.85, gap: 2, cut: 3, cutV: 3, lift: 0.005 }); M.text("T", "S1", 0, -0.98, 0.40, INK, { miss: 1.33, gap: 4 }); }); if (!M.far) both((s) => { M.decals(2, () => M.patch("H", [[s * 0.30, -1.62], [s * 0.56, -1.56], [s * 0.56, -1.44], [s * 0.30, -1.50]], tinted(C.black, { rough: 0.6 }), { cut: 2, miss: 0.86 })); M.frame("H", [[s * 0.30, -1.62], [s * 0.56, -1.56], [s * 0.56, -1.44], [s * 0.30, -1.50]], 0.012, 0.010, C.blackGloss, { miss: 0.86, step: 0.3 }); });
   both((s) => {
     flasher(M, s * 0.34, 0.462, 2.385, 0.15, 0.03, AMBER, s > 0 ? 0 : 1);
-    M.flat().box(s * 0.52, 1.09, -2.16, 0.022, 0.24, 0.12, C.blackGloss, { tz: 0.8, dz: -0.06 }); M.box(s * 0.80, 1.235, -2.24, 0.016, 0.13, 0.32, C.blackGloss, { ch: 0.005 }); M.smooth().lathe(s * 0.44, 0.33, -2.44, "z", [[0.036, 0.10], [0.036, 0.004], [0.046, 0], [0.050, 0.02], [0.050, 0.12]], 16, C.chrome); M.cyl(s * 0.44, 0.33, -2.36, 0.040, 0.02, "z", C.well, 12); M.flat();
+    M.flat().box(s * 0.52, 1.09, -2.16, 0.022, 0.24, 0.12, C.blackGloss, { tz: 0.8, dz: -0.06 }); M.box(s * 0.80, 1.235, -2.24, 0.016, 0.13, 0.32, C.blackGloss, { ch: 0.005 }); M.smooth().lathe(s * 0.44, 0.33, -2.44, "z", [[0.036, 0.10], [0.036, 0.004], [0.046, 0], [0.050, 0.02], [0.050, 0.12]], 16, C.chrome); M.cyl(s * 0.44, 0.33, -2.420, 0.037, 0.012, "z", C.well, 12); M.flat();
   });
-  bumper(M, 2.45, 0.150, 0.190, 0.88, 0.58, C.blackGloss, 1, 0.14); M.flat().box(0, 0.30, -2.36, 1.16, 0.18, 0.10, C.blackGloss, { ch: 0.02 }); for (let k = -2; k <= 2; k++) M.box(k * 0.17, 0.25, -2.40, 0.016, 0.15, 0.12, C.blackGloss);
+  bumper(M, 2.45, 0.150, 0.215, 0.88, 0.58, C.blackGloss, 1, 0.14); M.flat().box(0, 0.30, -2.36, 1.16, 0.18, 0.10, C.blackGloss, { ch: 0.02 }); for (let k = -2; k <= 2; k++) M.box(k * 0.17, 0.25, -2.40, 0.016, 0.15, 0.12, C.blackGloss);
   M.box(0, 1.235, -2.24, 1.60, 0.028, 0.28, C.blackGloss, { ch: 0.008, rx: -0.12 }); numberPlate(M, "B", 0, 0.60, "S1", { miss: 2.38 }); M.onPlane(2.394, () => chevrons(M, 0.27, 0.62, 0.52, 0.62, C.reflOrange, C.reflYellow, { size: 0.10 })); shut(M, "B", [[-0.86, 0.72], [0.86, 0.72]], { miss: 2.38 }); shut(M, "B", [[-0.60, 0.93], [-0.60, 0.72]], { miss: 2.38 }); shut(M, "B", [[0.60, 0.93], [0.60, 0.72]], { miss: 2.38 });
   lightBar(M, 1.455, -0.30, 1.12, [AMBER, AMBER, GREEN, CLEAR, GREEN, AMBER, AMBER], { d: 0.24 }); aerial(M, 0.42, 1.355, -0.98, 0.12); aerial(M, -0.42, 1.355, -0.98, 0.12); dome(M, 0, 1.335, 0.06, 0.042);
-  if (!M.far) M.onPlane(2.394, () => { M.decals(1, () => M.rect("B", 0, 0.778, 0.86, 0.082, tinted(C.black, { rough: 0.25 }), { lift: 0.002 })); M.decals(3, () => M.text("B", "SAFETY CAR", 0, 0.752, 0.054, C.ledText, { gap: 3, lift: 0.004 })); }); M.fine(() => { M.smooth().tube([[0.50, 0.21, 2.33], [0.50, 0.215, 2.47], [0.50, 0.185, 2.49], [0.50, 0.175, 2.36]], 0.012, C.red, 5); M.flat(); }); mirrorPod(M, { left: 0, right: 0 }, 0.868, 1.020, 0.74, { w: 0.180, h: 0.115, deep: 0.13, arm: 0.105, drop: 0.030, pt: W });
+  if (!M.far) M.onPlane(2.394, () => { M.decals(1, () => M.rect("B", 0, 0.778, 0.86, 0.082, tinted(C.black, { rough: 0.25 }), { lift: 0.002 })); M.decals(3, () => M.text("B", "SAFETY CAR", 0, 0.752, 0.054, C.ledText, { gap: 3, lift: 0.004 })); }); M.fine(() => { M.flat().box(0.50, 0.212, 2.440, 0.034, 0.004, 0.110, C.red); M.box(0.50, 0.1905, 2.494, 0.034, 0.045, 0.004, C.red); M.box(0.50, 0.170, 2.450, 0.034, 0.004, 0.090, C.red); M.smooth().cyl(0.50, 0.216, 2.395, 0.008, 0.006, "y", C.satin, 10); M.flat(); }); mirrorPod(M, { left: 0, right: 0 }, 0.868, 1.020, 0.74, { w: 0.180, h: 0.115, deep: 0.13, arm: 0.105, drop: 0.030, pt: W });
   for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.265, { rimR: 0.248, rim: C.rimDark, tread: "sport" });
 }
