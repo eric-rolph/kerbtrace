@@ -337,6 +337,7 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   gridOrder: "pace",          // "pace" | "reversed": the slowest car in front
   stewards: null,             // "off" | "warnings" | "full"; null picks warnings for easy fields and full for the others
   qualiFormat: "one",         // "one": a single lap from standstill | "laps": out-lap and timed flying laps
+  realRivals: false,          // the rivals drive the full physics, each with wheel and pedals (rival-field.js). Local races only; setupRace then needs the Sim
 });
 
 /** The largest grid of a local race, with the player. Online rooms have eight places of their own. */
@@ -770,6 +771,7 @@ export class AIRaceManager {
     this._playerLapsDone = 0;
     this._holdSec = 0;          // s left of driving on after the player's flag or a red flag
     this._redRows = null;       // the order when the race was stopped
+    this.field = null;          // the cars of the rivals in the kernel (rival-field.js), with the setting realRivals
     this._alone = false;        // the rest of a race is being worked out, without the player and without a sound
     this._qualiField = null;
     this._rand = Math.random;
@@ -1093,6 +1095,8 @@ export class AIRaceManager {
 
   /** Hide all AI cars cleanly when returning to Time Trial or Menu. */
   deactivate() {
+    this.field?.end();
+    this.field = null;
     this.active = false;
     this.phase = "idle";
     this._redRows = null;
@@ -1168,6 +1172,7 @@ export class AIRaceManager {
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
+    this.field?.end();
     this.field = null;
     this.cars = [];
     this._carById.clear();

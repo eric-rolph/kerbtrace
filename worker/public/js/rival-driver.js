@@ -13,7 +13,7 @@ const LOCK = CAR.steeringLockDeg * 0.017453292519943295, AXLES = 2.6; // rad; m 
 /** He thinks and acts a hundred times a second, every fourth tick. */
 export const EVERY = 4;
 const DT = EVERY / 400;
-const HOLDS = [1.2, 1], STOPS = 0.91; // shares of the grip in bends and of the brakes (dry, wet) that he never goes beyond, except by mistake
+const HOLDS = [1.2, 0.95], STOPS = [0.91, 0.82]; // shares of the grip in bends and of the brakes (dry, wet) that he never goes beyond, except by mistake
 const LATE_M = 7;         // m he brakes too late when he gets it wrong
 
 /** What he is doing: driving, sliding with no hope of catching it, turning round, or getting away from something backwards. */
@@ -83,7 +83,7 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], HOLDS[wet ? 1 : 0], wet);
   for (let k = 2 * S - 1; k >= 0; k--) {
     const i = k % S, n = (i + 1) % S, u = most[n], used = Math.min(1, u * u * Math.abs(bend[i]) / lateralAt(u, wet));
-    most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS * brakingAt(u, wet) * Math.max(0.15, Math.sqrt(1 - used * used))));
+    most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS[wet ? 1 : 0] * brakingAt(u, wet) * Math.max(0.15, Math.sqrt(1 - used * used))));
   }
   // The time he is meant to take is that of the plan he was given, not of what he has made of it
   return { v, most, off, apex, clock, scale: plan.lapMs / (clock[S] * 1000), lapMs: plan.lapMs, ownMs: lapMs, sens: plan.sens, deploy: plan.deploy };
@@ -248,8 +248,8 @@ export class RivalDriver {
     const ahead = 0.1 * v + 1, own = Math.max(0, ahead - shift), edge = late ? own : ahead, reach = Math.max(4, 0.12 * v);
     const at = (d) => Math.min(read(P.v, own + d) * brave, read(P.most, edge + d) * hold), v0 = at(0), v1 = at(reach), v2 = at(2 * reach);
     const want = Math.min(v0, wish.cap);
-    this.over = clamp((v - want - 1.5) / 5, 0, 1);                   // much too fast: first slower, then round
-    this.straight = clamp((v - want - 7) / 8, 0, 1);                  // no hope of getting round: all of the brakes, straight on
+    this.over = clamp((v - v0 - 1.5) / 5, 0, 1);                     // much too fast for this bend: first slower, then round
+    this.straight = clamp((v - v0 - 7) / 8, 0, 1);                  // no hope of getting round: all of the brakes, straight on
     const slow = Math.min(v1 * v1 - v0 * v0, v2 * v2 - v1 * v1) / (2 * reach);
     // Until he is as fast as the plan he keeps pushing; only there do its brakes begin
     const near = slow < 0 ? clamp(1.25 - 0.8 * (want - v), 0, 1) : wish.cap < v0 ? 0 : 1;

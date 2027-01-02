@@ -87,7 +87,10 @@ describe("a race on the full physics", () => {
     sim.e = { ...sim.e, sim_cars_create: undefined };
     expect(race(3, 2, { realRivals: true }).field).toBe(null);
     sim.e = { ...sim.e, sim_cars_create: create };
-    expect(race(3, 2, { realRivals: true }).field.seats).toHaveLength(3);
+    const M = race(3, 2, { realRivals: true });
+    expect(M.field.seats).toHaveLength(3);
+    M.deactivate();
+    expect([M.field, sim.cars.length, sim.e.sim_cars()]).toEqual([null, 0, 1]);
   });
 
   it("runs from the grid to the flag with every car where the kernel has it", () => {

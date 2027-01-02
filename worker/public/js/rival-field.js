@@ -38,6 +38,9 @@ export class RivalField {
     for (const k of this.seats) { k.driver.share = CAR.topSpeed > 82 ? 1.05 : 1; this.plan(k.c); this.stand(k); }
   }
 
+  /** The race is over and done with: the kernel has one car again. */
+  end() { this.sim.addCars(0); this.seats = []; }
+
   /** The seat of a rival whose car is in the kernel now, else null. */
   seat(i) { const k = this.seats[i]; return k?.on && !this.race._alone && !k.c.retired && k.c.pitPhase === "track" ? k : null; }
 
@@ -71,6 +74,7 @@ export class RivalField {
     k.car.setGridPose(c.pos[0], track.center[i][1] + geom.sideY[i] * c.lat + 0.9, c.pos[2], c.yaw);
     k.car.drive(0, 0, 65535, 0);
     k.idx = i; k.driver.place(i, c.lat); k.on = k.standing = true; k.kick = 0; k.damage = 0; k.feel = tyreFeel(k.car, race.wet, this.life); k.vLast = 0;
+    k.state = k.car.state();
   }
 
   /** From the movement along the road into the kernel: out of the pits, at speed. */
@@ -81,6 +85,7 @@ export class RivalField {
     car.setGridPose(c.pos[0], c.pos[1] + RIDE + 0.05, c.pos[2], c.yaw);
     k.idx = i; k.on = true; k.standing = false; k.damage = 0; k.feel = 1;
     k.driver.place(i, c.lat); k.driver.onIt = 0;
+    k.state = car.state();
     k.kickV = k.vLast = c.v; k.kick = c.v > 2 ? KICK_TICKS : 0;
   }
 
@@ -114,6 +119,9 @@ export class RivalField {
     w.cap = target < plain - 0.05 ? target : Infinity;
     w.lane = onLine ? NaN : c.targetLat;
     w.quick = obs.evadeDs < Infinity || obs.hasSqueeze;
+    // Round somebody who hardly moves, away from his own line: with less than he would dare there on a free road
+    if (obs.evadeDs < Infinity) { const calm = race.wet ? 0.84 : 0.92; w.mul *= calm; w.grip *= calm; }
+    else if (!onLine && race.wet) w.grip *= 0.95;
     w.drs = c.drs; w.boost = c.boostOn;
     // Brakes later than on his own: the share of the brakes he adds, in metres
     w.late = 0;
