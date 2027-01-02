@@ -12,7 +12,7 @@ export function signs(h, track, breathing = undefined) {
     (breathing === undefined ? h.ais >= 6 || h.state === STATE.DEAD || h.ais === 5 && u < .28 : !breathing);
   return {
     breathing: !collapse, checked: 0, recovered: 0, cpr: 0, work: 0, bystander: 0,
-    owner: -1, last: -1, recoveryAfter: 11 + 8 * u
+    owner: -1, last: -1, reaching: -1, reachStart: -1, reachTick: -1, reach: 0, recoveryAfter: 11 + 8 * u
   };
 }
 
@@ -82,7 +82,17 @@ export function resuscitate(c, w, h, dt, ready, professional) {
     (h.px - call.callX) ** 2 + (h.pz - call.callZ) ** 2 < 13 * 13;
   if (!professional && w.u >= .37 && !guided && !w.briefed) return false;
   if (q.owner !== w.id && q.last > c.time - .15) return false;
-  if (q.last === c.time) return false;
+  if (q.last === c.time || q.reachTick === c.time) return false;
+  // Allow time to move the upper body across the patient, including
+  // after a change of helper. The first touch earns no work credit.
+  if (q.reaching !== w.id || c.time - q.reachTick > Math.max(.09, dt * 1.5)) {
+    if (q.reaching !== w.id && c.time - q.reachTick < .15) return false;
+    q.reaching = w.id;
+    q.reachStart = c.time;
+  }
+  q.reachTick = c.time;
+  q.reach = Math.min(1, (c.time - q.reachStart) / (q.cpr ? .48 : .38));
+  if (q.reach < 1) return false;
   q.last = c.time; q.owner = w.id;
   q.work += dt;
   if (!q.cpr) { q.cpr = c.time; call.attempts++; }

@@ -847,12 +847,23 @@ describe("help from the public", () => {
     const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, ais: 5, breathing: false, vx: 0, vz: 0 });
     const q = h.signs, phone = new Set(), workers = new Set();
     let helper = false, team = false, caller, prop, hand = 0;
-    let calls = 0, assists = 0, transfers = 0;
+    let calls = 0, assists = 0, transfers = 0, beside = 0, least = Infinity;
     run(R, 95, () => {
       // The public response resets when the last patient leaves.
       calls = Math.max(calls, C.response.calls);
       assists = Math.max(assists, C.response.assists);
       transfers = Math.max(transfers, C.response.transfers);
+      const medic = h.who[K.MEDIC], first = C.help.find(w => w.on && w.id === q.owner);
+      if (first && medic && first !== medic && medic.k > .2 && first.a.posed && medic.a.posed) {
+        // The medic on the far side keeps clear until the helper
+        // rises, including during the first part of the handover.
+        const a = medic.a, b = first.a;
+        let rr = 0;
+        for (let i = 0; i < 3; i++)
+          rr += (a.fr[45+i] - b.fr[45+i] + .19 * (a.fr[39+i] - b.fr[39+i])) ** 2;
+        least = Math.min(least, Math.sqrt(rr) / (a.scale + b.scale));
+        beside++;
+      }
       for (const w of C.help) {
         if (w.on && w.phone) {
           caller = w.a; prop = w.phone.prop;
@@ -874,6 +885,8 @@ describe("help from the public", () => {
     expect([...phone]).toEqual([1, 2, 3]);
     expect(caller.calling).toBe(0);
     expect(workers.size).toBe(2);
+    expect(beside).toBeGreaterThan(10);
+    expect(least).toBeGreaterThan(.15);
     expect(helper && team).toBe(true);
     expect(q.bystander).toBeGreaterThan(q.checked - DT);
     expect(q.recovered).toBeGreaterThan(q.bystander);

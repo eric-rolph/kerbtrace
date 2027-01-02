@@ -32,10 +32,23 @@ describe("witness decisions", () => {
     w.t = 5;
     expect(resuscitate(c, w, h, .05, true, false)).toBe(false);
     r.connectedAt = 2; r.callX = r.callZ = 1;
+    for (let j = 0; j < 8; j++) {
+      expect(resuscitate(c, w, h, .05, true, false)).toBe(false);
+      expect(h.signs.work).toBe(0);
+      expect(h.signs.reaching).toBe(w.id);
+      c.time += .05;
+    }
     expect(resuscitate(c, w, h, .05, true, false)).toBe(true);
     const m = { ...w, id: 604 };
     expect(resuscitate(c, m, h, .05, true, true)).toBe(false);
     c.time += .3;
+    const work = h.signs.work;
+    for (let j = 0; j < 10; j++) {
+      expect(resuscitate(c, m, h, .05, true, true)).toBe(false);
+      expect(h.signs.work).toBe(work);
+      expect(h.signs.reaching).toBe(m.id);
+      c.time += .05;
+    }
     expect(resuscitate(c, m, h, .05, true, true)).toBe(true);
     for (let i = 0; i < 490; i++) { c.time += .05; resuscitate(c, m, h, .05, true, true); }
     expect(h.signs.recovered).toBeGreaterThan(h.cared);

@@ -91,6 +91,7 @@ const BENT = pose({ SB: 0.92, HP: -0.1, LR: 1.05, LA: 0.05, LE: 0.12, RR: 1.05, 
 const SQUAT = pose({ HL: 1.55, KL: 2.15, HR: 1.5, KR: 2.1, SB: 0.55, HP: 0.1, LR: 0.8, LE: 0.4, RR: 0.8, RE: 0.4, LA: 0.12, RA: 0.12 });
 // ---------------------------------------------------------------- and the others
 const KNEEL = pose({ HL: 0.30, KL: 1.86, HR: 0.26, KR: 1.82, HA: 0.05, SB: 0.35, HP: 0.34, LR: 0.5, LE: 0.6, RR: 0.5, RE: 0.6 });
+const READY = pose({ HL: .55, KL: 2.07, HR: .51, KR: 2.03, HA: .076, SB: -.055, HP: .63, LR: .33, LE: .83, LT: .31, RR: .32, RE: .87, RT: .33 });
 const HEELS = pose({ HL: 0.92, KL: 2.44, HR: 0.88, KR: 2.40, HA: 0.08, SB: 0.24, HP: 0.5, LR: 0.6, LE: 0.7, LT: 0.3, RR: 0.6, RE: 0.7, RT: 0.3 });
 const BOWED = pose({ SB: 0.06, HP: 0.62, LR: 0.34, LA: 0.02, LE: 0.62, LT: 0.7, RR: 0.36, RA: 0.02, RE: 0.6, RT: 0.72, HL: 0.02, KL: 0.03, HR: 0.02, KR: 0.03 });
 const SICK = pose({ SB: 1.12, HP: 0.28, LR: 1.25, LA: 0.02, LE: 0.16, RR: 0.95, RA: 0.02, RE: 1.5, RT: 1.1, HL: 0.5, KL: 0.72, HR: 0.44, KR: 0.62 });
@@ -2495,9 +2496,22 @@ export class Casualties {
         compress(w, h);
         return;
       }
-      if (signs.owner !== w.id && signs.last > this.time - .15) {
-        // The other set of hands is still working.
-        P.set(HEELS); P[SB] = .32; P[HP] = .42;
+      if (signs.reaching === w.id && signs.reachTick === this.time && signs.reach < 1) {
+        // Transfer the load over the hands after the other helper
+        // clears the chest. A transfer starts with the knees back.
+        const from = signs.cpr ? READY : KNEEL, k = ease(signs.reach);
+        compress(w, h);
+        for (let i = 0; i < NPOSE; i++) {
+          const start = !signs.cpr && i === SB ? .68 : from[i];
+          P[i] = start + (P[i] - start) * k;
+        }
+        if (k < .62) releaseHands(w);
+        return;
+      }
+      if (signs.reaching !== w.id && signs.reachTick > this.time - .15) {
+        // The other set of hands is still working. Keep the head
+        // clear of the first helper, even when both are kneeling.
+        P.set(READY);
         return;
       }
       if (!signs.checked || !signs.breathing) {
