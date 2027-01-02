@@ -1138,6 +1138,52 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("retracts the screen on its own tread without swinging a wing through the team", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(4, -1.54, 5, 1);
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3();
+    let arrival = 0, withdrawal = 0, deployed = 0, gap = Infinity, open = 0, shut = 0;
+    run(cl, ctx, 126, () => {
+      if (!h.on) return false;
+      const w = h.who[K.SCREEN];
+      if (!w?.panel || !w.a.posed) return;
+      const p = cl._props[w.panel.kit];
+      if (!open) {
+        // Sample the actual mesh attributes used by the vertex shader.
+        // Uprights and bases are rigid even at the end of the travel.
+        const { position, aAux } = cl._propMesh[p.kind].geometry.attributes;
+        for (let j = 0; j < position.count; j++) if (aAux.getY(j) === 9) {
+          const x = position.getX(j);
+          open = Math.max(open, Math.abs(x));
+          shut = Math.max(shut, Math.abs(x + aAux.getZ(j)));
+        }
+      }
+      const f = cl._propKit[p.kind].array[p.idx * 4 + 1];
+      if (w.panel.returning) withdrawal++;
+      else if (f === 0) deployed++;
+      else arrival++;
+      inv.fromArray(cl._propArr[p.kind], p.idx * 16).invert();
+      for (const q of [h, ...C.help]) {
+        if (q === w || !q.on || !q.a?.posed) continue;
+        for (const i of [21, 33, 45, 57, 69]) {
+          v.fromArray(q.a.fr, i);
+          if (i === 33) v.y += .28;
+          v.applyMatrix4(inv);
+          if (v.y < .09 || v.y > 1.92) continue;
+          const dx = Math.max(0, Math.abs(v.x) - (.88 - .523 * f));
+          const dz = Math.max(0, v.z - .036, -.165 - v.z);
+          gap = Math.min(gap, Math.hypot(dx, dz) - (i > 45 ? .075 : .155));
+        }
+      }
+    }, 1 / 30);
+    expect(open).toBeGreaterThan(.88);
+    expect(shut).toBeGreaterThan(.35);
+    expect(shut).toBeLessThan(.39);
+    expect(Math.min(arrival, deployed, withdrawal)).toBeGreaterThan(30);
+    expect(gap).toBeGreaterThan(.015);
+    cl.reset(); cl.dispose();
+  });
+
   it("keeps both screen grips in reach on the way down and through the turn", () => {
     const { cl, ctx, C, patient } = start();
     const h = patient(3, 2.86, 6, 1);

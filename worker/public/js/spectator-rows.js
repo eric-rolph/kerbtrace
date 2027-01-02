@@ -183,7 +183,7 @@ export function tierPanel(d, h) {
       if (Math.abs(u) > s.L * .5 - 1.14 || s.aisleXs.some(k => Math.abs(k - u) < 1.64)) continue;
       let lane = Math.abs(head - u) < Math.abs(foot - u) ? head : foot;
       const y = floor(s, level);
-      const point = d.crowd._standPt(h.stand, u, y - s.oy, level * s.stepD + (sign > 0 ? .63 : .17), {});
+      const point = d.crowd._standPt(h.stand, u, y - s.oy, level * s.stepD + (sign > 0 ? .712 : .17), {});
       if (d.hurt.some(g => g.on && g.stand === h.stand && g !== h && Math.abs(g.y - y) < .24 &&
         Math.abs(along(s, g.px, g.pz) - u) < 4.2)) continue;
       if (d.help.some(w => w.on && w.a.stand === h.stand && Math.abs(w.a.y - y) < .24 &&
@@ -217,7 +217,11 @@ export function returnPanel(d, w, dt) {
     const same = p.lane === r.to || occupied, level = same ? p.level : s.tiers - 1;
     const offset = same ? Math.sign(p.u - p.lane) * 1.48 : 0;
     const x = p.lane + offset;
-    const goal = d.crowd._standPt(a.stand, x, (level + 1) * s.stepH, landing(s, level), {});
+    // While the patient passes below, turn on the original line
+    // beside the bench. A turn at the stair edge sweeps the frame
+    // over the shoulder of the clinician standing one row down.
+    const turn = same ? depth(s, p.x, p.z) : landing(s, level);
+    const goal = d.crowd._standPt(a.stand, x, (level + 1) * s.stepH, turn, {});
     w.gx = goal.x; w.gz = goal.z; w.rowFloor = level;
     w.v = 1.09; w.route = null;
     p.returning = true;
@@ -456,7 +460,13 @@ export function walkRow(d, w, dt) {
     C._moveTo(a, p.x, p.y, p.z, Math.min(stairs ? 1.02 : 1.32, w.v));
   }
   if (a.moving) {
-    const target = Math.atan2(a.tx - a.x, a.tz - a.z);
+    let target = Math.atan2(a.tx - a.x, a.tz - a.z);
+    if (w.panel && !w.panel.returning && route.n === route.points.length) {
+      // Carry across the body on the last pace, so that the far
+      // upright never sweeps a witness in the row behind this one.
+      const near = 1 - ease(Math.hypot(a.tx - a.x, a.tz - a.z) / .93);
+      target += clamp(wrap(w.gyaw - target), -.62, .62) * near;
+    }
     const angle = wrap(target - a.yaw);
     a.yaw = wrap(a.yaw + clamp(angle, -3.9 * dt, 3.9 * dt));
     if (Math.abs(angle) < .86) C._move(a, dt);

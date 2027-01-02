@@ -1537,14 +1537,7 @@ else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
 }
 else if (aAux.x == ${T_SHEET}.0 && iKit.w != 0.0) {${sheetVertex}}
 else if (aAux.y > 8.5) {
-  // Hinge each outer leaf at its own upright. The centre and both
-  // handles stay rigid. A folded panel is lifted clear of the ground.
-  float side = sign(transformed.x), width = abs(transformed.x) - .30;
-  if (width > .018 && iKit.y > .0) {
-    float a = iKit.y * 1.66, c = cos(a), s = sin(a);
-    transformed.x = side * (.30 + width * c - transformed.z * s);
-    transformed.z = width * s + transformed.z * c;
-  }
+  transformed.xz += aAux.zw * iKit.y;
   transformed.y += iKit.z;
 }
 else if (aAux.y > 7.5) transformed.y -= iKit.y < aAux.z ? .003 : 0.0;
@@ -2046,6 +2039,20 @@ function screenGeos(THREE, part) {
   for (const [x, z] of P) {
     out.push(part(cyl(THREE, 0.015, 0.015, 1.80, 7, x, 0.90, z), 0.72, 0.74, 0.76, T_SCREEN), part(box(THREE, 0.034, 0.024, 0.40, x, 0.013, z), 0.30, 0.31, 0.33, T_SCREEN));
     for (const h of [0.55, 1.15]) out.push(part(box(THREE, 0.036, 0.022, 0.040, x, h, z), 0.85, 0.86, 0.86, T_SCREEN)); // the ties
+  }
+  // Slide outer posts along the top tubes. The two hands always hold
+  // the fixed middle section. Keep each foot and its upright rigid,
+  // gathering the fabric in alternate pleats as the rails retract.
+  for (const g of out) {
+    const { position, aAux } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), t = (Math.abs(x) - .30) / .58;
+      const j = Math.round(NU * t);
+      if (j > 0) {
+        aAux.setZ(i, -.523 * Math.sign(x) * Math.min(1, j / NU));
+        if (j < NU) aAux.setW(i, j & 1 ? -.025 : .022);
+      }
+    }
   }
   return out;
 }
