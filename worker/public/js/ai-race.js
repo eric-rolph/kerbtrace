@@ -3,6 +3,7 @@
 // Rivals plan their line and pace in rival-pace.js, then steer and brake a
 // two-axle car in rival-dynamics.js at the player's 400 Hz physics rate.
 
+import { TyreWarmth } from "./tyre-warmth.js";
 import { RaceStart, outOfStart } from "./race-start.js";
 import * as THREE from "../vendor/three.module.js";
 import { circuitGuide, smoothedCurvature } from "./track.js";
@@ -3924,9 +3925,13 @@ export class AIRaceManager {
       }
 
       // Behind the safety car: weaving on the straights keeps the tyres warm
-      if (this.sc.on && !this.sc.going && onLine && c.v > 16 && env.toCorner > 50 && !obs.sideBlockedL && !obs.sideBlockedR) {
-        desiredLat = clamp(baseLine * 0.4 + 1.7 * Math.sin(this.raceElapsedMs * 0.0024 + i * 1.9), -maxLat, maxLat);
-        onLine = false;
+      if (this.sc.on) {
+        const free = !this.sc.going && onLine && c.v > 16 && !obs.sideBlockedL && !obs.sideBlockedR;
+        const w = (c.warm ??= new TyreWarmth(this.settings?.seed ?? 0, i)).step(dt, c.v, maxLat, free && env.toCorner > 50 ? 1 : 0);
+        if (free && w.swing > 0.05) {
+          desiredLat = clamp(baseLine * (1 - 0.6 * Math.min(1, w.swing)) + w.lat * 1.25, -maxLat, maxLat);
+          onLine = false;
+        }
       }
 
       // 3c. Nobody is perfect
