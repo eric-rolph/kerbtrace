@@ -24,3 +24,5 @@
 - The drone follows two cars that are close, or flies through fast bends. It stays away from accidents, the start and the finish, and lands in the wet or behind a safety car.
 - From above, follow the car with the most others around it, never one that has dropped out of the crowd.
 - Brakes alone take 5 g. Only a larger loss of speed is an accident; with a lower limit every hard braking became one.
+- The kernel writes the hubs of the wheels **before** it moves the body on by the tick. Read raw they fall 17 cm behind the car at 250 km/h; `Sim.readFrame` brings them to the same moment (`test/wheel-place.test.js`).
+- What belongs to a car and what to the road is parted by height above the road (`onCar` in postprocess.js). Take the road from the ground itself (`_feelRoad`), not from a wheel and a guess of its squash: 2 cm of error smear the foot of a tyre.
