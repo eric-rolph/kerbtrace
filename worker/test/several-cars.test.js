@@ -68,6 +68,19 @@ describe("several cars on one road", () => {
     expect(b.carHash()).toBe(before);
   });
 
+  it("takes the share of damage for one car alone, and keeps it over a reset", () => {
+    const cars = sim.addCars(3);
+    expect([cars[1].setDamage(.25), cars[2].setDamage(0)]).toEqual([true, true]);
+    for (const c of cars) c.reset();
+    for (const c of cars) c.applyCarContact(...c.state().pos, 1, 0, 0, 20, 9000, 9);
+    const [all, some, none] = cars.map(c => c.damage(0));
+    expect(all).toBeGreaterThan(0);
+    expect(some / all).toBeCloseTo(.25, 5);
+    expect([none, cars[2].partFlags(), cars[2].zoneDamage(3)]).toEqual([0, 0, 0]);
+    sim.e = { ...sim.e, sim_set_damage: undefined };
+    expect(sim.setDamage(0)).toBe(false); // an older kernel
+  });
+
   it("gives every car the objects of the circuit, each its own copy", () => {
     const [car] = sim.addCars(1), [x, y, z] = car.state().pos, [qx, qy, qz, w] = car.state().quat;
     const ahead = [2 * (qx * qz + w * qy), 1 - 2 * (qx * qx + qy * qy)];

@@ -44,6 +44,8 @@ Kernel `fe94905a` (1 January 2027) adds water on the road, the weather of a loca
 
 Kernel `0ccdef4c` at `3fc849d9` (1 January 2027) can hold several cars on one road ([SEVERAL-CARS](SEVERAL-CARS.md)). With one car it drives bit for bit as before: the stored runs of `tools/golden-laps.mjs`, and a lap on a circuit with every feature, dry and in rain (`tools/cars-check.mjs --against`). It also starts a car dry after a reset in rain on a circuit with water, as after a load; before, the car kept the wetness of its last run. Ranked laps are dry and never met this. The car table was measured again and is unchanged, and all eight cases were driven again and verified with this kernel.
 
+Kernel `649a82a6` at `189bc6c7` (1 January 2027) adds `sim_set_damage`, the share of a hit's damage a car keeps. Nobody calls it here, and at the share of 1 every track starts with, the car drives bit for bit as before: the stored runs of `tools/golden-laps.mjs`, and runs with hits compared with kernel `0ccdef4c`. The corpus keeps its numbers and was not driven again in full.
+
 ## Containment and scoring in v4
 
 [World version 6](CONTRACTS.md) includes the wire above the steel fence. Kernel `d26622ba` at `e7e04ac` limits closing speed as a rail folds and preserves the contact side as a wreck slides across a joint. The change starts a fresh leaderboard event.
