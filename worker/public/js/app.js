@@ -10845,7 +10845,7 @@ function steadyReplayRim(t, timeSec) {
   if (t && Number.isFinite(t.rimAngle)) t.rimAngle = steadyRim(_replayRim, t.rimAngle, timeSec);
 }
 let _lensPlaces = null, _cutDrone = null;
-const _cutRows = [{ total: 0, speed: 0, s: 0, lateral: 0, out: false, player: false }], _cutCalm = { on: true, calm: true }, _cutAir = { archetype: "helicopter", pos: new THREE.Vector3(), camTag: "Helicopter" };
+const _cutRows = [{ total: 0, speed: 0, s: 0, lateral: 0, out: false, player: false }], _cutCalm = { on: true, calm: true }, _cutAir = { archetype: "helicopter", heliHeight: 29, heliSide: 27, pos: new THREE.Vector3(), camTag: "Helicopter" };
 /** The planned cuts of a race that was driven here. Made once, when the replay opens; not for a clip of one incident, which has its own subject. */
 function raceCutter(rv) {
   if (rv.incident || rv.review || cameraMode !== "tv" || !tvDirectorMode || tvManualFocusIdx !== null) return null;

@@ -129,10 +129,11 @@ export class ChaseDrone {
   film(camera, car, station, cut) {
     const u = camera.userData, side = this._x.crossVectors(this.look, THREE.Object3D.DEFAULT_UP);
     camera.position.copy(this.p); camera.up.copy(THREE.Object3D.DEFAULT_UP).addScaledVector(side, clamp(this.thrust.dot(side) / 60, -0.16, 0.16)).normalize(); // it leans a little into the bends
-    const aim = (this._f ??= new THREE.Vector3()).copy(car.position).addScaledVector(this._z.copy(this.v).setY(0).clampLength(0, 42), 0.045); aim.y += 0.35; // never so far ahead of a fast car that it leaves the picture below
+    // A little ahead of the car, but not when it is close below: under braking the drone runs up to it, and the tail would leave the picture
+    const near = this.p.distanceTo(car.position), aim = (this._f ??= new THREE.Vector3()).copy(car.position).addScaledVector(this._z.copy(this.v).setY(0).clampLength(0, 42), 0.045 * clamp((near - 6) / 4, 0, 1)); aim.y += 0.35;
     camera.lookAt(aim); camera.up.set(0, 1, 0);
     u.tvFocusObj = car; u.tvStation = station; u.tvShot = null; u.tvArchetype = "drone"; u.tvLabel = "Drone"; u.tvDidCut = !!cut;
-    return Math.max(47, Math.atan(0.42 / Math.max(0.32, camera.aspect)) * 360 / Math.PI);
+    return clamp((8.5 - near) * 5, 0, 16) + Math.max(47, Math.atan(0.42 / Math.max(0.32, camera.aspect)) * 360 / Math.PI);
   }
 
   /**
