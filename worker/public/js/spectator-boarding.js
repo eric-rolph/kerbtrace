@@ -1,6 +1,7 @@
 // Hand off a stretcher to the loading table of a parked public ambulance.
 // The two ends can be on different ground. The frame follows the team
 // until it meets the guides, then follows the actual slope of the truck.
+import { loadPosition } from "./spectator-cot.js";
 import { armTo, BODY, CH, shoulderAt } from "./crew-space.js";
 
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
@@ -173,11 +174,11 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
 export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const v = h.post, b = h.boarding, k = h.a.scale, t = h.t;
   const flip = h.back ? -1 : 1, half = v.spec.L / 2, near = b.near;
-  const turn = ease((t - .22) / 1.63), slide = ease((t - 1.9) / 4.6);
+  const turn = ease((t - .22) / 1.63);
   const start = -half - .62 - (h.back ? 1.42 : 1.29) * k;
   // The table is offset 20 cm from the centre of the truck. Its
   // guides run to the stop at the far end of the patient compartment.
-  const along = start + (-1.60 - start) * slide;
+  const along = loadPosition(t, start, k);
   b.along = along;
   const flat = Math.cos(v.roll), roll = Math.sin(v.roll);
   const slope = Math.sin(v.pitch), level = Math.cos(v.pitch);

@@ -2,6 +2,7 @@
 // track ambulances have their own drivers, destinations and dispatch.
 // An enclosure can lack a safe service lane. In that case the unit
 // waits beyond the enclosure and the foot team still has a destination.
+import { CotFrames } from "./spectator-cot.js";
 import { EnclosureLights } from "./spectator-lights.js";
 import { BEACON_CYCLE, vehicleSpec, vehicleBones, vehicleGeometry, createVehicleMaterial } from "./rescue-models.js";
 import { AmbulanceCrew, furniture, numberedAmbulance } from "./spectator-ambulance.js";
@@ -207,7 +208,7 @@ export class EnclosurePosts {
     this.crew = new AmbulanceCrew(director.crowd, this.bays.length);
     this.cursor = this.next = 0;
     this.clock = { value: 0 };
-    this.lights = null;
+    this.frames = this.lights = null;
     this.geometry = null;
     this.owned = false;
   }
@@ -248,6 +249,7 @@ export class EnclosurePosts {
       m.removeFromParent(); m.geometry.dispose(); m.skeleton.dispose(); m.material.dispose();
       v.skin = null;
     }
+    this.frames?.dispose(); this.frames = null;
     this.lights?.dispose(); this.lights = null;
     if (this.owned && this.geometry) {
       const less = this.geometry.userData.less;
@@ -312,6 +314,7 @@ export class EnclosurePosts {
       best = d; target = v;
     }
     if (!target) return false;
+    this.frames ??= new CotFrames(C, this.bays.length);
     target.owner = h;
     h.post = target;
     return true;

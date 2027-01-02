@@ -309,7 +309,16 @@ export class Casualties {
   }
   /** What lies on them or under them follows the pose they were given this frame. */
   after(dt) {
-    if (this.n) for (const h of this.hurt) if (h.on) this._stepKit(h, dt);
+    const frames = this.posts?.frames;
+    frames?.begin();
+    if (this.n) for (const h of this.hurt) if (h.on) {
+      this._stepKit(h, dt);
+      if (!h.post || !frames || h.phase < LOAD || h.bed < 0) continue;
+      const bed = this.crowd._props[h.bed];
+      if (!bed.active || bed.zeroed) continue;
+      frames.add(this.crowd._propArr[bed.kind], bed.idx * 16, h.back ? -1 : 1, h.lift, h.boarding);
+    }
+    frames?.finish();
   }
 
   // ================================================================ who is struck
