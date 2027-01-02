@@ -63,6 +63,25 @@ describe("one list of who sits where", () => {
   });
 });
 
+describe("room for the legs", () => {
+  // Out of the middle of the bench the feet swung through those of whoever still sat on the far side
+  it.each([[true, 0], [false, 4]])("out of the middle, somebody beyond him: %s", (beyond, at) => {
+    const { rd, vehicles: [truck], sits } = field(["rescueTruck"]), c = sits(truck, 4, { at: 4, phase: 1, mid: true });
+    if (beyond) sits(truck, 1, { at: 1, phase: 1 });
+    truck.spec.entry = { doors: [{ hip: [0.45, 0, 0] }] };
+    Object.assign(rd, { cast: { castPos: () => true }, _v0: { x: 0, y: 0, z: 0 }, space: { about() {}, room: () => 1 }, plan: { hit: () => 0, locate: () => 0, s: 0, lat: 0 }, _sit() {}, _turnIs: () => true, _traffic: () => false });
+    rd._stepCrew(c, 1 / 60);
+    expect([c.at, c.mid, c.phase]).toEqual([at, at === 4, 1]);
+  });
+
+  it("nobody runs on toward the bumper of a lorry when there is no way out to the side", () => {
+    const v = { state: _test.V_IN, v: 4, s: 0, sB: 30, side: 1, waited: 0, spec: { W: 2.4, L: 7 }, x: 0, z: 0, latAt: () => 0 }, rd = Object.assign(Object.create(RescueDirector.prototype), { vehicles: [v], plan: { gap: (a, b) => b - a }, _byside: () => false });
+    const c = { s: 9, lat: 0.5, vl: 0, px: 0.5, pz: 9, x: 0.5, phase: _test.C_WORK };
+    expect(rd._giveWay({ ...c, z: -10 }, false)).toBe(true); expect(rd._giveWay({ ...c, z: 40 }, false)).toBe(false);
+    v.v = 0.2; expect(rd._giveWay({ ...c, z: -10 }, false)).toBe(false); // it stands: he goes round it
+  });
+});
+
 describe("a whole rescue, every frame", () => {
   // Six people used to come out of a cab for three here, three of them on the same seat
   it.each([["gp", 40], ["week-902651", 42]])("everybody there: each on his own seat, %s", (name, n) => {

@@ -4,7 +4,7 @@
  *
  *   const S = new Sidle(director)   S.step(c, dt)   in every frame in which c wants to get on. True: he has moved himself
  */
-const CAR = 1.35, JAM = 3.5, BODY = 0.20, THIN = 0.155, WIDE = 0.34, V = 0.36, GIVE_UP = 14;  // m from the wreck; s on the spot before it begins; half a body seen from the side [m], with the breath held, and from the front; m/s
+const CAR = 1.35, JAM = 3.5, EASY = 0.28, BODY = 0.20, THIN = 0.155, WIDE = 0.34, V = 0.36, GIVE_UP = 14;  // m from the wreck; s on the spot before it begins; half a body seen from the side with room for the knees [m], without, with the breath held, and from the front; m/s
 const wrapPi = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export class Sidle {
@@ -23,8 +23,9 @@ export class Sidle {
       if (c.jamT < JAM || c.stall < 1.2 || c.phase !== 3 && c.phase !== 4 || S.beyond(sc.index, c.px, c.pz) > CAR || S.room(c.px, c.pz, c.id) > 0.75) return false;
       if ((c.sidleT = (c.sidleT || 0) - dt) > 0) return false; c.sidleT = 1.5;
       if (rd._ways <= 0) return false; rd._ways--;
-      const SLIM = c.slim = c.slimT > 2 ? THIN : BODY; c.slimT = (c.slimT || 0) + 1;
-      let n = S.path(c.px, c.pz, c.x, c.z, SLIM, c.id, c.way);
+      let n = 0; if (!c.slimT) { c.slim = EASY; n = S.path(c.px, c.pz, c.x, c.z, EASY, c.id, c.way); } // where the knees do not come near anything either, if there is such a way
+      const SLIM = n ? EASY : c.slim = c.slimT > 2 ? THIN : BODY; c.slimT = (c.slimT || 0) + 1;
+      if (!n) n = S.path(c.px, c.pz, c.x, c.z, SLIM, c.id, c.way);
       if (!n) { const a = Math.atan2(c.px - sc.pos.x, c.pz - sc.pos.z); for (let k = 0; k < 8 && !n; k++) { const b = a + (k & 1 ? 1 : -1) * ((k + 1) >> 1) * 0.55; n = S.path(c.px, c.pz, sc.pos.x + Math.sin(b) * 4.5, sc.pos.z + Math.cos(b) * 4.5, SLIM, c.id, c.way); } } // not there, but out of here
       if (!n) return false; c.slimT = 0;
       c.wayN = n; c.wayI = 0; c.sidle = 1e-3;
