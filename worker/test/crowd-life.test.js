@@ -7,6 +7,7 @@ import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
 import { Solids, _test as K } from "../public/js/casualties.js";
+import { OFF_CHEST, AT_HIP } from "../public/js/spectator-straps.js";
 import { CH, gloveContacts, shoulderAt } from "../public/js/crew-space.js";
 import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 import { RaceEffects } from "../public/js/effects.js";
@@ -1138,12 +1139,34 @@ describe("CrowdLife access to occupied tiers", () => {
     return point.distanceTo(new THREE.Vector3().fromArray(a.railGrip, side > 0 ? 12 : 15));
   }
 
+  it("wraps each half belt over the blanket all the way to the hem without dipping under it", () => {
+    const { cl, C } = start();
+    const { position: p, aAux: sub } = cl._propMesh[C.kitKind].geometry.attributes;
+    const cloth = new Map(), edges = new Set();
+    const at = i => p.getX(i) + "/" + p.getZ(i);
+    for (let i = 0; i < p.count; i++) if (sub.getX(i) === C.kits.COVER)
+      cloth.set(at(i), Math.max(p.getY(i), cloth.get(at(i)) ?? -1));
+    let above = Infinity, seen = 0;
+    for (let i = 0; i < p.count; ++i) {
+      if (sub.getX(i) !== C.kits.BELTS || sub.getY(i) !== -1) continue;
+      above = Math.min(above, p.getY(i) - cloth.get(at(i)));
+      if (Math.abs(p.getX(i)) > .369) edges.add(at(i));
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(720);
+    expect(above).toBeGreaterThan(.009);
+    expect(edges.size).toBe(18);
+    cl.dispose();
+  });
+
   it.each([[1, .9], [1, 1.06], [-1, 1.06], [-1, .963]])("takes both ends of each strap from side %i at scale %f", (sign, stature) => {
     const { cl, ctx, C, patient } = start();
     const h = patient(3, 2.86, 5, 1, true, 3 * sign);
     h.a.scale = stature;
     const seen = [0, 0, 0], point = new THREE.Vector3(), bed = new THREE.Matrix4();
     let worst = 0, overlap = Infinity, separation = Infinity, latched = 0, head = 0, lifted = 0;
+    const wrists = new Map();
+    let jump = 0, across = 0, reach = 0;
     const person = new Person();
     let loadGap = Infinity, bearing = 0, supported = 0, leg = Infinity, hold = 0;
     const rail = new Float64Array(7), patientBody = new Person();
@@ -1199,6 +1222,16 @@ describe("CrowdLife access to occupied tiers", () => {
       for (const w of C.help) {
         if (!w.on || w.h !== h || !w.rowDuty || !w.a.posed) continue;
         const a = w.a, r = a.railGrip;
+        const changing = w.rowDuty === "medic" && h.t > OFF_CHEST && h.t < AT_HIP;
+        if (h.t > 3.36 && h.t < 6.76) {
+          const prev = wrists.get(w);
+          if (prev) for (const at of [57, 69]) {
+            const d = point.fromArray(a.fr, at).distanceTo(new THREE.Vector3().fromArray(prev, at));
+            if (changing) jump = Math.max(jump, d);
+            else reach = Math.max(reach, d);
+          }
+          wrists.set(w, a.fr.slice());
+        }
         if (!r || r[3] < .99 || r[7] < .99) continue;
         if (w.rowDuty === "head") {
           for (const i of [0, 4]) {
@@ -1213,8 +1246,9 @@ describe("CrowdLife access to occupied tiers", () => {
         }
         if (!r[10] || !r[11]) continue;
         expect(prop?.active).toBeTruthy();
-        const band = w.rowDuty === "foot" ? 1 : h.t < 5.36 ? 0 : 2;
-        seen[band]++;
+        const band = w.rowDuty === "foot" ? 1 : h.t <= OFF_CHEST ? 0 : 2;
+        if (changing) across++;
+        else seen[band]++;
         const body = readPerson(cl, a, person).C;
         for (const j of [35, 42, 56, 63]) for (const k of [7, 14, 21, 70, 91])
           overlap = Math.min(overlap, segSeg(body, j, body, k) - body[j+6] - body[k+6]);
@@ -1222,6 +1256,11 @@ describe("CrowdLife access to occupied tiers", () => {
         for (const hand of [1, -1]) {
           worst = Math.max(worst, claspGap(a, hand, point));
           point.applyMatrix4(bed);
+          if (changing) {
+            expect(point.z).toBeGreaterThan(-1.42);
+            expect(point.z).toBeLessThan(-.85);
+            continue;
+          }
           expect(Math.abs(point.z - [-1.35, -.42, -.92][band])).toBeLessThan(.075);
           if (h.t > [5, 5.47, 6.59][band]) {
             expect(Math.abs(point.x - (band === 0 ? .07 : .10))).toBeLessThan(.075);
@@ -1230,6 +1269,9 @@ describe("CrowdLife access to occupied tiers", () => {
         }
       }
     }, 1 / 30);
+    expect(jump).toBeLessThan(.077);
+    expect(reach).toBeLessThan(.086);
+    expect(across).toBeGreaterThan(12);
     expect(bearing).toBeGreaterThan(95);
     expect(loadGap).toBeGreaterThan(.031);
     expect(supported).toBeGreaterThan(90);

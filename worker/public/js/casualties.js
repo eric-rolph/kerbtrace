@@ -1368,6 +1368,7 @@ export class Casualties {
   _stepKit(h, dt) {
     const C = this.crowd, a = h.a;
     const lying = h.phase === LIE || h.phase >= LOAD;
+    const tuck = h.bed >= 0 && h.phase >= RAISE ? ease((h.lift - .12) / .13) : 0;
     const rise = h.over || h.state >= DEAD || h.signs?.breathing === false ? 0 :
       (.5 + .5 * Math.sin(h.age * (1.34 + h.u * .64) + 15 * h.u)) ** 1.45 * .012;
     const sheet = h.over && h.row;
@@ -1378,7 +1379,7 @@ export class Casualties {
         laySheet(C, h, (h.stopped || this.time) - h.cared);
       } else {
         C._placeKit(h.kit, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.roll, ease(h.cover) * a.scale, a.scale);
-        C._setKit(C._props[h.kit], 0, 0, rise);
+        C._setKit(C._props[h.kit], -tuck, 0, rise);
       }
     }
     if (h.collar >= 0 && a.posed && !a.zeroed) C._placeKit(h.collar, a.fr[HEAD_AT] * 0.55 + a.fr[33] * 0.45, a.fr[HEAD_AT + 1] * 0.55 + a.fr[34] * 0.45 + 0.012, a.fr[HEAD_AT + 2] * 0.55 + a.fr[35] * 0.45, h.yaw, -HALF_PI + h.pitch, 0, a.scale, a.scale);
@@ -1399,7 +1400,7 @@ export class Casualties {
         C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD || h.post && h.phase === SLIDE ? h.roll : 0, k, k);
         if (h.belts < 0 && h.phase !== LOAD) h.belts = C._allocProp(this.kitKind, -1, 0, this.kits.BELTS); // drawn tight before they lift him
         if (h.belts >= 0) C._placeKit(h.belts, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.post && h.phase === SLIDE ? h.roll : 0, k, k * (!h.row && h.phase === RAISE ? ease(0.05 + h.t / 0.45) : 1));
-        if (h.belts >= 0) C._setKit(C._props[h.belts], 0, 0, rise);
+        if (h.belts >= 0) C._setKit(C._props[h.belts], -tuck, 0, rise);
       } else if (B && B.on && B.phase === GO && B.a.posed) { // folded, under the arm
         const b = B.a, ss = Math.sin(b.yaw), cc = Math.cos(b.yaw);
         C._placeKit(h.bed, b.x - cc * 0.36 + ss * 0.55, b.y + 0.72, b.z + ss * 0.36 + cc * 0.55, b.yaw, 0, -1.35, 0.55, 0.9);

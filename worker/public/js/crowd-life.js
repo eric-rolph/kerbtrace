@@ -1531,6 +1531,19 @@ if (aAux.y > 5.5) vColor.xyz = color;
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
 else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
   if (aAux.x == ${T_BELTS}.0) {${beltVertex}}
+  // When lifted, turn the hem down over the mattress, then back under
+  // the pole. Each belt follows the exact same fold as the blanket.
+  if (iKit.y < 0.0) {
+    float outside = smoothstep(.338, .370, abs(transformed.x)) * (-iKit.y);
+    float hem = smoothstep(.354, .370, abs(transformed.x)) * (-iKit.y);
+    transformed.x -= sign(transformed.x) * (.022 * outside + .068 * hem);
+    transformed.y -= .079 * outside;
+  }
+  // On the near-vertical return, separate the layers across the body.
+  // A vertical offset alone puts the webbing inside the side of the fold.
+  if (aAux.x == ${T_BELTS}.0) {
+    transformed.x += sign(transformed.x) * .013 * smoothstep(.164, .287, abs(transformed.x));
+  }
   // The belt and the blanket underneath it rise together at the chest.
   float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
   transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
@@ -1980,17 +1993,16 @@ function buildHandToolGeo(THREE) {
       .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .32, .35, .37, T_ENDS)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
-    part(drape(THREE, .375, .126, -1.93, 39), .674, .691, .686, T_SHEET),
-    part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
-    part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
-    part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
+    part(fullSheet(THREE), .674, .691, .686, T_SHEET),
+    part(drape(THREE, .126, -1.453), .5, .54, .57, T_COVER),
+    part(drape(THREE, -1.302, -1.443, .007), .79, .82, .84, T_COVER),
+    part(drape(THREE, -1.302, -1.316, .01), .33, .36, .38, T_COVER),
     ...BANDS.flatMap(z => {
       const x = buckle(z), top = z < -1.2 ? .022 : .012, y = overHim(x, z) + top;
       // Separate webbing at the buckle. Each half can come up from
       // its own side without a triangle stretched across the gap.
       const band = side => {
-        const end = side * .376;
-        const g = drape(THREE, .5 * Math.abs(x - end), z + .026, z - .026, 2, top, .5 * (x + end));
+        const g = drape(THREE, z + .026, z - .026, top, side, x);
         return finishGeo(THREE, g, .041, .044, .05, T_BELTS, -1, side);
       };
       return [
@@ -2095,12 +2107,37 @@ function overHim(x, z) {
   const ridges = (.005 + .005 * slack) * fold + .016 * slack * Math.max(tuck, 0) ** 2;
   return Math.max(y, flat + .022 * Math.exp(-(((a - w) / .035) ** 2)) * Math.min(1, H / .2)) + ridges;
 }
-/** A cloth that lies on him: a blanket up to the chest, a sheet over all of him, a belt. */
-function drape(THREE, half, z0, z1, nz, up = 0, x = 0) {
-  const g = new THREE.PlaneGeometry(half * 2, z0 - z1, x ? 11 : 18, nz);
-  g.rotateX(-Math.PI / 2); g.translate(x, 0, (z0 + z1) / 2);
+// Keep the zigzag of triangles under each piece of webbing identical
+// to the cloth. Two independently sampled curves crossed at the hip,
+// hiding part of the belt each time the stretcher turned.
+const acrossCover = [.07, .10, .15, .19, .228, .26, .291, .315, .333, .347, .357, .37];
+const widthMarks = [...acrossCover.map(a => -a).reverse(), 0, ...acrossCover];
+const folds = [
+  -1.453, -1.443, -1.412, -1.316, -1.302, -1.273, -1.22, -1.174, -1.12, -1.064, -1.015, -.984,
+  -.856, -.816, -.76, -.708, -.667, -.615, -.575, -.53, -.485, -.351, -.307, -.26, -.205, -.145,
+  -.105, -.053, -.017, .018, .061, .095, .126, ...BANDS.flatMap(z => [z - .026, z, z + .026]),
+].sort((a, b) => a - b);
+
+function fullSheet(THREE) {
+  const g = new THREE.PlaneGeometry(.75, 2.056, 18, 39);
+  g.rotateX(-Math.PI / 2); g.translate(0, 0, -.902);
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, overHim(p.getX(i), p.getZ(i)) + up);
+  for (let i = 0; i < p.count; i++) p.setY(i, overHim(p.getX(i), p.getZ(i)));
+  g.computeVertexNormals();
+  return g;
+}
+
+function drape(THREE, z0, z1, up = 0, side = 0, clasp = 0) {
+  const xs = widthMarks.filter(x => side * (x - clasp) >= 0);
+  const zs = folds.filter(z => z >= z1 && z <= z0);
+  const g = new THREE.PlaneGeometry(1, 1, xs.length - 1, zs.length - 1);
+  const p = g.attributes.position;
+  let i = 0;
+  for (const z of zs) for (const x of xs) {
+    // Close the folded collar at the shoulder, clear of the face.
+    const height = z === -1.453 ? .009 : overHim(x, z);
+    p.setXYZ(i++, x, height + up, z);
+  }
   g.computeVertexNormals();
   return g;
 }
