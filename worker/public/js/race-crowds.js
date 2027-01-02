@@ -37,7 +37,11 @@ export class RaceSupport {
   begin(seconds) {
     if (seconds < this.time || seconds - this.time > 1.5) this.reset();
     this.time = seconds;
-    for (const a of this.field) a.present = a.running = a.duelling = false;
+    for (const a of this.field) {
+      a.present = a.running = a.duelling = false;
+      // A new pass a few laps later starts its own run.
+      if (seconds - a.passedAt >= 90) a.charge = 0;
+    }
   }
 
   car(slot, row, x, y, z, speed, lastLap, unavailable) {
@@ -91,7 +95,7 @@ export class RaceSupport {
         const front = a.rank === 1, leader = front && this.time > 3;
         const battle = a.duelling ? .19 : 0;
         const surge = (1 - smooth((this.time - a.passedAt - 3) / 14)) * .26;
-        const comeback = Math.min(1, a.charge / 4) * (.36 + .17 * (1 - smooth((this.time - a.passedAt - 18) / 72)));
+        const comeback = Math.min(1, a.charge / 4) * .53 * (1 - smooth((this.time - a.passedAt - 24) / 66));
         const podium = a.rank === 2 || a.rank === 3 ? .13 : 0;
         level = (.38 + .15 * speed + podium + battle + surge + comeback) * smooth((a.speed - 3) / 14);
         // A slow lap of honour is the loudest the crowd gets.
@@ -227,10 +231,10 @@ export class Audience {
       if (quiet) s.hold = 0;
       else if (loudest > .77) s.hold = event === HONOUR ? 2.15 : 1.61;
       else s.hold = Math.max(0, s.hold - dt);
-      s.rise = clamp(s.rise + (s.hold ? dt / 1.60 : -dt / 1.68));
+      s.rise = clamp(s.rise + (s.hold ? dt / 1.60 : -dt / (quiet ? 1.28 : 1.68)));
       const surge = event === CHARGE ? smooth((loudest - .28) / .67) : 0;
       const salute = event === HONOUR ? smooth((loudest - .22) / .74) : 0;
-      s.charge += (surge - s.charge) * (quiet || surge > s.charge ? rise : fade);
+      s.charge += (surge - s.charge) * (quiet || surge > s.charge ? rise : linger);
       s.honour += (salute - s.honour) * (quiet ? rise : salute > s.honour ? lag : linger);
       const fresh = !s.eyes;
       const watch = (Math.min(1, loudest * 1.55) - s.eyes) * glance;

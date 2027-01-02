@@ -874,6 +874,9 @@ void crowdDrive(float seed, int fl, float scl) {
   backing *= (holder ? 1.0 : (.60 + .40 * burst)) * (mobile ? .85 : 1.0);
   // A charge draws attention down the row. On the lap of honour
   // the late joiners keep applauding after the car has gone by.
+  // Some neighbours answer after the front row, some keep
+  // watching. Their anticipation also changes the shoulder turn.
+  float early = fract(seed * 199.47);
   float relay = pursuit * (.38 + .62 * h8);
   backing = max(backing, max(relay * .92, welcome * (.68 + .53 * h3)) * response.z);
   float cheer = max(max(broadcast, response.y), backing) * interest, hush = clamp(-uCrowdCheer, 0.0, 1.0);
@@ -912,7 +915,7 @@ void crowdDrive(float seed, int fl, float scl) {
     wSum += weight;
     // Ease the turn over the approach and let the gaze travel with
     // the car. The old near-car ramp was much shorter than a glance.
-    best = max(best, (.223 + h1 * .022) * section.z);
+    best = max(best, (.191 + early * .086) * section.z);
     passing = max(passing, section.z);
   }
   look /= wSum;
@@ -1208,7 +1211,8 @@ void crowdDrive(float seed, int fl, float scl) {
     lean = mix(lean, -.095 - .22 * h5, rest);
   }
   gBend = lean + 0.45 * rising * (openGround ? 1.3 : 1.0) + 0.012 * sin(t * 1.6 + h1 * 6.28);
-  float leadEyes = .33 * smoothstep(.08, .58, section.z) * (1.0 - smoothstep(.19, .77, section.y)) * (.53 + .47*h4);
+  float leadEyes = smoothstep(.08, .58, section.z) * (.13 + .48 * h4)
+    * (1.0 - (.34 + .57 * early) * smoothstep(.19, .77, section.y));
   gTwist = clamp(ly * mix(0.30, 0.42, seatRise) * (1.0 - leadEyes), -0.62, 0.62);
   gRoll = 0.022 * sway * (1.0 + seatRise) - gHip.x * 0.6;
   gTurn = clamp(ly, -1.2, 1.2) * 0.28 * seatRise * (openGround ? 1.5 : 1.0) * (1.0 - leadEyes);
@@ -1242,7 +1246,12 @@ void crowdDrive(float seed, int fl, float scl) {
   gFilm = mobile ? 1.0 : 0.0;
   // ---- Joy: clap, both arms up, fist, filming, pointing. The choice lasts a few seconds.
   float jp = t / (4.5 + 3.0 * h6) + h1 * 7.0, jf = fract(jp), jh = cHash(floor(jp) + 31.0, seed);
-  float jenv = act * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
+  // Hold a gesture for a car coming through the field. A late
+  // response cannot drive the legs or wake someone under caution.
+  float answer = pursuit * mix(.51, 1.0, early) * interest * response.z * yellow
+    * (1.0 - max(max(afraid, still), max(busy, chatWindow)));
+  float engaging = max(act, smoothstep(.10, .51, answer));
+  float jenv = engaging * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
   float bp = t * 9.5 * (0.88 + 0.24 * h2) + h3 * 6.28, pp = t * (6.0 + 2.0 * h1) + h2 * 6.28, vigour = 0.70 + 0.30 * sin(t * 0.85 + h4 * 30.0);
   float beat = sin(bp) * vigour, pump = sin(pp) * vigour, fore = sin(pp - 1.0) * vigour, off = sin(pp - 0.5 - h3) * vigour, half2 = sin(pp * 0.5 + h5 * 6.28);   // the forearms come after the shoulders, left and right not together
   gTwist += 0.08 * jenv * half2; gRoll += 0.030 * jenv * sin(pp * 0.5 + 0.8 + h5 * 6.28); gBend += jenv * (0.030 * sin(pp - 0.4) - 0.03); lp += 0.05 * jenv * sin(pp - 1.2);
@@ -1273,12 +1282,25 @@ void crowdDrive(float seed, int fl, float scl) {
   if (!mobile && !holder && jh >= .36) {
     // Point a friend towards the pass, or reach up to wave at the
     // winner. The caller, her neighbours and the next group differ.
-    float point = relay * smoothstep(.30, .67, h6);
-    aR = mix(aR, vec4(1.38 + .15 * fore, clamp(gTwist + gTurn - ly, -.48, .86), .20, .0), point);
-    aL = mix(aL, vec4(.62, .11, 1.17 + .28 * pump, .20), point);
-    float waveBack = welcome * smoothstep(.39, .74, h8);
-    aR = mix(aR, vec4(2.51 + .21 * half2, .20 + .11 * off, .56 + .27 * fore, .05), waveBack);
-    aL = mix(aL, vec4(1.26 + 1.17 * h3, .12, 1.14 - .76 * h3 + .16 * pump, .11), waveBack);
+    float shout = smoothstep(.03, .56, pursuit), waveBack = smoothstep(.05, .69, welcome);
+    vec4 low = vec4(.30 + .28 * h5, .12, 1.34 + .32 * h1, .29);
+    vec4 punch = vec4(2.34 + .28 * pump, .14, .76 - .49 * fore, .14);
+    // One short point, a bent fist or an answer with the other
+    // arm. Keep the near hand bent rather than reaching into a row.
+    if (early < .23) {
+      aR = mix(aR, vec4(1.34 + .13 * fore, clamp(gTwist + gTurn - ly, -.26, .44), .43, .0), shout);
+      aL = mix(aL, low, shout);
+    } else if (early < .62) {
+      aR = mix(aR, punch, shout);
+      aL = mix(aL, low, shout);
+    } else {
+      aL = mix(aL, punch, shout);
+      aR = mix(aR, low, shout);
+    }
+    vec4 salute = vec4(2.47 + .24 * half2, .16 + .11 * off, .54 + .27 * fore, .05);
+    vec4 rest = h8 < .69 ? low : vec4(2.18 + .37 * h3, .12, .65 + .16 * pump, .11);
+    aR = mix(aR, h6 < .37 ? rest : salute, waveBack);
+    aL = mix(aL, h6 < .37 ? salute : rest, waveBack);
   }
   gArmL = mix(gArmL, aL, jenv);
   gArmR = mix(gArmR, aR, jenv);
@@ -1433,6 +1455,10 @@ void crowdDrive(float seed, int fl, float scl) {
     gGrip = mix(gGrip, vec2(.07, .09), raised);
     if (jh < .36) gGrip = mix(gGrip, vec2(.12), jenv);
     if (jh > .58 && jh < .74) gGrip.y = mix(gGrip.y, .83, jenv * (1.0 - rightUp));
+    if (!mobile && !holder && jh >= .36 && early >= .23) {
+      vec2 hand = early < .62 ? vec2(.18, .86) : vec2(.86, .18);
+      gGrip = mix(gGrip, hand, jenv * smoothstep(.03, .56, pursuit) * (1.0 - rise));
+    }
   }
   // A standing brace reaches through a seated person's knees. Fold
   // towards the pads instead, keeping the right hand free to stow.

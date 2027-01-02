@@ -63,6 +63,20 @@ describe("what the stands know", () => {
     expect(race.interest.every(v => v === CAUTION)).toBe(true);
   });
 
+  it("lets a charge settle and starts a fresh count when another pass happens much later", () => {
+    const { race, drive } = field();
+    const plain = drive(10, GRID_MAX);
+    drive(10.1, GRID_MAX - 4);
+    drive(10.7, GRID_MAX - 4);
+    expect(race.interest[0] & CHARGE).toBe(CHARGE);
+    for (let t = 11; t <= 101; t++) drive(t, GRID_MAX - 4);
+    expect(drive(101.1, GRID_MAX - 4)).toBe(plain);
+    drive(101.3, GRID_MAX - 5);
+    drive(102, GRID_MAX - 5);
+    expect(race.field[0].charge).toBe(1);
+    expect(race.interest[0] & CHARGE).toBe(0);
+  });
+
   it("separates a wheel-to-wheel fight from cars on different laps and forgets the result on a rewind", () => {
     const { race, drive } = field();
     const base = drive(10, 7);
@@ -160,6 +174,30 @@ describe("individual sections", () => {
     for (let k = 346; k < 425; k++) a.follow(k/60, cars, [CAUTION]);
     expect(bank.honour).toBeLessThan(.002);
     expect(bank.rise).toBe(0);
+  });
+
+  it.each([7200, LocalRaceRecorder.LONGEST])("keeps the last rival through %i frames and a wrap", frames => {
+    const rec = new LocalRaceRecorder(frames), a = stands();
+    const car = { pos: [0, 0, 0], speed: 39 };
+    const rivals = Array.from({ length: GRID_MAX - 1 }, () => car);
+    const power = new Uint16Array(GRID_MAX);
+    for (let i = 0; i < frames + 15; i++) {
+      power[GRID_MAX - 1] = i < 64 ? CHARGE | 167 : i >= frames - 33 ? HONOUR | 192 : CAUTION;
+      rec.recordFrame(i/30, car, rivals, null, null, null, null, power);
+    }
+    // The local replay format reserves a spare slot beyond the race grid.
+    expect(rec.maxCars).toBeGreaterThanOrEqual(GRID_MAX);
+    expect(rec._support.byteLength).toBe(2 * frames * LocalRaceRecorder.MAX_CARS);
+    const pool = LocalRaceFrames.createSamplePool(GRID_MAX);
+    for (const [t, marker] of [[frames/30, HONOUR | 192], [1.2, CHARGE | 167], [frames/60, CAUTION]]) {
+      const count = rec.sampleAt(t, pool);
+      rec.showAudience(a, t, pool, count);
+      expect(count).toBe(GRID_MAX);
+      expect(a.interest[GRID_MAX - 1]).toBe(marker);
+      expect(a.interest[0]).toBe(0);
+      if (marker & HONOUR) expect(Math.max(...a.blocks.map(b => b.honour))).toBeGreaterThan(.6);
+      if (marker & CHARGE) expect(Math.max(...a.blocks.map(b => b.charge))).toBeGreaterThan(.6);
+    }
   });
 
   it("rebuilds a genuine pass after a seek, a wrapped recording and a copied incident", () => {

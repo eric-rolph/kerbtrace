@@ -671,7 +671,7 @@ const rivalGround = (x, z, station) => trackGroup.userData.ribbonHeight(x, z, st
 const updateShadow = contactPatch(scene, rivalGround, _stationFromXZ);
 if (rescue) rescue.floorAt = (x, z) => rivalGround(x, z, _stationFromXZ(x, z)); // the road as it is drawn, with its kerbs: for what the crews lay on it
 // Pre-allocated AI rival contact shadows (zero runtime geometry/material allocs; layer 0 only).
-const aiContactPatches = Array.from({ length: 8 }, () => {
+const aiContactPatches = Array.from({ length: GRID_MAX - 1 }, () => {
   const patch = createContactPatch(scene, rivalGround);
   patch.setVisible(false);
   return patch;
@@ -1291,7 +1291,7 @@ const _contactPos = new THREE.Vector3();
 const _contactNrm = new THREE.Vector3();
 const _contactDent = new THREE.Vector3();
 const _aiPrevSpin = new Float32Array(32);
-const _aiPrevDmg = new Float32Array(32);
+const _aiPrevDmg = new Float32Array(GRID_MAX - 1);
 const _crowdZones = buildCrowdZones(track, ambience.userData.crowdStands, ambience.userData.raceDaySites?.fanZones, {
   camps: ambience.userData.raceDaySites?.rvCamps, banks: worldLayout?.banks, rails: (worldLayout?.railCrowds ?? []).concat(worldLayout?.city?.balconies ?? []),
 });
@@ -1315,13 +1315,14 @@ function followRace(rows, quiet, offTrack, drivingPit) {
   } else {
     let player = null;
     if (ai) {
+      if (crowdEntries.size !== rows.length - 1) crowdEntries.clear();
       for (const row of rows) {
         if (row.isPlayer) player = row;
         else crowdEntries.set(row.id, row);
       }
       for (let i = 0; i < aiRace.cars.length; i++) {
         const c = aiRace.cars[i], p = c.pos, row = crowdEntries.get(c.profile.id);
-        support.car(i+1, row, p[0], p[1], p[2], c.v, c.lap >= aiRace.totalLaps, !row || c.retired);
+        support.car(i+1, row, p[0], p[1], p[2], c.v, c.lap >= aiRace.totalLaps, row?.id !== c.profile.id || c.retired);
       }
     }
     const p = car.position;
@@ -2326,7 +2327,7 @@ let _wasVscActive = false;
 
 let relativeBoxOn = false;
 let _lastRelUpdateMs = 0;
-const _relPool = Array.from({ length: 9 }, () => ({
+const _relPool = Array.from({ length: GRID_MAX }, () => ({
   isPlayer: false, pos: 1, code: "", hexCss: "#fff", relS: 0, relSec: 0, lapDiff: 0, inPit: false, compound: "S",
 }));
 const _relDomRows = [];
@@ -2361,7 +2362,7 @@ const hostedService = new HostedServiceVisit();
 const _pitGunPos = new THREE.Vector3();
 const _pitGunDir = new THREE.Vector3();
 
-const _minimapYellowPool = Array.from({ length: 8 }, () => ({ startS: 0, endS: 0 }));
+const _minimapYellowPool = Array.from({ length: GRID_MAX - 1 }, () => ({ startS: 0, endS: 0 }));
 const _minimapYellowZones = [];
 const _minimapExtras = { yellowZones: _minimapYellowZones, pitRejoinS: null, drsActive: false, progress: NaN };
 const _traceExtra = { lockupMask: 0, frontLockTick: -1, steer: 0, gear: 1, latG: 0, lonG: 0, latOffset: 0, wet: false, contacts: 0 };
