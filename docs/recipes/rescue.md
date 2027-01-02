@@ -113,3 +113,12 @@ Follow one call from two seats away, then repeat it from trackside. Use the shar
 5. For a separate loss, look for the folded sheet at the case, the offer and release of each end, one planted boot before the other knee rises and a clear path around the bag. An off-duty colleague can pause with a peer. Reassign them mid-pause and check for immediate release. Review the response of nearby witnesses after the first few seconds and after the crew leaves.
 
 On 2 January 2027 the two layouts and twelve carries at 24–60 Hz had a maximum wrist error of 9.9 mm in 53,372 samples. A further eight group scenes reached all 25 outcomes and four interrupted calls resumed. These scene measurements cover selected geometry and poses. They cannot establish clearance at every seat or assess clinical decisions.
+
+**2 January 2027**, whole bodies against bodies, doors and barriers (`crew_clip.mjs --tracks club,gp --only <circuit> --runs 32`, 64 accidents), before (`03aa593`) and after the detailed vehicles: 4 accidents with a fault both times, 8 brief touches before and 4 after, none deeper than 8 cm or longer than 0.4 s. Two are the same: the doctor's upper arm in the door of the medical car (`gp` 3 and 27). Next to be fixed.
+
+## Insides of the vehicles
+- `fleet-inside.js` holds what hands and eyes find in a cab: steering wheel, instruments, vents, radio and switches, glove box, door linings, seats, visors, belts, and the two people who never leave the safety car. `cabin()` in `fleet-body.js` places it from `S.entry`, so seats, floor and sills stay where the boarding moves expect them.
+- Look at every cab from three places: `node tools/fleet-shots.mjs <folder> --views cabin,cabinBack,cabinDoor` (eyes of the driver, from the dashboard to the seats, through the open door).
+- Greys between 0x25 and 0x6a, light roof lining. Pure black hides every shape, real cabs are dark grey in three or four tones.
+- The crew check (`rescue-boarding`, `rescue-clearance`) works in cells of 3 cm. A lining that comes 1 cm further into the cab can cost a whole cell, and a flap outside can close a hollow that was open before. Move the part, not the limit.
+- Fittings go into `M.fine()`: they are drawn near by only. Panels they sit on stay, or one looks through the door from afar.

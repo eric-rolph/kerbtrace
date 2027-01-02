@@ -155,7 +155,30 @@ export function wheel(M, bone, x, r, z, w, { rimR = r * 0.62, style = "alloy", r
   });
 }
 C.photoDisc = paint(0xffffff, 0.35, 0.7, { dirt: 0.25, ao: 0.6 });
-export function mudFlap(M, x, y, z, w, h) { M.flat().box(x, y, z, w, h, 0.014, C.rubber, { rx: 0.07 }); }
+/**
+ * Mud flap behind a wheel: a moulded rubber sheet that hangs a little to the rear, gripped along its upper edge between two strips with bolts through all
+ * three. rail: [x, y] of the lower edge of a frame it is carried from, by a plate on the frame and a tube across; else two angles hold it to the body above.
+ * x, y, z: middle of the sheet; up: how far above its upper edge the body begins.
+ */
+export function mudFlap(M, x, y, z, w, h, { rail = null, up = 0.10 } = {}) {
+  if (M.far) { M.flat().box(x, y, z, w, h, 0.014, C.rubber, { rx: 0.07 }); return; }
+  const s = Math.sign(x) || 1, t = rail ? 0.011 : 0.008, n = 6, yT = y + h / 2, at = (v) => z - 0.10 * h * v - 0.16 * h * v * v, sheet = tinted(C.rubber, { dirt: 1 }), rows = (d, k) => Array.from({ length: n + 1 }, (_, i) => { const v = i / n; return [x - (w / 2) * k, x + (w / 2) * k].map((q) => [q, yT - h * v, at(v) + d]); }); // v: 0 at the clamp, 1 at the free edge
+  M.smooth().loft(rows(t / 2, 1), sheet, { flip: true }); M.smooth().loft(rows(-t / 2, 1), sheet); M.flat();
+  for (const e of [-1, 1]) M.loft([t / 2, -t / 2].map((d) => rows(d, 1).map((r) => r[e > 0 ? 1 : 0])), sheet, { flip: e < 0 }); M.quad([x - w / 2, yT - h, at(1) - t / 2], [x + w / 2, yT - h, at(1) - t / 2], [x + w / 2, yT - h, at(1) + t / 2], [x - w / 2, yT - h, at(1) + t / 2], sheet);
+  M.fine(() => { // ribs along the face towards the road behind, a bead round its edge, and a bar that keeps it from flying up
+    const lath = (q, v0, v1, b) => { for (let i = 0; i < 4; i++) { const a = mix(v0, v1, i / 4), c = mix(v0, v1, (i + 1) / 4), P = (X, v, d) => [X, yT - h * v, at(v) - t / 2 - d]; M.quad(P(q - b * 0.5, a, 0.004), P(q - b * 0.5, c, 0.004), P(q - b, c, 0), P(q - b, a, 0), sheet); M.quad(P(q + b * 0.5, a, 0.004), P(q + b * 0.5, c, 0.004), P(q - b * 0.5, c, 0.004), P(q - b * 0.5, a, 0.004), sheet); M.quad(P(q + b, a, 0), P(q + b, c, 0), P(q + b * 0.5, c, 0.004), P(q + b * 0.5, a, 0.004), sheet); } };
+    const m = Math.max(4, Math.round(w / 0.055)); for (let k = 0; k <= m; k++) lath(x - w / 2 + 0.008 + ((w - 0.016) * k) / m, 0.22, 0.90, k && k < m ? 0.006 : 0.008);
+    M.box(x, yT - h * 0.945, at(0.945) - t / 2 - 0.003, w * 0.96, 0.020, 0.008, rail ? C.galv : sheet, { ch: 0.003, rx: 0.3 });
+    for (const d of [1, -1]) M.box(x, yT - 0.018, at(0.02) + d * (t / 2 + 0.0025), w * 0.985, 0.036, 0.005, C.galv, { ch: 0.0015 });
+    const b = Math.max(3, Math.round(w / 0.10)); for (let k = 0; k < b; k++) { const q = x - w / 2 + (w * (k + 0.5)) / b, zb = at(0.02); M.cyl(q, yT - 0.018, zb - t / 2 - 0.009, 0.0085, 0.008, "z", C.steel, 6); M.cyl(q, yT - 0.018, zb + t / 2 + 0.008, 0.0095, 0.006, "z", C.steel, 6); }
+  });
+  const zc = at(0) + 0.004;
+  if (rail) { // a plate bolted to the frame, a tube from it to beyond the sheet, two clips on the tube
+    const [xr, yr] = rail, yt = yT + 0.030, x0 = s * xr, x1 = x + (s * w) / 2 + s * 0.012; M.box(x0 + s * 0.008, (yr + 0.10 + yt - 0.035) / 2, zc, 0.012, Math.max(0.10, yr + 0.10 - yt + 0.035), 0.11, C.chassis, { ch: 0.003 });
+    M.smooth().tube([[x0, yt, zc], [x1, yt, zc]], 0.021, C.chassis, 12); M.cyl(x1, yt, zc, 0.0225, 0.010, "x", C.rubber, 12, { ch: 0.003 }); M.flat();
+    M.fine(() => { for (const q of [0.06, 0.10]) for (const d of [-0.03, 0.03]) M.cyl(x0 + s * 0.017, yr + q - 0.02, zc + d, 0.0095, 0.010, "x", C.steel, 6); M.smooth(); for (const k of [-0.34, 0.34]) { M.lathe(x + k * w, yt, zc, "x", [[0.0212, -0.018], [0.0255, -0.018], [0.0255, 0.018], [0.0212, 0.018]], 12, C.galv); M.flat().box(x + k * w, yT + 0.004, zc, 0.034, 0.036, 0.007, C.galv, { ch: 0.0015 }); M.smooth(); } M.cyl(x0 + s * 0.014, yt, zc, 0.027, 0.016, "x", C.chassis, 12, { ch: 0.006 }); M.flat(); }); // the bead of the weld round its foot
+  } else M.fine(() => { for (const k of [-0.33, 0.33]) { M.box(x + k * w, yT + up / 2 - 0.012, zc + 0.006, 0.030, up + 0.030, 0.005, C.galv, { ch: 0.001 }); M.box(x + k * w, yT + up, zc + 0.022, 0.030, 0.005, 0.036, C.galv, { ch: 0.001 }); M.cyl(x + k * w, yT + up - 0.006, zc + 0.026, 0.0085, 0.008, "y", C.steel, 6); } });
+}
 
 // ---------------------------------------------------------------- lamps
 /** Lamp unit from the atlas on a curved nose or tail: [bottom outer.. ] corners as for patch, a raised rim round it. */
@@ -310,7 +333,7 @@ export function cab(M, o) {
   one(seat.x, seat.z, false); one(-seat.x, seat.z, false); if (o.rows === 2) one(0, seat.z - 0.92, true);
   if (o.crew) { rider(M, wx, seat.y, seat.z - 0.06, o.crew, o.cap, true, o.reach ?? 0.50); rider(M, -wx, seat.y, seat.z - 0.08, o.mate || o.crew, o.cap, false); }
 }
-C.seatSide = paint(0x1b1d20, 0.85, 0, { dirt: 0, ao: 0.65 }); C.seatCloth = paint(0xffffff, 0.9, 0, { dirt: 0, ao: 0.8 });
+C.seatSide = paint(0x3a3e42, 0.90, 0, { dirt: 0, ao: 0.95 }); C.seatCloth = paint(0xffffff, 0.9, 0, { dirt: 0, ao: 0.8 });
 /** Lining of a door with its handle and pocket. */
 export function doorCard(M, d, x, y0, y1, z0, z1) { if (!M.far) for (const s of [1, -1]) M.on_(s > 0 ? d.left : d.right, () => M.decals(1, () => M.sheet([s * x, (y0 + y1) / 2, (z0 + z1) / 2], [0, 0, s], [0, 1, 0], z1 - z0, y1 - y0, C.photoIn, "card", { flip: s < 0 }))); }
 /** Rubber round a pane, over glass and paint alike. */
