@@ -137,13 +137,14 @@ export function rowAccess(d, h) {
   return true;
 }
 
-export function rowTeam(d, h, medic, second, bearer) {
+export function rowTeam(d, h, medic, second, bearer, relief = 0) {
   const C = d.crowd, row = rowPlan(C, h);
   if (!row) return false;
   const { s, head, foot } = row, top = s.tiers - 1;
   const at = [], p = {};
   for (const job of [medic, second, bearer]) {
-    const x = job === bearer ? foot : head;
+    if (relief && job !== relief) continue;
+    const x = relief && row.carry ? row.to : job === bearer ? foot : head;
     // Beyond the outer aisle everyone comes from one side. Send
     // the person who must go furthest first, then the lead medic.
     const oneSide = foot === head;
@@ -158,7 +159,7 @@ export function rowTeam(d, h, medic, second, bearer) {
     const z = door ? s.depth + .87 + .91 * rank : top * s.stepD + (oneSide ? (rank === 2 ? .78 : .24) : job === medic ? .21 : .54);
     C._standPt(h.stand, x + lane, (top + 1) * s.stepH, z, p);
     const a = C._care(job === bearer ? "MARSHAL" : "MEDIC", p.x, p.y, p.z,
-      Math.atan2(-s.fx, -s.fz), 931 + h.slot * 37 + job);
+      Math.atan2(-s.fx, -s.fz), 931 + h.slot * 37 + job + (relief ? 1501 : 0));
     if (a) {
       a.stand = h.stand;
       const w = d._record(h, job, a, true);
@@ -168,6 +169,7 @@ export function rowTeam(d, h, medic, second, bearer) {
         w.rowRank = rank; w.entrance = x;
         if (door) w.entering = door;
         w.rowWait = rank * (oneSide ? 3.18 : 1.83) + (job === second && rank ? 1.16 : 0);
+        if (relief) { w.rowWait = .31; return w; }
         if (job === medic) {
           const kit = row.bagLeft ? d.props.BAG_LEFT : d.props.BAG;
           w.bag = C._allocProp(kit[0], a.i, kit[2], kit[1]);
@@ -178,6 +180,7 @@ export function rowTeam(d, h, medic, second, bearer) {
     }
     break;
   }
+  if (relief) return null;
   if (at.length === 3) h.bed = C._allocProp(d.kitKind, -1, 0, d.kits.STRETCHER);
   if (h.bed < 0) {
     for (const w of at) d._drop(w, true);
@@ -356,10 +359,11 @@ export function rowSpot(w, who, raise) {
 
 // A new fire interrupts care. On a raised tread, move back along
 // the same row or retreat up the stairs. Never sample the ground below.
-export function leaveHeat(d, w, dt) {
+export function leaveHeat(d, w, dt, hot) {
   const a = w.a, h = w.h, s = h.row.s;
   if (!w.refuge) {
-    const at = along(s, a.x, a.z), side = Math.sign(at - h.row.x) || 1;
+    const at = along(s, a.x, a.z), fire = hot ? along(s, hot.x, hot.z) : h.row.x;
+    const side = Math.sign(Math.abs(at - fire) > .15 ? at - fire : at - h.row.x) || 1;
     const lane = aisle(s, at, side);
     const i = tier(s, a.y);
     // The people already on the bench and those in the footwell move
@@ -382,6 +386,25 @@ export function leadFromRow(C, h) {
   const p = C._aislePt(h.stand, r.to, r.s.tiers - 1, 0, {});
   h.ex = p.x; h.ez = p.z; h.rowFloor = r.s.tiers - 1;
   return true;
+}
+
+// A walking casualty uses the same flat passage as the litter. Never
+// release the actor on the last visible tread, even during a camera cut.
+export function walkOutOfStand(d, h, dt) {
+  const r = h.row, { s, door } = r;
+  if (!door) return walkRow(d, h, dt);
+  if (r.inside) return door.open === 0;
+  const distance = s.depth - depth(s, h.a.x, h.a.z);
+  if (r.crossing || distance < 1.67) r.doors.approach(door);
+  if (r.crossing && door.open < 1) { h.a.moving = false; return false; }
+  if (!walkRow(d, h, dt)) return false;
+  if (r.crossing) r.inside = true;
+  else {
+    const exit = d.crowd._standPt(h.stand, r.to, s.tiers * s.stepH, s.depth + 1.28, {});
+    h.gx = exit.x; h.gz = exit.z;
+    r.crossing = true;
+  }
+  return false;
 }
 
 // Only a change of level uses an aisle. Reach the landing first,
@@ -485,7 +508,7 @@ export function walkRow(d, w, dt) {
       if (Math.abs(offset) > 1.29) pass(1.27, .50);
       if (Math.abs(offset) > .86) pass(.84, .50);
     }
-    points.push({ x: w.gx, y: floor(s, end), z: w.gz });
+    points.push({ x: w.gx, y: w.gripMark?.y ?? floor(s, end), z: w.gz });
     route = w.route = { x: w.gx, z: w.gz, i: w.rowFloor, points, n: 0 };
     a.moving = false; a.f_delay = 0;
   }
@@ -556,9 +579,9 @@ export function rowBed(C, h, B, loading, arrived) {
   const y = .72 + (height - .72) * drop;
   C._placeKit(h.bed, h.px + sn * d + s.fx * lateral, h.y + y, h.pz + cs * d + s.fz * lateral,
     h.yaw, 0, side * angle, long, (.9 + .1 * open) * k);
-  if (B?.on && loading) {
+  if (B?.on && loading && arrived && !h.unsafe && !B.refuge) {
     guideLitter(B, C._propArr[bed.kind], bed.idx * 16, side, (1.117 * k - d) / long);
-  } else if (B?.on) {
+  } else if (B?.on && !loading) {
     const since = C._time - r.setDown.time;
     const release = ease((since - 1.45) / .44);
     // A frame left on one edge would topple. Keep the hand on

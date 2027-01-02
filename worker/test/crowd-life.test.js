@@ -1433,6 +1433,105 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it.each([30, 60, 120])("walks behind the open exit before disappearing at %i Hz", hz => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 2, 1);
+    let exit, passed = 0, shut = 0, inside = 0;
+    run(cl, ctx, 145, () => {
+      if (!h.on) return false;
+      if (h.phase !== K.LED) return;
+      exit = h.row.door;
+      const at = (h.px - s.ox) * s.fx + (h.pz - s.oz) * s.fz - s.depth;
+      if (Math.abs(at) < .37) {
+        passed++;
+        if (exit.open < .999) shut++;
+      }
+      if (at > .86) inside++;
+    }, 1 / hz);
+    expect(passed).toBeGreaterThan(hz * .6);
+    expect(shut).toBe(0);
+    expect(inside).toBeGreaterThan(hz);
+    expect(exit.open).toBe(0);
+    expect(h.on).toBe(false);
+    expect(C.n).toBe(0);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([
+    [K.MEDIC, K.LIE], [K.MEDIC2, K.LIE], [K.BEARER, K.LIE],
+    [K.MEDIC, K.LOAD], [K.MEDIC2, K.LOAD], [K.BEARER, K.LOAD],
+    [K.MEDIC2, K.RAISE], [K.BEARER, K.CARRY], [K.MEDIC2, K.CARRY],
+  ])("replaces struck helper %i in phase %i and still treats both people", (job, phase) => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 5, 1);
+    let lost, hurt, bed, when, arrived, moved = 0, lift = 0, resumed = false;
+    let last, duplicate = 0, abandoned = 0;
+    // A second patient on the flight can have immediate volunteer
+    // help but the second litter must wait until the first one clears.
+    run(cl, ctx, 240, () => {
+      if (!h.on) { if (!hurt?.on) return false; return; }
+      if (!lost && h.cared && h.phase === phase && C.time - h.cared > 3 &&
+          h.t > (phase === K.CARRY ? job === K.BEARER ? 1 : 15 : 1.8)) {
+        const w = h.who[job];
+        if (!w || w.phase !== K.DO) return;
+        lost = w.a; bed = h.bed; when = C.time;
+        hurt = C._strike(lost, { state: 4, ais: 3, region: 2, down: true }, s.rx, s.rz, false);
+      }
+      if (!lost) return;
+      if (h.bed !== bed || !cl._props[bed].active) abandoned++;
+      if (C.help.filter(w => w.on && w.h === h && w.job === job).length > 1) duplicate++;
+      const w = h.who[job];
+      if (w && w.a !== lost && w.phase === K.DO && !arrived) arrived = C.time;
+      if (last) moved = Math.max(moved, Math.hypot(last.x - h.px, last.y - h.y - h.lift, last.z - h.pz));
+      last = { x: h.px, y: h.y + h.lift, z: h.pz };
+      if (!arrived && phase === K.CARRY) lift = Math.max(lift, .8 - h.lift);
+      if (arrived && h.phase === K.CARRY) resumed = true;
+    }, 1 / 30);
+    expect(when).toBeGreaterThan(0);
+    expect(arrived - when).toBeGreaterThan(1);
+    expect(resumed).toBe(true);
+    expect([duplicate, abandoned, C.n]).toEqual([0, 0, 0]);
+    expect(moved).toBeLessThan(.12);
+    if (phase === K.CARRY) expect(lift).toBeGreaterThan(.29);
+    expect(hurt.on).toBe(false);
+    expect(cl._props[bed].active).toBe(false);
+    expect(C.help.filter(w => w.on && w.service && w.h === h)).toHaveLength(0);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([[K.LOAD, 3], [K.CARRY, 3], [K.CARRY, -3]])(
+    "halts the whole transfer on a new fire in phase %i, approach %i", (phase, push) => {
+      const { cl, ctx, C, s, patient } = start();
+      const h = patient(3, 2.86, 5, 1, true, push);
+      let bed, lit, wait = 0, runOn = 0, distance = Infinity, resumed = false;
+      const f = cl._fires[0];
+      run(cl, ctx, 185, () => {
+        if (!h.on) return false;
+        const pair = [h.who[K.MEDIC2]?.a, h.who[K.BEARER]?.a];
+        if (!lit && h.phase === phase && h.t > (phase === K.LOAD ? .59 : 14)) {
+          const a = pair[0].y > pair[1].y ? pair[0] : pair[1];
+          const ahead = phase === K.CARRY ? 2.36 : 0;
+          Object.assign(f, { id: 6312, source: null,
+            x: a.x + ahead * s.fx, y: a.y + .02 + ahead * s.stepH / s.stepD,
+            z: a.z + ahead * s.fz, radius: .68, active: true, level: .81, t: 0, dur: 9, vig: 0 });
+          lit = C.time; bed = h.bed;
+        }
+        if (!lit) return;
+        if (C.time - lit > 1 && C.time - lit < 7) {
+          if (h.unsafe) wait++;
+          runOn = Math.max(runOn, h.t - (phase === K.LOAD ? .59 : 14));
+          for (const a of pair) if (a) distance = Math.min(distance, Math.hypot(a.x - f.x, a.z - f.z));
+        }
+        if (C.time - lit > 11 && !h.unsafe && h.phase === K.CARRY && h.bed === bed) resumed = true;
+      }, 1 / 30);
+      expect(wait).toBeGreaterThan(145);
+      expect(runOn).toBeLessThan(.12);
+      if (phase === K.CARRY) expect(distance).toBeGreaterThan(1.82);
+      expect(resumed).toBe(true);
+      expect(h.on).toBe(false);
+      cl.reset(); cl.dispose();
+    });
+
   it("makes room on separate treads when a second fire interrupts care, then resumes", () => {
     const { cl, ctx, C, s, patient } = start();
     const h = patient(1, 2.8, 5, 1);
