@@ -15,6 +15,7 @@ import { RaceReport } from "../public/js/race-report.js";
 import { lineUp, placeCar, suspend } from "../public/js/race-restart.js";
 import { restartTyres } from "../public/js/race-restart-view.js";
 import { gridOf, keepRace, resumeRace, wayOn } from "../public/js/race-save.js";
+import { ownPlan, Road } from "../public/js/rival-driver.js";
 import { rivalGear } from "../public/js/rival-dynamics.js";
 import { authorMs, boostAccel, cornerShare, cornerSpeed, engineAccel, racingLine, solvePace, speedsFor, straightsAhead } from "../public/js/rival-pace.js";
 import { FLAG, Sim } from "../public/js/sim.js";
@@ -188,6 +189,42 @@ describe("class fields", () => {
           v <= cornerSpeed(line.kappa[i], cornerShare(.97), wet, carModel))).toBe(true);
       }
     }
+  });
+
+  it("reads the wet surface laid under both tyre tracks and reserves grip on crests", () => {
+    const t = parseTrack(bytes("tracks/rot-970009/track.bin").buffer);
+    const r = new AIRaceManager(t), road = new Road(t, r.geom);
+    const free = new Road({ ...t, bytes: null }, r.geom);
+    const plan = solvePace(t, r.geom, 120_000, undefined, true, 3);
+    const mapped = ownPlan(road, plan, {}, 7, true), plain = ownPlan(free, plan, {}, 7, true);
+    expect(plain.rain).toBeUndefined();
+    expect(ownPlan(road, plan, {}, 7, false).rain).toBeUndefined();
+    const i = r.idxAt(550);
+    // Fresh tarmac at this crest holds 0.97 × 0.85 of the ordinary strip
+    // before accounting for the loss of load.
+    expect(mapped.rain[i]).toBeLessThan(.97 * .85);
+    expect(mapped.most[i]).toBeLessThan(plain.most[i]);
+    expect(mapped.most.every((v, j) => v > 0 && v <= plain.most[j])).toBe(true);
+  });
+
+  it("gives the last Cup row enough acceleration to form a pair", () => {
+    const r = new AIRaceManager(track), set = { ...options, start: "rolling", carModel: 1,
+      gridSize: 8, chosenSlot: 8 };
+    r.setupRace(buildLocalFallbackGrid(set), set);
+    const start = r.start;
+    start.begin();
+    const dt = 1 / 400;
+    start.front = -.75 * start.approach;
+    start.v = 17;
+    start._line(0);
+    const step = () => {
+      start._pace(dt);
+      start._line(dt);
+      return start.you.speed;
+    };
+    const v = step();
+    expect(v).toBeGreaterThan(start.v);
+    expect((step() - v) / dt).toBeLessThan(performanceOf(1).accelAt(v, false));
   });
 
   it("restores the GT engines, controls and remaining fuel after a moving save", async () => {

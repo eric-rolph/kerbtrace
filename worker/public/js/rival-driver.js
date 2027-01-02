@@ -7,6 +7,8 @@
 import { performanceOf } from "./car-performance.js";
 import { cornerSpeed, lapMsOn, seeded, spread, tyreCondition } from "./rival-pace.js";
 import { FLAG } from "./sim.js";
+import { FEATURE, parseSurfaceMap, surfaceAt } from "./surface-map.js";
+import { MATERIALS } from "./materials.js";
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const LOCK = 30 * 0.017453292519943295; // rad
@@ -25,6 +27,7 @@ export const ERROR = Object.freeze({ NONE: 0, LATE: 1, FAST: 2, GAS: 3 });
 export class Road {
   constructor(track, geom) {
     const S = this.S = geom.S, f = () => new Float64Array(S);
+    this.track = track;
     this.x = f(); this.z = f(); this.sx = f(); this.sz = f(); this.tx = f(); this.tz = f(); this.half = f();
     this.cum = geom.cumS; this.seg = geom.segLen; this.total = geom.totalLen; this.step = geom.avgStep;
     for (let i = 0; i < S; i++) {
@@ -32,6 +35,28 @@ export class Road {
       this.x[i] = c[0]; this.z[i] = c[2]; this.half[i] = track.width[i] / 2;
       this.sx[i] = geom.sideX[i]; this.sz[i] = geom.sideZ[i]; this.tx[i] = t[0] / flat; this.tz[i] = t[2] / flat;
     }
+  }
+
+  /** The wet test strip has ordinary asphalt. Where a circuit records
+   * resurfacing and polished sections, read both tyre tracks on this line. */
+  rainLine(off, halfWidth) {
+    if (this.map === undefined) this.map = parseSurfaceMap(this.track.bytes);
+    if (!(this.map?.features & FEATURE.surface) || !this.map.stations) return null;
+    const S = this.S, tangent = this.track.tangent;
+    const grip = new Float64Array(S), crest = new Float64Array(S);
+    const at = (i, x) => {
+      const band = surfaceAt(this.map, i, x);
+      const material = MATERIALS.materials[band?.material ?? 0];
+      return material.grip * material.wet;
+    };
+    for (let i = 0; i < S; i++) {
+      const x = off[i], wheel = halfWidth - .12;
+      grip[i] = clamp(Math.min(at(i, x + wheel), at(i, x - wheel)), .6, 1);
+      // The tyres unload over a crest. Read the change of grade over
+      // about twenty metres, without counting an extra gain in a dip.
+      crest[i] = Math.max(0, tangent[(i + S - 4) % S][1] - tangent[(i + 4) % S][1]) / (8 * this.step);
+    }
+    return { grip, crest };
   }
 
   /** Sample next to a place, looked for from `i` on: along the road, and everywhere if that leads nowhere. */
@@ -81,13 +106,26 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) clock[i + 1] = clock[i] + 2 * plan.line.len[i] / Math.max(4, run[i] + run[(i + 1) % S]);
   // No more than brakes and tyres can do, however hard he tries
   const most = new Float64Array(S), bend = plan.line.kappa;
-  for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], carModel ? (wet ? .93 : .98) : HOLDS[wet ? 1 : 0], wet, carModel);
+  const rain = carModel && wet ? road.rainLine(off, CAR.halfWidth) : null;
+  for (let i = 0; i < S; i++) {
+    const hold = carModel ? (wet ? .93 : .98) : HOLDS[wet ? 1 : 0];
+    if (!rain) most[i] = cornerSpeed(bend[i], hold, wet, carModel);
+    else {
+      const speed = Math.min(v[i], 50);
+      const load = Math.max(.7, 1 - speed * speed * rain.crest[i] / 9.81);
+      rain.grip[i] *= load;
+      most[i] = cornerSpeed(bend[i], hold * rain.grip[i], wet, carModel);
+    }
+  }
   for (let k = 2 * S - 1; k >= 0; k--) {
-    const i = k % S, n = (i + 1) % S, u = most[n], used = Math.min(1, u * u * Math.abs(bend[i]) / lateralAt(u, wet));
-    most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS[wet ? 1 : 0] * brakingAt(u, wet) * Math.max(0.15, Math.sqrt(1 - used * used))));
+    const i = k % S, n = (i + 1) % S, u = most[n], grip = rain ? rain.grip[i] : 1;
+    const used = Math.min(1, u * u * Math.abs(bend[i]) / (grip * lateralAt(u, wet)));
+    const stop = brakingAt(u, wet);
+    const brake = rain ? Math.max(.45 * stop, grip * stop + 9.81 * Math.min(0, road.track.tangent[i][1])) : stop;
+    most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS[wet ? 1 : 0] * brake * Math.max(0.15, Math.sqrt(1 - used * used))));
   }
   // The time he is meant to take is that of the plan he was given, not of what he has made of it
-  return { v, most, off, apex, clock, scale: plan.lapMs / (clock[S] * 1000), lapMs: plan.lapMs, ownMs: lapMs, sens: plan.sens, deploy: plan.deploy };
+  return { v, most, rain: rain?.grip, off, apex, clock, scale: plan.lapMs / (clock[S] * 1000), lapMs: plan.lapMs, ownMs: lapMs, sens: plan.sens, deploy: plan.deploy };
 }
 
 /** What the tyres of a car (Sim or SimCar) hold against new warm ones, as a factor on speed in bends: heat and wear. */
@@ -222,23 +260,24 @@ export class RivalDriver {
     const gx = R.x[j] + (R.x[jn] - R.x[j]) * u + R.sx[j] * goal - px, gz = R.z[j] + (R.z[jn] - R.z[j]) * u + R.sz[j] * goal - pz;
     const left = gx * lx + gz * lz, bend = 2 * left / Math.max(9, gx * gx + gz * gz);
     // Steering for that bend, more with the speed as the tyres need their slip, and corrected by what the car does
-    const fast = Math.max(6, v), real = yaw / fast, grip = lateralAt(fast, this.wet);
+    const fast = Math.max(6, v), real = yaw / fast, grip = lateralAt(fast, this.wet) * (P.rain?.[i] ?? 1);
     let wheel = (AXLES * bend * (1 + 0.0011 * v * v) + 1.1 * AXLES * (v > 5 ? bend - real : 0)) / LOCK;
     const most = 1.12 * steeringAt(fast, this.wet);
     wheel = clamp(wheel, -most, most) * (1 - 0.45 * this.over) * (1 - 0.6 * this.straight);
     // The tail comes round: the wheel goes where the car is going
     const gt = CAR.model >= 2;
-    const loose = Math.abs(this.slide) - (gt ? .072 : .085), sliding = v > 6 && loose > 0 && this.slide * yaw < 0;
+    const loose = Math.abs(this.slide) - (P.rain ? .052 : gt ? .072 : .085), sliding = v > 6 && loose > 0 && this.slide * yaw < 0;
     if (sliding) {
-      const much = clamp(loose / (gt ? .068 : .09), 0, 1);
-      wheel += (clamp((side / v) / LOCK, -1, 1) - wheel) * much;
+      const much = clamp(loose / (P.rain ? .04 : gt ? .068 : .09), 0, 1);
+      const direction = P.rain ? (side + .5 * AXLES * yaw) / v : side / v;
+      wheel += (clamp(direction / LOCK, -1, 1) - wheel) * much;
       // A large correction can swing the short car straight back across a
       // passing lane. Stay within the measured steer until the slide clears.
       if (CAR.model) {
         // A fast GT may already be pointing further into the corner than
         // the steering angle of a settled turn. Let its front tyres follow
         // their direction of travel as the tail moves out.
-        const limit = gt ? Math.max(most, Math.min(.5, Math.abs((side + .5 * AXLES * yaw) / v) / LOCK)) : most;
+        const limit = gt || P.rain ? Math.max(most, Math.min(.5, Math.abs((side + .5 * AXLES * yaw) / v) / LOCK)) : most;
         wheel = clamp(wheel, -limit, limit);
       }
       if (much > 0.9 && this.caught <= 0) this.caught = 1;
@@ -301,14 +340,26 @@ export class RivalDriver {
         if (!CAR.tc && this.slip > 0.07) gas *= clamp(1 - (this.slip - 0.07) * 8, 0.2, 1);
         const full = Math.abs(v * yaw) / (grip * wish.grip * wish.grip * HOLDS[this.wet ? 1 : 0]);
         if (full > 0.95 && v > 15) gas *= clamp(1 - (full - 0.95) * 5, 0.2, 1);
-        const lift = wetClass && gt && this.slide * yaw < 0 ? .032 : .02;
-        if (loose > -lift) gas *= clamp(1 - (loose + lift) * 9, 0.1, 1);
+        if (P.rain && v > 12) {
+          // Do not reopen the throttle during the return swing of a
+          // wet slide, even after the direction of yaw has changed.
+          const angle = Math.max(Math.abs(this.slide), Math.abs((this.slide + rear) * .5));
+          gas *= clamp(1 - (angle - .025) * 22, .03, 1);
+          gas *= clamp(1 - (full - .68) * 2, .15, 1);
+        } else {
+          const lift = wetClass && gt && this.slide * yaw < 0 ? .032 : .02;
+          if (loose > -lift) gas *= clamp(1 - (loose + lift) * 9, 0.1, 1);
+        }
       }
     }
     // A front wheel that stands does not steer either: off the brake until it turns. In a bend much less of it afterwards, and a little less each time it stands again
     if (this.stands > this.late && this.lifted > 0.5 && v > 5 && brake > 0.05) { this.lifted = 0; this.meek = used > 0.5 ? 0.5 : this.again ? Math.max(0.6, 0.85 * this.meek) : this.meek; this.again = true; }
     const lifting = (this.lifted += DT) < 0.05 || (this.lifted < 0.25 && Math.min(a, b) < -0.15);
     if (brake < 0.02 && this.lifted > 0.5) { this.meek = 1; this.again = false; }
+    // A tyre can lock over a surface change. Once it rolls again on a
+    // straight, squeeze the brake back on before the next corner.
+    if (P.rain && this.lifted > .2 && this.lock > -.07 && Math.min(a, b) > -.12 && used < .45)
+      this.meek = Math.min(1, this.meek + 1.6 * DT);
     brake *= lifting ? 0 : this.meek;
     if (sliding) brake *= 0.5;
     const foot = (now, to, up, down) => now + clamp(to - now, -down * DT, up * DT);

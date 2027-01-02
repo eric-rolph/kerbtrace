@@ -61,6 +61,25 @@ Kernel `7f290437066f` completed all 28 flying laps. Among six rotations, 916940 
 
 The first wet GP runs spun four cup cars and two GTs. The return to the racing line took 1.11 s, enough to demand over 1 g sideways across a 2.6 m lane. Looking further ahead and taking 1.79 s to rejoin let the drivers settle before braking. GT drivers also ease the throttle earlier as the tail slips in the wet. The cup reached 0.24 dry and 0.30 wet passes per driver per lap. GT reached 0.07 dry and 0.06 wet, short of the suggested range. Recheck after balancing, with different grids and longer races. Headless tests leave human driving and enjoyment unverified.
 
+**Projected movement, 2 January 2027 UTC.** Use the traffic command above without `--real`. Revision `5d29a72f`, the same 21 drivers and two laps, standing starts in both conditions. Club then GP.
+
+| Grid | Weather | Passes | Touches | Time close | Median flying lap, s |
+|---|---|---:|---:|---:|---:|
+| Cup | Dry | 10 / 31 | 0 / 0 | 80% / 81% | 68.70 / 115.70 |
+| Cup | Wet | 5 / 29 | 0 / 0 | 79% / 80% | 80.19 / 125.80 |
+| GT | Dry | 5 / 21 | 0 / 1 | 78% / 77% | 56.67 / 93.65 |
+| GT | Wet | 3 / 14 | 0 / 1 | 74% / 70% | 69.70 / 106.76 |
+
+A missed apex once sent a cup car across the road at GP. That run recorded 22 barrier strikes. Limit the mistake to one lane and check that the driver can stop moving sideways before reaching it. The first GT Club check had 17 touches, mostly between drivers following each other. A car on the shorter inside arc catches the leader even at equal speed. Account for the arc and leave the leader room at turn-in. The eight reruns had no barrier strikes, excursions or retirements. Repeating 916939 and 970009 with seeds 1 and 2 and seven projected drivers gave 30 cup passes and 15 GT passes across eight dry races. No contacts, excursions or retirements. The time with a car close ahead fell to 32–52% in these smaller fields. Two Pro races with seven single-seaters on Club and GP matched the earlier JSON byte for byte in both movement modes.
+
+**GT range.** On GP, seed 1, Pro 72, three projected rivals with mechanical failures off and the player parked, the full distance scheduled 74 laps. Each car started at 110 litres and made three tyre stops, combining one with fuel. Models 3, 4 and 5 took 90.25, 85.63 and 92.75 litres at laps 38, 37 and 39. The box timers were 48.12, 45.81 and 49.37 seconds. All finished, with no contact and less than 0.00005 litre between the recorded final fuel and a separate total from the distance driven. A separate three-lap check used an initial 2.5 litres. With 1.40646 litres left in the box, the car took 108.59354 litres, then left after 57.2975 seconds including tyres. This matched the timer within one physics tick.
+
+**Wet rotations, 2 January 2027 UTC.** The Club and GP samples above have no surface map. On 916939 and 970009, seven drivers, two laps, wet rolling starts with full physics, `5d29a72f` recorded 10 spins, 14 wall hits, 246.68 car-seconds off the road and six retirements. One brief front lock on 916939 left a driver on half brake pressure all the way into the first turn. On 970009 a GT lost the rear on fresh tarmac at the crest around 550 m. Its wet grip factor was 0.97 × 0.85 before unloading.
+
+Read the material near both tyres on each planned line. Allow for a crest and a downhill braking zone. After a wheel lock, build pressure again once the wheel rolls. Wait for rear slip to settle before opening the throttle, including when the yaw changes direction. In a wet rolling cup start, the back row has to catch up as the columns form. On 916939 scaling acceleration for the leader alone still left 40.99 m to recover at green. Allow for both the speed and acceleration of that last row. This reduced the gap from the original 55.23 m to 0.72 m.
+
+The retest added 916936 and the staged circuit. Across those four courses the cup had ten passes and one touch. The GTs had two passes and no touches. Neither field had a retirement, spin, barrier strike or time off the road. Racing remained spread out on the smaller grids. Keep the mapped roads in future checks.
+
 ## Do we line up and launch fairly?
 
 Run from the repository root with the checked-in practice kernel. The batch copies the circuits into memory and turns on the launch clutch in that copy. It drives at 400 Hz. The gas, brakes and steering go through the player's car.
