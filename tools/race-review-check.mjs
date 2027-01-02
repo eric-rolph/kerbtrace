@@ -108,7 +108,8 @@ try {
       // ghost marks must not come from the idle car parked after the race.
       rec.reset();
       race.playerLap = 1;
-      for (let tick = 0; tick <= 30 * 270; tick++) {
+      // Long enough that the recorder has dropped the beginning, whatever this device keeps
+      for (let tick = 0, end = rec.maxFrames + 30 * 160; tick <= end; tick++) {
         race.raceElapsedMs = tick * (1000 / 30);
         if (tick === 30 * 16) race.stewards.add(race, { reason: "contact", text: "Contact from behind. Five seconds added.", seconds: 5 });
         if (tick === 30 * 32) rec.impact(32, 1, { colliderKind: 1, approachSpeed: 12, flags: 0 });
