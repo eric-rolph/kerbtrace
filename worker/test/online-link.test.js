@@ -94,7 +94,7 @@ it("rejects malformed, oversized and media offers before creating a connection",
   for (const bad of [null, "a".repeat(32769), "APEX1.I.bad", withSdp(SDP + "m=audio 443 TCP\r\n"),
     withSdp(SDP + "m=video 443 TCP\r\n"), withSdp(SDP.replace("a=candidate:", "z=candidate:")),
     withSdp(SDP.replace("a=fingerprint:", "z=fingerprint:")), withSdp(SDP + SDP)]) {
-    await expect(guest.join(bad)).rejects.toThrow(/complete Apex invite/);
+    await expect(guest.join(bad)).rejects.toThrow(/complete Kerbtrace invite/);
     expect(guest.pc).toBeUndefined();
   }
 });

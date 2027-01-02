@@ -61,7 +61,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   const still = new Map();
   const first = new Map(M.cars.map((c) => [c, c.compound])), worst = new Map(M.cars.map((c) => [c, 0]));
   let passes = 0, offTrackSeconds = 0, clock = 0, maxDrift = 0;
-  for (let k = 0; k < 400 * 60 * 40 && !M.cars.every((c) => c.finished || c.retired); k++) {
+  for (let k = 0; k < 400 * 60 * 40 && M.phase !== "finished" && !M.cars.every((c) => c.finished || c.retired); k++) {
     M.stepPhysics(DT, null, st, false, 0);
     clock += DT;
     if (args.life && k % 400 === 0) for (const c of M.cars) { // a car that stands still on the track for 20 s
@@ -97,7 +97,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   }
   if (args.life) console.log(`  ${mode} ${share} seed ${seed}, factor ${M.tyreWearRate.toFixed(2)}: ` + M.cars.map(c => `${c === you ? "(you) " : ""}${first.get(c)}>${c.compound} ${c.pitStops} stop${c.pitStops === 1 ? "" : "s"} worst ${(worst.get(c) * 100).toFixed(0)} %${c.retired ? " OUT" : ""}`).join(" | "));
   Math.random = random;
-  if (!M.cars.every(c => c.finished || c.retired)) throw new Error(`Unfinished race for seed ${seed}, ${mode}: ` + M.cars.filter(c => !c.finished && !c.retired).map(c => `${c.profile.code} lap ${c.lap} at ${Math.round(c.s)} m, ${c.v.toFixed(1)} m/s, ${c.pitPhase}, damage ${c.damage?.toFixed(2)}, tyre ${(c.tireWear * 100).toFixed(0)} %`).join("; ") + `, after ${clock.toFixed(0)} s`);
+  if (M.phase !== "finished" && !M.cars.every(c => c.finished || c.retired)) throw new Error(`Unfinished race for seed ${seed}, ${mode}: ` + M.cars.filter(c => !c.finished && !c.retired).map(c => `${c.profile.code} lap ${c.lap} at ${Math.round(c.s)} m, ${c.v.toFixed(1)} m/s, ${c.pitPhase}, damage ${c.damage?.toFixed(2)}, tyre ${(c.tireWear * 100).toFixed(0)} %`).join("; ") + `, after ${clock.toFixed(0)} s`);
   const rows = M.cars.slice().sort((a, b) => (a.finished && b.finished ? a.finishTimeMs - b.finishTimeMs : a.finished ? -1 : b.finished ? 1 : b.totalDist - a.totalDist));
   const rivals = M.cars.filter((c) => c !== you).map((c) => Math.min(...times.get(c).slice(1))).filter(Number.isFinite);
   return { place: rows.indexOf(you) + 1, cars: M.cars.length, passes: passes / laps, touches: M.rivalContacts, barriers: M.rivalBarrierHits, offTrackSeconds, maxDrift, mistakes: M.cars.reduce((s, c) => s + c.mistakes, 0), retired: M.retiredCount,

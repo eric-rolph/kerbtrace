@@ -81,7 +81,7 @@ export const driverKey = {
     }
     const code = `${CODE_TAG}-${text.match(/.{1,4}/g).join("-")}`;
     const publicKey = [...pub].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const file = JSON.stringify({ game: "APEX", key: code, note: this.warning }, null, 2);
+    const file = JSON.stringify({ game: "KERBTRACE", key: code, note: this.warning }, null, 2);
     return { code, publicKey, fileName: `apex-driver-${publicKey.slice(0, 6)}.json`, file };
   },
 

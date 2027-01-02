@@ -12,6 +12,7 @@
 //   • Collision-aligned v2 barriers (ribbed tire walls, galvanized W-profile Armco with I-posts &
 //     reflector chevrons, weathered precast concrete walls with catch-fence uprights) + v1 fallback;
 //   • Raked gravel traps, layered pines, broadleaf trees and instanced driver reference boards.
+import { brandText } from "./brand.js";
 import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere, atmoCacheKey, FENCE_KIT, WORLD_ATMO } from "./lighting.js";
 import { balloonEnvelope, balloonFlight } from "./sky-balloons.js";
@@ -230,7 +231,7 @@ function wordmark(ctx, x, y, size, dark = false) {
   ctx.font = "900 " + size + "px Arial, sans-serif";
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  ctx.fillText("APEX", .44 * size, .36 * size, 2.72 * size);
+  brandText(ctx, .44 * size, .36 * size, 2.72 * size);
   ctx.restore();
 }
 

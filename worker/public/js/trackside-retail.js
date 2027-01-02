@@ -6,7 +6,7 @@ import { TEAM_LIVERIES } from "./liveries.js";
 export const BOOTHS = ["grill", "merch", "drinks", "taco", "cafe"];
 export const TRUCKS = ["taco", "grill", "cafe"];
 export const RETAIL = {
-  grill: [0x8d1f1b, "#efc05a", "APEX GRILL", "BURGERS   FRIES   HOT DOGS", "OFF THE GRILL",
+  grill: [0x8d1f1b, "#efc05a", "PIT LANE GRILL", "BURGERS   FRIES   HOT DOGS", "OFF THE GRILL",
     [["BURGER", 9], ["DOUBLE", 12], ["HOT DOG", 6], ["FRIES", 5], ["COLA", 4]]],
   cafe: [0x26364a, "#efcf98", "PIT STOP CAFE", "ESPRESSO   PASTRIES", "PIT STOP",
     [["ESPRESSO", 3], ["LATTE", 5], ["ICED COFFEE", 5], ["CROISSANT", 4], ["MUFFIN", 4]]],
@@ -14,7 +14,7 @@ export const RETAIL = {
     [["DRAFT", 8], ["COLA", 4], ["WATER", 3], ["ICED TEA", 4], ["SLUSH", 5]]],
   taco: [0xb43b1a, "#ffda65", "TRACKSIDE TACOS", "CARNITAS   POLLO   VEG", "TAQUERIA",
     [["TACOS x3", 11], ["BURRITO", 12], ["NACHOS", 8], ["LIMEADE", 4], ["CORN", 5]]],
-  merch: [0x202531, "#f3b52c", "APEX TEAM STORE", "CAPS   TEES   PROGRAMMES"],
+  merch: [0x202531, "#f3b52c", "KERBTRACE STORE", "CAPS   TEES   PROGRAMMES"],
 };
 export const RETAIL_CELLS = {
   grillMenu: [0, 256, 256, 256], tacoMenu: [256, 256, 256, 256],
@@ -65,14 +65,14 @@ export function retailPrint(ctx, cell, text) {
   cell("programme", (w, h) => {
     rect("#a91d11", 0, 0, w, h);
     rect(ink, 0, 54, w, 42);
-    text("APEX", w / 2, 17, 24, paper, w - 14);
+    text("KERBTRACE", w / 2, 17, 24, paper, w - 14);
     text("RACE GUIDE", w / 2, 81, 14, paper, w - 14);
     for (let i = 0; i < 6; i++) rect(paper, 4 + i * 12, 54 - (i % 2) * 12, 12, 12);
   });
   cell("towel", (w, h) => {
     rect(ink, 0, 0, w, h);
     for (const x of [10, w - 20]) rect("#ffbd36", x, 0, 10, h);
-    text("APEX", w / 2, 50, 46, paper, w - 56);
+    text("KERBTRACE", w / 2, 50, 46, paper, w - 56);
   });
   teams.forEach((t, i) => cell("tee" + i, (w, h) => {
     rect(css(t.primaryHex), 0, 0, w, h);

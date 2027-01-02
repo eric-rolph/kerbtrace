@@ -35,7 +35,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     el("Manual").setAttribute("aria-expanded", String(manual));
     el("Create").hidden = el("Receiver").hidden = !manual;
     el("PrivateHint").textContent = manual ? privateHint :
-      "Apex exchanges connection details for you. Only share with someone you trust. Your friend may see your IP address.";
+      "Kerbtrace exchanges connection details for you. Only share with someone you trust. Your friend may see your IP address.";
   }
   function clearDuel() {
     guestInvite = null;

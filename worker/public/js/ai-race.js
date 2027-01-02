@@ -525,7 +525,8 @@ const cautionScale = (preset, raw) =>
         : clamp(raw, 0.76, 0.96);
 
 /** Choose the available drivers, falling back to team names if nobody can start. */
-function castFor(count, playerTeamId, out) {
+function castFor(count, playerTeamId, out, entrants = null) {
+  if (entrants?.length) return entrants.slice(0, count); // a championship brings its own people
   const field = pickCast(count, playerTeamId, out);
   if (field.length) return field;
   return getRivalTeamLiveries(playerTeamId).slice(0, count).map((t, i) => ({
@@ -544,7 +545,7 @@ function basePaceFor({ settings, lapMs, referenceMs }) {
 /** The field without a server: the same drivers and the same paces as worker/src/ai-race.ts. */
 export function buildLocalFallbackGrid(req = {}) {
   const base = basePaceFor({ settings: req, lapMs: req.playerProfile?.bestLapMs, referenceMs: req.playerProfile?.referenceLapMs });
-  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out);
+  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out, req.entrants);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length), preset = req.aggressionPreset ?? "realistic";
   return {
     source: "local-offline-fallback",
@@ -1185,7 +1186,8 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
-    this._breaks = real ? breakdowns(starters, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
+    // A championship knows whose engine is worn and says who breaks down; otherwise it is drawn
+    this._breaks = real ? (this.settings.breaks ?? breakdowns(starters, this.totalLaps, seed)).map(({ index, id, share, why }) => ({ index, id, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -1529,7 +1531,7 @@ export class AIRaceManager {
   _field(raw, lapMs, referenceMs) {
     raw = Array.isArray(raw) && raw.length ? raw.slice(0, GRID_MAX - 1) : [];
     if (referenceMs > 15_000) this.referenceMs = referenceMs;
-    const want = castFor(raw.length || 5, this.playerTeam.id, this.settings.out);
+    const want = castFor(raw.length || this.settings.entrants?.length || 5, this.playerTeam.id, this.settings.out, this.settings.entrants);
     const known = want.length === raw.length && raw.every((r) => want.some((d) => d.id === r?.id));
     const mean = raw.reduce((a, r) => a + (Number(r?.skill) || 0), 0) / Math.max(1, raw.length);
     const level = levelFromSettings(this.settings);
@@ -3383,7 +3385,7 @@ export class AIRaceManager {
         continue;
       }
       if (i === this._failCar && c.totalDist > this._failAt) this._breakDown(c, i);
-      for (const b of this._breaks) if (b.index === i && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
+      for (const b of this._breaks) if ((b.id ? b.id === c.id : b.index === i) && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
 
       // 1. Spin / incident recovery dynamics
       if (c.spinTimer > 0) {

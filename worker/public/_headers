@@ -23,6 +23,13 @@
 /house/*
   Cache-Control: public, max-age=300
 
+/championship/*
+  Cache-Control: public, max-age=86400
+
+/championship/index.json
+  ! Cache-Control
+  Cache-Control: no-cache
+
 /archive/*
   Cache-Control: public, max-age=86400
 

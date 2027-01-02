@@ -1,6 +1,7 @@
 // Apex AR-01 single-seater. The chassis and suspension are procedural, and
 // the rear aero and lamp clusters come from the editable Blender assembly.
 // All static meshes enter the same deformable body before the dynamic groups.
+import { brandText } from "./brand.js";
 import { lightThroughOpening } from "./cockpit-light.js";
 import * as THREE from "../vendor/three.module.js";
 import { brakeContact, brakingSlipLevel, roadContact, travelSlip } from "./wheel-contact.js";
@@ -686,7 +687,7 @@ function getCockpitConsoleTextures() {
     ctx.fillStyle = "#dce2ec";
     ctx.font = "900 20px Arial,sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("APEX MOTORSPORT  ·  MONOCOQUE", 256, 40);
+    ctx.fillText("KERBTRACE  ·  MONOCOQUE", 256, 40);
 
     ctx.fillStyle = "#0e121a";
     ctx.font = "900 32px Arial,sans-serif";
@@ -700,7 +701,7 @@ function getCockpitConsoleTextures() {
 
     ctx.font = "800 17px Arial,sans-serif";
     ctx.fillStyle = "#181e28";
-    ctx.fillText("APEX SAFETY  |  SURVIVAL CELL  |  CLASS 3", 256, 158);
+    ctx.fillText("KERBTRACE  |  SURVIVAL CELL  |  CLASS 3", 256, 158);
 
     for (const [rx, ry] of [[24, 24], [488, 24], [24, 168], [488, 168]]) {
       drawRivetShadow(ctx, rx, ry, 6.5);
@@ -789,7 +790,7 @@ function getCockpitConsoleTextures() {
     ctx.fillStyle = "#e4e8f0";
     ctx.font = "italic 900 54px Arial,sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("APEX", 128, 184);
+    brandText(ctx, 128, 184);
     ctx.fillStyle = "#9e1b1b";
     ctx.fillRect(46, 206, 164, 7);
     // Upright homologation badge below wordmark
@@ -916,7 +917,7 @@ function getCockpitConsoleTextures() {
     ctx.fillText("AFTER 2030", 64, 176);
     ctx.fillStyle = "#b01e1c";
     ctx.font = "italic 900 20px Arial,sans-serif";
-    ctx.fillText("APEX", 64, 224);
+    brandText(ctx, 64, 224);
     harnessTagMap = new THREE.CanvasTexture(cv);
     harnessTagMap.colorSpace = THREE.SRGBColorSpace;
     harnessTagMap.anisotropy = 4;
@@ -1207,7 +1208,7 @@ function getLiveryTextures(colorHex = SCARLET) {
       c.transform(1.13,0,-.20,1,0,0);
       c.font = "900 108px Arial, sans-serif";
       c.fillStyle = porcelain;
-      c.fillText("APEX",20*side,-4);
+      brandText(c, 20*side,-4);
     });
   });
   const map = paintMap(c => {
@@ -1429,8 +1430,8 @@ function getTireTextures(isRear = false) {
     }
     sctx.restore();
   };
-  drawCurvedText("APEX R27", 222, -Math.PI / 2, 0.107, "italic 900 25px 'Segoe UI', Arial, sans-serif", "#c4c8cc");
-  drawCurvedText("APEX R27", 222, Math.PI / 2, 0.107, "italic 900 25px 'Segoe UI', Arial, sans-serif", "#c4c8cc");
+  drawCurvedText("KERBTRACE R27", 222, -Math.PI / 2, 0.107, "italic 900 25px 'Segoe UI', Arial, sans-serif", "#c4c8cc");
+  drawCurvedText("KERBTRACE R27", 222, Math.PI / 2, 0.107, "italic 900 25px 'Segoe UI', Arial, sans-serif", "#c4c8cc");
   const sizeLabel = isRear ? "R27 · SLICK · 360/660" : "R27 · SLICK · 305/660";
   drawCurvedText(sizeLabel, 187, 0, 0.060, "700 11px 'Segoe UI', Arial, sans-serif", "#a8b6c6");
   drawCurvedText(sizeLabel, 187, Math.PI, 0.060, "700 11px 'Segoe UI', Arial, sans-serif", "#a8b6c6");
@@ -1560,7 +1561,7 @@ function getWetTireTextures(isRear = false) {
   treadNormal = heightFieldToNormalTexture(tH, S, S, 2.8, true);
   }
 
-  // --- 2. Blue full-wet sidewall ("APEX W27 · FULL WET")
+  // --- 2. Blue full-wet sidewall ("W27 · FULL WET")
   const sctx = swAlb.ctx;
   const cx = S / 2;
   const cy = S / 2;
@@ -1618,9 +1619,9 @@ function getWetTireTextures(isRear = false) {
     }
     sctx.restore();
   };
-  drawCurvedText("APEX W27", 222, -Math.PI / 2, 0.107, "italic 900 28px 'Segoe UI', Arial, sans-serif", "#eef6ff");
-  drawCurvedText("APEX W27", 222, Math.PI / 2, 0.107, "italic 900 28px 'Segoe UI', Arial, sans-serif", "#eef6ff");
-  const wetSizeLabel = isRear ? "W27 · WET · 360/660" : "APEX W27 · FULL WET";
+  drawCurvedText("KERBTRACE W27", 222, -Math.PI / 2, 0.107, "italic 900 28px 'Segoe UI', Arial, sans-serif", "#eef6ff");
+  drawCurvedText("KERBTRACE W27", 222, Math.PI / 2, 0.107, "italic 900 28px 'Segoe UI', Arial, sans-serif", "#eef6ff");
+  const wetSizeLabel = isRear ? "W27 · WET · 360/660" : "W27 · FULL WET";
   drawCurvedText(wetSizeLabel, 187, 0, 0.064, "700 11px 'Segoe UI', Arial, sans-serif", "#78c8ff");
   drawCurvedText(wetSizeLabel, 187, Math.PI, 0.064, "700 11px 'Segoe UI', Arial, sans-serif", "#78c8ff");
 
@@ -10537,7 +10538,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
       ctx.fillStyle = "#edf1fa";
       ctx.textAlign = "center";
       ctx.font = "900 italic 32px Arial,sans-serif";
-      ctx.fillText("APEX", 512, y(-.049));
+      brandText(ctx, 512, y(-.049));
       ctx.font = "800 21px Arial,sans-serif";
       for (const sign of [1,-1]) {
         ctx.fillText(sign > 0 ? "PIT" : "RAD", x(.094*sign), y(-.002));
@@ -11091,7 +11092,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
       ctx.save();
       ctx.translate(badgeX, 168);
       ctx.scale(0.76, 0.78);
-      ctx.fillText("APEX", 0, 7);
+      brandText(ctx, 0, 7);
       ctx.restore();
       // Delicate undercut contact shadow beneath the overlapping glove gauntlet lip
       const lipAo = ctx.createLinearGradient(0, 75, 0, 86);
@@ -11164,7 +11165,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
       ctx.save();
       ctx.translate(badgeX, 56);
       ctx.scale(1.7, 1);
-      ctx.fillText("APEX", 0, 0);
+      brandText(ctx, 0, 0);
       ctx.restore();
       for (let k = 0; k < 12000; k++) {
         ctx.fillStyle = rng() > 0.5 ? "rgba(0,0,0,.05)" : "rgba(255,255,255,.03)";
