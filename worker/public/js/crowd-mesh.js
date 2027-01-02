@@ -1120,7 +1120,7 @@ void crowdDrive(float seed, int fl, float scl) {
   // ---- Shock and hush
   float shock = uCrowdLook.w > 0.0 ? clamp(-response.y, 0.0, 1.2) : clamp(uCrowdShock, 0.0, 1.2) * (0.75 + 0.5 * h8);
   shock *= 1.0 - duck;
-  shock = max(shock * (1.0 - glad), hush * 0.55 * step(h8, 0.55));
+  shock *= 1.0 - glad;
   // When the short cue expires, lingering silence must not trigger a
   // second flinch across the entire stand. A fresh alarm still takes over.
   if (uCrowdLook.w <= 0.0 || uCrowdBeat.z >= 0.0)
@@ -1349,6 +1349,7 @@ void crowdDrive(float seed, int fl, float scl) {
   float engaging = max(act, smoothstep(.10, .51, answer));
   float backingUp = smoothstep(.16, .65, interest) * (1.0 - max(max(busy, chatWindow), max(still, afraid))) * yellow;
   engaging = max(engaging, backingUp * (early > .4 ? catchUp : .56 * afterPass));
+  engaging *= 1.0 - smoothstep(.015, .26, max(witness.z, passage));
   float jenv = engaging * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
   float bp = t * 9.5 * (0.88 + 0.24 * h2) + h3 * 6.28, pp = t * (6.0 + 2.0 * h1) + h2 * 6.28, vigour = 0.70 + 0.30 * sin(t * 0.85 + h4 * 30.0);
   float beat = sin(bp) * vigour, pump = sin(pp) * vigour, fore = sin(pp - 1.0) * vigour, off = sin(pp - 0.5 - h3) * vigour, half2 = sin(pp * 0.5 + h5 * 6.28);   // the forearms come after the shoulders, left and right not together
@@ -1712,8 +1713,12 @@ void crowdDrive(float seed, int fl, float scl) {
         // tucked until past the neighbour, then make room for arm drive.
         float shield = run * (0.24 + 2.96 * (1.0 - run));
         vec4 guard = vec4(.32 + .10 * h3, 0.11, 2.33 + .08 * h4, .08);
-        gArmL = mix(gArmL, guard, shield);
-        gArmR = mix(gArmR, guard, shield);
+        // Keep one hand low and shelter the leading shoulder. Two
+        // high, mirrored palms can look like applause as people yield.
+        vec4 close = vec4(.068 + .11 * h6, .06, 1.58 + .53 * h3, .31);
+        vec4 down = vec4(.025, .05, .27 + .51 * h5, .18);
+        gArmL = mix(gArmL, mix(guard, direction > .0 ? close : down, passage), shield);
+        gArmR = mix(gArmR, mix(guard, direction > .0 ? down : close, passage), shield);
       }
     }
     ly = mix(ly, gTurn + (h4 - 0.5) * 0.25 - direction * 1.08 * check, run);
@@ -1811,8 +1816,12 @@ void crowdDrive(float seed, int fl, float scl) {
     float chin = max(witness.w, 0.0) * fold;
     gBend += .049 * fold + .06 * draw;
     gRoll += (.5 - h4) * .11 * fold;
-    gArmL = mix(gArmL, vec4(.43, .05, 1.69, .81), draw);
-    gArmR = mix(gArmR, vec4(.69, .03, 1.85, .92), draw);
+    // One forearm drawn into the ribs. The second hand stays
+    // lower or reaches across the tucked elbow.
+    vec4 cradle = vec4(.18 + .11 * h5, .04, 1.86 + .24 * h6, .85);
+    vec4 below = h4 < .46 ? vec4(.11, .09, .49, .24) : vec4(.47, .025, 1.24, 1.05);
+    gArmL = mix(gArmL, h3 > .5 ? cradle : below, draw);
+    gArmR = mix(gArmR, h3 > .5 ? below : cradle, draw);
     if (h3 > .5) gArmL = mix(gArmL, mouth, chin);
     else gArmR = mix(gArmR, mouth, chin);
     fold *= abs(witness.w);
@@ -3306,7 +3315,7 @@ export function createCrowdSystem({
 } = {}) {
   const V4 = () => new THREE.Vector4();
   const react = {
-    uCrowdShock: { value: 0 },
+    uCrowdShock: { value: 0 }, uCrowdStartle: { value: 0 },
     uCrowdPanic: { value: new THREE.Vector4(0, -9999, 0, 0.01) }, uCrowdPanicAmt: { value: 0 },
     uCrowdPanic2: { value: new THREE.Vector4(0, -9999, 0, 0.01) }, uCrowdPanicAmt2: { value: 0 },
     uCrowdWave: { value: new THREE.Vector4(-1e4, 0, 1, 4) }, uCrowdWaveAxis: { value: new THREE.Vector4(0, 0, 1, 0) },
@@ -3334,7 +3343,9 @@ export function createCrowdSystem({
     uCrowdEscape: { value: footfalls }, uCrowdEscapeN: escapeN,
     uWindTime: windUniform, uCrowdFlagPhase: flagPhaseUniform || windUniform, uCrowdCheer: cheerUniform,
     uFlagMode: flagModeUniform || { value: 0 }, uCrowdWet: wetUniform, uCrowdNight: WORLD_ATMO?.uNightLampStrength || { value: 0 },
-    uCrowdShock: react.uCrowdShock, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
+    // The public reaction includes sustained unease. The pose
+    // uniform is the brief reflex only, including live hazards.
+    uCrowdShock: react.uCrowdStartle, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
     uCrowdWatch: watch,
     uCrowdFlight: { value: flight }, uCrowdFlightK: { value: flightK }, uCrowdFlightN: flightN,
     uCrowdCars: cars, uCrowdCarVel: carVel, uCrowdClear: clear, uCrowdEvac: evac, uCrowdZone: zone, uCrowdZoneK: zoneK,
@@ -3898,7 +3909,10 @@ export function createCrowdSystem({
       }
       flightN.value = n;
     }
-    if (r.shock !== undefined) react.uCrowdShock.value = clampFinite(r.shock, 0, 1.2, react.uCrowdShock.value);
+    if (r.shock !== undefined) {
+      react.uCrowdShock.value = clampFinite(r.shock, 0, 1.2, react.uCrowdShock.value);
+      react.uCrowdStartle.value = clampFinite(r.startle ?? r.shock, 0, 1.2, react.uCrowdStartle.value);
+    }
     if (r.watch) {
       const { x, y, z, w } = r.watch;
       if (w > 0 && Number.isFinite(x + y + z + w)) watch.value.set(x, y, z, Math.min(1, w));

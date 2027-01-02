@@ -1331,6 +1331,19 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(waiting).toBeGreaterThan(0);
     expect(closing).toBeGreaterThan(80);
     expect(exit.open).toBe(0);
+    const cue = cl._amb.userData.crowdReaction;
+    // Let the room quieten after the doors close. Keep the event
+    // envelope for sound and attention without a second arm flinch.
+    let level = 0, flinch = 0;
+    run(cl, ctx, 4, () => {
+      level = Math.max(level, cue.uCrowdShock.value);
+      flinch = Math.max(flinch, cue.uCrowdStartle.value);
+    });
+    expect(level).toBeGreaterThan(.21);
+    expect(flinch).toBe(0);
+    cl.notify("wreck", { pos: ctx.camPos, level: 2, byPlayer: true });
+    run(cl, ctx, .1);
+    expect(cue.uCrowdStartle.value).toBeGreaterThan(.3);
     doors.approach(exit);
     doors.step(.42);
     expect(exit.open).toBeCloseTo(.5);

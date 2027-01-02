@@ -29,7 +29,7 @@ try {
     if (path === "/people.bin") return route.fulfill({ body: gunzipSync(await readFile(new URL("../worker/public/models/people.bin", import.meta.url))) });
     if (!/^\/(js|vendor)\/[\w.-]+\.js$/.test(path)) return route.abort();
     let body = await readFile(new URL("../worker/public" + path, import.meta.url), "utf8");
-    if (path === "/js/crowd-mesh.js") body += "\nexport { CROWD_VERTEX, createStandView };";
+    if (path === "/js/crowd-mesh.js") body += "\nexport { CROWD_VERTEX };";
     if (path === "/js/people-near.js") body += "\nexport { VERTEX, JOINTS };";
     if (path === "/js/race-day-world.js") body += "\nexport { PEOPLE_GLSL, poseTexture, CLIP_AT };";
     await route.fulfill({ contentType: "application/javascript", body });

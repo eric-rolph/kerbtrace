@@ -2247,7 +2247,7 @@ export class CrowdLife {
     this._carSpeed = 0; this._carYaw = NaN;
     this._cockpit = false;
     this._cw = new Float64Array(6); this._ce = new Float64Array(6); this._cc = new Float64Array(6); this._cs = new Float64Array(6); // the chain of joints, worked out for one person after the other
-    this._reaction = { shock: 0, panicPos: new T.Vector3(0, -9999, 0), panicRadius: 0.01, panicIntensity: 0, wavePhase: 0, waveActive: 0, mournPos: null, mournRadius: 0, mourn: 0 };
+    this._reaction = { shock: 0, startle: 0, panicPos: new T.Vector3(0, -9999, 0), panicRadius: 0.01, panicIntensity: 0, wavePhase: 0, waveActive: 0, mournPos: null, mournRadius: 0, mourn: 0 };
     // The place everyone watches can be across the track, far outside the patch that has to clear.
     this._cue = this._reaction.cue = { x: 0, y: 0, z: 0, radius: 0, age: 0, duration: 0, strength: 0, seed: 0, racing: false };
     this._reaction.watch = { x: 0, y: 0, z: 0, w: 0 };
@@ -5480,7 +5480,6 @@ export class CrowdLife {
       this._clapT -= dt;
       this.applause += clamp(this._clapAmt - this.applause, -0.7 * dt, 2.2 * dt);
     } else this.applause = Math.max(0, this.applause - 0.6 * dt);
-    if (this.hush > 0.02) this._shock = Math.max(this._shock, 0.32 * this.hush);
   }
 
   /** Over: some of those who ran drift back, the rest have had enough for today. */
@@ -11829,7 +11828,10 @@ export class CrowdLife {
   _pushReaction() {
     const r = this._reaction;
     for (const f of r.flights) if (f.lead && (f.age = this._time - f.at) > f.lead + .82) f.lead = 0;
-    r.shock = this._shock;
+    // Unease can last until the handover. Only a fresh impact or
+    // alarm should make a whole group recoil as the news fades.
+    r.startle = this._shock;
+    r.shock = Math.max(r.startle, .32 * this.hush);
     let intensity = this._panic, radius = this._panicR;
     if (this._fightPanic > intensity && this._fightPanic > 0.02) {
       intensity = this._fightPanic;
@@ -11857,7 +11859,7 @@ export class CrowdLife {
     let nc = 0;
     for (let i = MAX_CROWD; i < CARE0; i++) if (this._actors[i].active && this._actors[i].cast) nc++;
     st.castActors = nc;
-    st.shock = this._shock;
+    st.shock = Math.max(this._shock, .32 * this.hush);
     st.panic = Math.max(this._panic, this._fightPanic);
     st.wavePhase = this._wavePhase;
     st.waveActive = this._waveActive;

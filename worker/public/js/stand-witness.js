@@ -41,11 +41,16 @@ export function notice(v, page, dt, flags, stride, step) {
       const view = 1 - ease((-front - 1.1) / 4.4);
       const interest = fract(seed * 39.41);
       const renew = ease(news / 1.7) * (1 - ease((news - 5) / 4)) * (1 - ease((d - 4) / 6));
-      const present = 1 - .78 * ease((time - 9 - u * 7) / 12) * ease((d - 2) / 6) * (1 - renew);
+      // A passing litter is a new reason to turn. It draws the
+      // closest eyes even after a long wait. Further away the group
+      // can keep looking elsewhere.
+      const passing = h.row?.carry ? 1 - ease((d - 2.2) / 3.1) : 0;
+      const present = 1 - .78 * ease((time - 9 - u * 7) / 12) * ease((d - 2) / 6) * (1 - Math.max(renew, passing));
       // News renews attention briefly. In a long wait some turn back
       // to the people alongside them earlier than others.
       const settle = 1 - (.57 + .39 * w) * ease((news - 15 - 17 * u) / 18);
-      const weight = near * view * ease(time / .76) * present * settle * (.42 + .58 * ease(interest / .37));
+      const interestHere = Math.max(interest, .48 * passing);
+      const weight = near * view * ease(time / .76) * present * settle * (.42 + .58 * ease(interestHere / .37));
       if (weight <= amount) continue;
       amount = weight;
       const behind = front < 0 && Math.abs(side) < .18;
@@ -55,7 +60,7 @@ export function notice(v, page, dt, flags, stride, step) {
       // Movement of the stretcher draws the eye. In a long wait people
       // take different breaks. Some only look down once the team stops.
       const cycle = time / (7 + 8 * w) + u;
-      const rest = ease((time - 4) / 3) * ease((fract(cycle) - .61) / .12) * ease((1 - fract(cycle)) / .13);
+      const rest = (1 - .85 * passing) * ease((time - 4) / 3) * ease((fract(cycle) - .61) / .12) * ease((1 - fract(cycle)) / .13);
       const avert = ease(news / 2.1) * (1 - ease((news - 8 - 9 * u) / 8));
       const lookDown = Math.max(w > .49 ? avert : 0, rest * (.34 + .53 * u));
       yaw = clip(turn, -1.85, 1.85) * (1 - .84 * lookDown);
@@ -69,13 +74,18 @@ export function notice(v, page, dt, flags, stride, step) {
         const choice = fract(118.91 * seed);
         // One hand near the face, both forearms close to the body, or
         // simply watch. Leave held objects and children to their own poses.
-        hands = choice < .14 ? Math.max(.68 * drawIn, after)
-          : choice < .47 ? -Math.max(.46 * drawIn, after, .48 * rest) : 0;
+        // A few hold a hand at the face or cradle an arm as the
+        // team passes. Do not repeat the original flinch.
+        hands = choice < .14 ? Math.max(.68 * drawIn, after, .72 * passing)
+          : choice < .47 ? -Math.max(.61 * drawIn, after, .48 * rest, .57 * passing) : 0;
       }
     }
     const strength = a[j + 2];
     if (!amount && !strength) continue;
-    const blend = -Math.expm1(-dt * (strength > amount ? .88 + fract(17 * seed) : 3.3));
+    // A patient leaving through the doors does not instantly put
+    // everyone back at ease. Keep the final sightline for a beat.
+    const fade = (calls ? .88 : .38) + fract(17 * seed);
+    const blend = -Math.expm1(-dt * (strength > amount ? fade : 3.3));
     // Bound head turns even when two calls exchange priority.
     a[j] += clip(yaw - a[j], -2.61 * dt, 2.61 * dt);
     a[j + 1] += clip(pitch - a[j + 1], -1.62 * dt, 1.62 * dt);

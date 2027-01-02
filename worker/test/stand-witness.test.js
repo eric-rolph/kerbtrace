@@ -95,6 +95,28 @@ describe("witnesses in a grandstand", () => {
     expect(e.routes.size).toBe(0);
   });
 
+  it("renews attention when a litter passes, then releases individual sightlines", () => {
+    const a = rig(), b = rig();
+    for (const r of [a, b]) {
+      r.e.reserve(r.v, r.q, true);
+      r.advance(2100);
+    }
+    b.h.row = { carry: {} };
+    for (const r of [a, b]) r.advance(133);
+    const response = r => Array.from({ length: r.v.count }, (_, j) => r.look(j));
+    const before = response(a), near = response(b);
+    expect(near.filter((p, j) => p[2] - before[j][2] > .12).length).toBeGreaterThan(4);
+    expect(near.some((p, j) => Math.abs(p[3]) - Math.abs(before[j][3]) > .4)).toBe(true);
+    b.e.reserve(b.v, b.q, false);
+    b.advance(85);
+    const after = response(b);
+    const remaining = after.flatMap((p, j) => near[j][2] > .55 ? [p[2] / near[j][2]] : []);
+    expect(Math.min(...remaining)).toBeGreaterThan(.10);
+    expect(Math.max(...remaining)).toBeGreaterThan(.45);
+    b.advance(1800);
+    expect(b.e.pages.size).toBe(0);
+  });
+
   it("does not leak a loss before confirmation, gives different responses and resets on seek", () => {
     const a = rig(), b = rig();
     b.h.state = 6;
