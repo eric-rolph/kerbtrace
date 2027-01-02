@@ -2487,6 +2487,20 @@ export class Casualties {
     }
     if (job === BEARER) { P[SB] = 0.3 + (h.phase === LOAD ? 0.4 * h.bedAt : 0); P[HP] = 0.1; for (let s = 1; s > -2; s -= 2) { this._at(h, -2.98 + (h.phase === LOAD ? 0.45 * h.bedAt : 0), -s * 0.27, 0.12); armTo(P, s, a.x, a.y, a.z, a.yaw, a.scale, _p[0], _p[1], _p[2], 0.1); } return; }
     if (job === HOLD || job === MEDIC2) { // the head between two still hands
+      if (!h.drv && h.phase === LIE && b.posed && !b.zeroed) {
+        // Let the knees take the weight. Aim on the outside of each
+        // ear in the person's actual head frame, even on a bank.
+        P.set(HEELS); P[SB] = .77; P[HP] = .53; P[HY] = .036 * Math.sin(T * .44);
+        const f = b.fr;
+        for (let hand = 1; hand >= -1; hand -= 2) {
+          const side = .135 * hand * k;
+          armTo(P, hand, a.x, a.y, a.z, a.yaw, a.scale,
+            f[45] + f[39] * .2 + hc * side,
+            f[46] + f[40] * .2 + .055 * k + Math.tan(h.roll) * side,
+            f[47] + f[41] * .2 - hs * side, .28);
+        }
+        return;
+      }
       P[SB] = 0.66; P[HP] = 0.42; P[HY] = 0.12 * Math.sin(T * 0.4);
       this._reach(w, h, 1, 0.70, -0.115 * 1, 0.13, 0.5); this._reach(w, h, -1, 0.70, 0.115, 0.13, 0.5); return;
     }
@@ -2533,11 +2547,16 @@ export class Casualties {
       this._reach(w, h, headLeft, at + 0.07 + q * Math.sin(T * 1.9), own * l, y + 0.01); this._reach(w, h, -headLeft, at - 0.06 + q * Math.sin(T * 1.4 + 1), own * l, y); return;
     }
     if (!h.drv && h.signs?.breathing === false) {
-      // Leave the chest clear for the helper. Sit back and stay in
-      // contact at the hand on the far side of the working space.
-      P.set(HEELS); P[SB] = .61 + .043 * Math.sin(T * .67); P[HP] = .43;
-      this._reach(w, h, -headLeft, -.03, own * .35, .117);
-      this._reach(w, h, headLeft, .11, own * .33, .16);
+      // Keep the working side clear. A stranger stays back and
+      // watches for a cue. A companion can hold the nearer hand.
+      P.set(HEELS); P[SB] = .28 + .025 * Math.sin(T * .67); P[HP] = .54;
+      P[HY] = headLeft * (.52 + .24 * Math.sin(T * .72));
+      this._handsAt(w, .305, .175, .405, .34);
+      if (acquainted(h, a) && b.posed && !b.zeroed) {
+        P[SB] = .74 + .022 * Math.sin(T * .52);
+        const o = own > 0 ? HAND_L : HAND_R;
+        armTo(P, -headLeft, a.x, a.y, a.z, a.yaw, a.scale, b.fr[o], b.fr[o + 1] + .051, b.fr[o + 2], .21);
+      }
       return;
     }
     // Kin: one hand round theirs, the other on the shoulder; close, talking to them

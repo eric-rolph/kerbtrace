@@ -15,7 +15,7 @@ const trait = (seed, salt) => (seed * salt + .157) % 1;
 // not the slot. News and relationships never survive a change of cast.
 export class Experience {
   constructor() {
-    this.pair = { other: null, gen: -1, first: false, start: 0, end: 0 };
+    this.pair = { other: null, gen: -1, first: false, start: 0, release: 0, end: 0 };
     this.reset();
   }
   reset() {
@@ -165,7 +165,12 @@ export function exchange(a, b, now, released = false) {
     const e = self.experience;
     const pair = e.pair;
     pair.other = other; pair.gen = other.gen; pair.first = first; pair.released = released;
-    pair.start = now + (first ? 0 : .38); pair.end = now + 3.8 + .65 * n.pace;
+    // A reply follows the first turn. One looks back at the incident
+    // while the other is still watching for reassurance. Keep the
+    // pairing alive until both have finished so nobody snaps back.
+    pair.start = now + (first ? 0 : .28 + .44 * n.pace);
+    pair.end = now + 4.06 + .8 * n.pace;
+    pair.release = pair.end - (first === (m.social < .8) ? .47 + .39 * m.pace : 0);
     e.contact = pair;
     e.held = now + 17;
     e.strain *= .9;
@@ -213,24 +218,31 @@ export function bearing(a, p, now, worker, folded = false) {
       Math.hypot(a.x - b.x, a.z - b.z) > 3) { forgetContact(a); return; }
   const y = Math.atan2(b.x - a.x, b.z - a.z) - a.yaw;
   const angle = Math.atan2(Math.sin(y), Math.cos(y));
-  const f = fade((now - c.start) / .67) * fade((c.end - now) / .68);
+  const local = now - c.start;
+  const f = fade(local / .67) * fade((c.release - now) / .68);
   const side = Math.sign(angle) || 1;
   // The glance leads the turn of the shoulders. Leave the last few
   // degrees to the eyes and keep both feet planted in the aisle.
-  const trunk = fade((now - c.start - .11) / .83) * fade((c.end - now) / .95);
+  const trunk = fade((now - c.start - .11) / .83) * fade((c.release - now) / .95);
   const turn = side * Math.min(1.86, Math.abs(angle) * 1.03);
   p[SY] += (.39 * turn - p[SY]) * trunk;
   p[HY] += (.61 * turn - p[HY]) * f;
   const height = a.y - b.y + 1.58 * ((a.scale || 1) - (b.scale || 1));
   const pitch = Math.atan2(height, Math.hypot(b.x - a.x, b.z - a.z));
-  const meet = Math.max(-.48, Math.min(.48, pitch - p[SB] * Math.cos(p[HY])));
-  p[HP] += f * (meet - p[HP]) + (c.first ? .084 : .165) * pulse(now - c.start, .5, 1.02, 1.77);
-  if (!worker && !folded && !c.first && Math.abs(angle) < 1.85) {
-    const offer = f * pulse(now - c.start, .5, 1.58, 3.1);
-    p[side > 0 ? LR : RR] += offer * .31;
-    p[side > 0 ? LA : RA] += offer * .10;
-    p[side > 0 ? LE : RE] += offer * .64;
-    p[side > 0 ? LT : RT] += offer * .26;
+  const meet = Math.max(-.48, Math.min(.48, pitch * 1.14 + .034 - p[SB] * Math.cos(p[HY])));
+  const nod = c.first ? .055 * pulse(local, .37, .87, 1.4) : .185 * pulse(local, .91, 1.25, 1.8);
+  p[HP] += f * (meet - p[HP] + nod);
+  if (!worker && Math.abs(angle) < 1.85) {
+    // The invitation comes from one side. The answering person
+    // can keep their arms folded and nod instead.
+    const offer = f * (c.first ? pulse(local, .36, 1.18, 2.85) : .55 * pulse(local, 1.02, 1.59, 2.83));
+    p[SB] += offer * .062;
+    if (!folded && !a.hands && !(a.propL >= 0 || a.propR >= 0)) {
+      p[side > 0 ? LR : RR] += offer * .37;
+      p[side > 0 ? LA : RA] += offer * .20;
+      p[side > 0 ? LE : RE] += offer * .96;
+      p[side > 0 ? LT : RT] += offer * .26;
+    }
   }
 }
 

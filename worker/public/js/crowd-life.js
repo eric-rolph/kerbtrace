@@ -476,9 +476,16 @@ function resetSpectator(a) {
 }
 
 // Rest the left forearm above the right one.
-function stackArms(tg) {
-  tg[LR] = .818; tg[LA] = -.139; tg[LE] = 1.725; tg[LT] = 1.337;
-  tg[RR] = .48; tg[RA] = -.023; tg[RE] = 1.337; tg[RT] = 1.394;
+function stackArms(tg, a) {
+  // A fold at belt height puts a forearm through a deeper shirt.
+  // Lift the supporting elbow, then let the upper wrist settle on
+  // the opposite sleeve. Use the same fit when stopping a walk.
+  const room = a.skinBody === 3 ? 1 : a.skinBody === 4 ? .59 :
+    a.skinBody === 5 ? .27 : a.skinBody === 6 ? .21 : Math.max(0, 2 * a.skinGirth);
+  tg[LR] = .818 + .376 * room; tg[LA] = -.139 + .070 * room;
+  tg[LE] = 1.725 + .033 * room; tg[LT] = 1.337 + .129 * room;
+  tg[RR] = .48 + .469 * room; tg[RA] = -.023 + .005 * room;
+  tg[RE] = 1.337 + .024 * room; tg[RT] = 1.394 + .126 * room;
 }
 
 // A stationary celebration. The pose chooses the effort, while the
@@ -9823,7 +9830,7 @@ export class CrowdLife {
         if (gesture) {
           // Stack the forearms vertically. One sleeve has to pass under
           // the other before the two hands can rest on opposite biceps.
-          stackArms(tg); tg[SB] = -.05;
+          stackArms(tg, a); tg[SB] = -.05;
           if (close) {
             // Crossing both arms here forces the elbows into the glass
             // guard. Rest one arm lower and leave room to raise the other.
@@ -10474,7 +10481,7 @@ export class CrowdLife {
     if (departing && foldStep) {
       // The walking pose may be fading while the arms are already at
       // rest. Give the wrists time to clear each other before turning in.
-      stackArms(tg);
+      stackArms(tg, a);
       osc[SR] -= idleLean;
       const cross = smooth01((lower - .52) / .44);
       tg[LA] = mix(.13, tg[LA], cross);
@@ -10745,7 +10752,8 @@ export class CrowdLife {
     if (!fixed && a.gestureWrist >= 0 && act === A_POINT && side && shape === HANDS.OPEN) {
       turn = .51; bend = -.085; thumb = -.10;
     } else if (!fixed && a.gestureWrist >= 0 && act === A_ARMS_CROSSED && shape === HANDS.TUCK) {
-      turn = side ? -.51 : -.617; bend = side ? -.225 : -.294;
+      const easeOff = a.skinBody === 3 ? .55 : a.skinBody === 4 ? .79 : 1;
+      turn = (side ? -.51 : -.617) * easeOff; bend = (side ? -.225 : -.294) * easeOff;
     } else if (!fixed && !shape) {
       const G = a.tread, t = a.time, seed = a.seed;
       // The wrist trails the swing of this forearm. When the elbow stops, there is

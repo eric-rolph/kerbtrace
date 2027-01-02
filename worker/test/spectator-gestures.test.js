@@ -238,6 +238,29 @@ describe("movement between reactions", () => {
     expect(a.balance).toBe(true);
   });
 
+  it("leaves room for a deeper shirt under folded arms", () => {
+    const { a, act, report } = spectator(60, 0, 0, 5);
+    // Sample the forearm where it crosses the middle of the shirt,
+    // in the moving torso's frame. Body 3 is about 245 mm deep at
+    // the waist and narrows above the belt.
+    const f = a.fr;
+    let front = Infinity, frames = 0;
+    act(FOLD, 1.9, t => {
+      a.skinBody = 3;
+      if (t < 1.5) return;
+      for (const k of [48, 60]) {
+        let z = 0;
+        for (let j = 0; j < 3; j++)
+          z += (f[k+9+j] + .14 * f[k+3+j] - f[33+j]) * f[30+j];
+        front = Math.min(front, z / (a.scale * a.scale));
+      }
+      frames++;
+    });
+    expect(front).toBeGreaterThan(.217);
+    expect(frames).toBeGreaterThan(20);
+    expect(report.limits).toBe(0);
+  });
+
   it("lowers a raised elbow before folding the forearms across one another", () => {
     const { a, act, report } = spectator(60, 0, 0, 5);
     const f = a.fr;

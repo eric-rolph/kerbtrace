@@ -97,6 +97,29 @@ describe("individual reactions to a serious incident", () => {
     expect(m.helped).toBe(false);
   });
 
+  it("lets someone offer reassurance, wait for a nod and look back at different times", () => {
+    const a = witness(), b = witness(.35, 1);
+    observe(a, 10); observe(b, 10);
+    expect(exchange(a, b, 10)).toBe(true);
+    const m = a.experience.contact, n = b.experience.contact;
+    expect(n.start - m.start).toBeGreaterThan(.26);
+    expect(Math.abs(m.release - n.release)).toBeGreaterThan(.4);
+    const p = new Float32Array(20), q = new Float32Array(20);
+    bearing(a, p, m.start + 1.19, false);
+    bearing(b, q, n.start + 1.25, false, true);
+    expect(p[CH.LE]).toBeGreaterThan(.8);
+    expect(q[CH.HP]).toBeGreaterThan(.13);
+    expect(q[CH.RE]).toBe(0);
+    const t = Math.min(m.release, n.release) + .01;
+    p.fill(0); q.fill(0);
+    bearing(a, p, t, false); bearing(b, q, t, false);
+    expect(Math.abs(p[CH.HY] + q[CH.HY])).toBeGreaterThan(.56);
+    expect(m.other).toBe(b);
+    bearing(b, q, n.end + .1, false);
+    expect(m.other).toBeNull();
+    expect(n.other).toBeNull();
+  });
+
   it("exchanges a glance, accepts an interruption and never moves the legs or partner", () => {
     const a = witness(), b = witness(.35, 1);
     observe(a, 10); observe(b, 10);

@@ -847,6 +847,8 @@ describe("help from the public", () => {
     const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, ais: 5, breathing: false, vx: 0, vz: 0 });
     const q = h.signs, phone = new Set(), workers = new Set();
     let helper = false, team = false, caller, prop, hand = 0;
+    const contacts = new Set();
+    let reach = 0;
     let calls = 0, assists = 0, transfers = 0, beside = 0, least = Infinity;
     run(R, 95, () => {
       // The public response resets when the last patient leaves.
@@ -863,6 +865,22 @@ describe("help from the public", () => {
           rr += (a.fr[45+i] - b.fr[45+i] + .19 * (a.fr[39+i] - b.fr[39+i])) ** 2;
         least = Math.min(least, Math.sqrt(rr) / (a.scale + b.scale));
         beside++;
+      }
+      if (R.t > 15 && R.t < 19 || R.t > 35 && R.t < 38) {
+        const at = h.who[K.HOLD] || h.who[K.MEDIC2];
+        if (at?.k === 1 && at.a.posed && h.a.posed) {
+          const f = h.a.fr, g = at.a.fr;
+          contacts.add(at.job);
+          // The two hands stay on their respective sides with room
+          // between them. Aiming at the ground can cross the wrists.
+          for (const o of [57, 69]) {
+            const x = g[o] - f[45] - .19 * f[39], z = g[o+2] - f[47] - .19 * f[41];
+            const y = g[o+1] - f[46] - .19 * f[40];
+            const side = (x * Math.cos(h.yaw) - z * Math.sin(h.yaw)) * (o === 57 ? 1 : -1);
+            expect(side / h.a.scale).toBeGreaterThan(.096);
+            reach = Math.max(reach, Math.hypot(x, y, z) / h.a.scale);
+          }
+        }
       }
       for (const w of C.help) {
         if (w.on && w.phone) {
@@ -892,6 +910,8 @@ describe("help from the public", () => {
     expect(q.recovered).toBeGreaterThan(q.bystander);
     expect(q.breathing).toBe(true);
     expect(hand).toBeGreaterThan(80);
+    expect([...contacts]).toEqual([K.HOLD, K.MEDIC2]);
+    expect(reach).toBeLessThan(.18);
     expect(calls).toBe(1);
     expect(assists).toBe(1);
     expect(transfers).toBe(1);
