@@ -203,6 +203,7 @@ body.championship #paintBtn { display: none }
 /* Driver, pause and results */
 #menu .actions { background: var(--panel2) } #menu .actions .primary { background: var(--kerbred) } #menu .actions .primary:hover { background: #f0463a }
 #menu:not(.result) { width: min(520px, 94vw) }
+#menu.result #verdict { font-size: clamp(36px, 7.4vh, 68px) }
 .raceResultsTable tr.you td, .raceResultsTable tr.you td :is(span, b) { background: var(--paint); color: var(--tar) }
 .raceResultsTable tr.you td .teamDot { background: inherit }
 .podiumCard { border: 0; border-radius: 3px; background: var(--panel2); border-top: 5px solid #6d7077 } .podiumCard.p1 { background: var(--raised) }

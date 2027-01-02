@@ -13,7 +13,8 @@ if (out) mkdirSync(out, { recursive: true });
 const root = new URL("../worker/public/", import.meta.url);
 const source = file => ref ? execFileSync("git", ["show", `${ref}:worker/public/${file}`],
   { cwd: root, encoding: "utf8", maxBuffer: 4 << 20 }) : readFileSync(new URL(file, root), "utf8");
-const html = source("index.html"), app = source("js/app.js"), css = source("session.css");
+const look = () => { try { return source("kerb.css"); } catch { return ""; } }; // a revision from before 2 Jan 2027 has none
+const html = source("index.html"), app = source("js/app.js"), css = source("session.css") + look();
 const fonts = html.match(/<style>[^]*?<\/style>/)[0].replace(/vendor\/fonts\/[\w-]+\.woff2/g,
   path => "data:font/woff2;base64," + readFileSync(new URL(path, root), "base64"));
 const docks = html.slice(html.indexOf('<div class="dock" id="dockBL">'), html.indexOf('<div id="touchPad">'));
