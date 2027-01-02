@@ -167,7 +167,13 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   a.tread.pushDoor = settle * (1 - ease((release - .98) / .7));
   const weight = settle * (1 - ease(release / .39));
   w.P.set(carrying);
-  w.P[HP] = .14 + .12 * weight;
+  // The first operator checks the other side after the latch catches.
+  // The second answers once clear, leaving the last moment to turn out.
+  const check = ease((release - .26) / .51) * (1 - ease((release - (side > 0 ? 1.03 : 2.48)) / .5));
+  const reply = side > 0 ? ease((release - .64) / .28) * (1 - ease((release - .92) / .31)) : 0;
+  const wait = settle * ease((v.door - .73) / .27);
+  w.P[CH.HY] = -side * (.78 * check + .31 * wait);
+  w.P[HP] = .14 + .12 * weight - .19 * check - .14 * wait + .22 * reply;
   w.P[SB] = .04 + .03 * weight;
   if (weight > 0) {
     // Close the fingers around the bar with the wrist outside the panel.
