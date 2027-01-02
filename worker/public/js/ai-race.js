@@ -4070,6 +4070,13 @@ export class AIRaceManager {
         if (!obs.localYellow && attackLat !== attackLat && obs.evadeDs === Infinity) { desiredLat = c.defendLat; onLine = false; }
       }
 
+      // Away from the boxes two columns stay two columns. All on one line at
+      // once halves the gaps, and the whole back of the grid has to lift.
+      if (c.carModel && onLine && !neutral && !this.start?.rolling && c.totalDist - c.gridAt < 500 && absKNow < 0.008) {
+        desiredLat = c.startLat ??= clamp(c.lat, -maxLat, maxLat);
+        onLine = false;
+      }
+
       // Behind the safety car: weaving on the straights keeps the tyres warm
       if (this.sc.on) {
         const free = !this.sc.going && onLine && c.v > 16 && !obs.sideBlockedL && !obs.sideBlockedR;
