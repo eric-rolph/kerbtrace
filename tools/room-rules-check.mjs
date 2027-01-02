@@ -122,7 +122,7 @@ try {
 
   // The phone opens the invitation and sees the rules before it joins
   const guest = await open(url, 1, { width: 390, height: 844 }, `&room=${code}&rules=${encodeRules(rules)}`);
-  const words = ["Sport, 1 change", "Length 1 lap", "Tyre wear For the distance", "Damage Light", "Grid Mixed", "Driving help Your own", "Leaving the track 5 s each", "Tyres Free choice"];
+  const words = ["Sport, 1 change", "Length 1 lap", "Tyre wear Scaled", "Damage Light", "Grid Mixed", "Driving help Your own", "Leaving the track 5 s each", "Tyres Free choice"];
   assert.deepEqual(await rulesOn(guest), words);
   await fits(guest, "invitation, 390 px");
   await shot(guest, "invitation-390");
