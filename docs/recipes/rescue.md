@@ -51,6 +51,14 @@ Before, six people came out of a cab with three seats, and 63 of the 78 were mar
 
 `node tools/crew_clip.mjs --tracks club,gp --runs 32 --verbose --show 3` is the check GitHub runs: it has to report 0 faults. Every crash leaves the crews' random numbers in another state for the next one, so a fault of crash 30 may not show when crash 30 is run alone; run the whole circuit, with the same `--tracks` list, to see it again. The 32 crashes are a sample: with other numbers (`--from 32`) about one crash in eight still shows some contact of a few centimetres.
 
+### Medical car on a bank
+
+Run `node tools/crew_clip.mjs --tracks club,gp --only gp --from 3 --runs 1 --verbose` and repeat with `--from 27`. Then run `--runs 32` from 0 with each of `--only club` and `--only gp`. The isolated GP 3 also catches a head at 92.8 s that the ordered run misses.
+
+Check the actual seat and hinge angle. The medic at 76.3 s in GP 3 and 37.1 s in GP 27 is sitting through the fully open right rear door. The shoulder rolls with the car. Solve from that shoulder and guide the outside elbow below and behind the grip. At the front left handle the medic is still standing. Use the door upright to see which way the roof leans. Watch the head from behind and the glove from above.
+
+2 January 2027, against `03e74fb6`. Both isolated rescues cleared without faults. Across the two ordered sets only the two rear sleeve reports changed, both removed. Club 14 and GP 23 still had contact between people, and Club 30 had a driver foot against a door. The three new cases in `worker/test/rescue-boarding.test.js` check the grip and elbow on both sides and the head at the downhill handle.
+
 ## Arms, legs and hands
 
 `node tools/limb_audit.mjs [--only leg,arm,"unhurt on its side"] [--track gp] [--json out.json]` follows everybody who gets in, out, is helped or carries something, in every frame of eleven whole rescues, and prints one line for each person and phase: the bend of the knee (10 %, 90 %, greatest), seconds in which it bends the wrong way, both knees deep at once, no foot on the ground, how far a standing foot slides, the greatest speed of a hand or foot beside the body, and how far a hand is from what it holds. Three cases take under two minutes.
