@@ -40,6 +40,10 @@ The race brief requires 50 clean starts of each kind with no contact, incorrect 
 | 8 | 31.93 (28.77–33.48) | 168.20 (115.05–195.62) | 176.66 (122.88–205.78) |
 | 22 | 31.40 (29.74–32.95) | 204.36 (128.34–239.71) | 215.91 (136.67–249.41) |
 
+**2 January 2027 UTC.** On `1e7b7f4`, coast in the last row when a short start becomes visible. Use `node tools/start_batch.mjs --size 22 --handover --json coast.json`. It keeps the original car and dry surface of rot-916938. At 12 instants from 0 to 3.3 seconds in steps of 0.3, release Follow and leave the controls alone for 0.25, 0.775, 1.125, 1.5, 2, 2.5 or 3 seconds. Follow must recover the gap to within 4 m and the row to within 1 m by green.
+
+All 84 reached green in order without contact or a penalty. Peak lateral error was 1.04 m (p10 1.04, p90 3.00) across the runs. Worst case was 1.51 m or less through 1.5 seconds of coasting and 7.21 m at 3 seconds. A car left to itself that long may run onto the grass. Check a real handover as well with `node tools/start-browser.mjs bend --grid=22 --slot=22 --circuit=rot-916938 short`.
+
 On dry rot-970009 with Normal controls the held trigger gave 2.160 s to 100 and 4.205 s to 200. Seven rivals on 18 seeds per level, 126 runs per cell. Each entry gives the median and the 10th and 90th percentiles in seconds. Measured on `ffd9173` and reproduced on `37471e5`.
 
 | Level | To 100 together | To 200 together | To 100 with reaction | To 200 with reaction |

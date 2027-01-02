@@ -378,7 +378,10 @@ describe("Race control", () => {
 // bend. Re-engaging used to apply the steering and throttle that had
 // accumulated while the driver had the controls. Keep the original car,
 // tyre model, gear ratios and barriers of the archived circuit.
-it("takes back the car from a coasting driver in a bend and rejoins the last row", async () => {
+it.each([
+  ["in a bend", 8600, 500],
+  ["after the driver sees the road", null, 1000],
+])("takes back the car %s and rejoins the last row", async (_, fixed, duration) => {
   const bytes = new Uint8Array(readFileSync(new URL("../../assets/tracks/rot-916938/track.bin", import.meta.url)));
   const road = { ...parseTrack(bytes.buffer), bytes };
   const { pitLane, worldColliders } = buildWorldLayout(road);
@@ -396,11 +399,13 @@ it("takes back the car from a coasting driver in a bend and rejoins the last row
   sim.setWear(.25);
   let state = sim.state(), impacts = 0, high = 0, drift = 0, handover;
   const dt = 1 / 400, coast = { steer: 0, throttle: 0, brake: 0 };
+  let begin = fixed;
   for (let tick = 0; m.moving && tick < 400 * 70; tick++) {
-    const manual = tick >= 8600 && tick < 9100;
+    if (begin == null && !m.joining) begin = tick + 800;
+    const manual = begin != null && tick >= begin && tick < begin + duration;
     m.follow = !manual;
     const input = m.controls(dt, sim, state, manual ? coast : null);
-    if (tick === 9100) handover = { ...input };
+    if (begin != null && tick === begin + duration) handover = { ...input };
     const u = manual ? coast : input;
     high = Math.max(high, Math.abs(u.steer), Math.abs(u.throttle), Math.abs(u.brake));
     sim.step(Math.round(32767*u.steer), Math.round(65535*u.throttle), Math.round(65535*u.brake), u.flags ?? 0);
