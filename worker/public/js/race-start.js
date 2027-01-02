@@ -4,6 +4,7 @@
 import { CAR } from "./car-data.js";
 import { isLong } from "./race-length.js";
 import { rivalGear } from "./rival-dynamics.js";
+import { TyreWarmth, habit } from "./tyre-warmth.js";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const wrap = (v, l) => (v % l + l) % l;
@@ -55,6 +56,17 @@ function paceMap(g, wet, count, short, extra = 0) {
     v[i] = Math.min(v[i], Math.sqrt(next * next + 6 * g.segLen[i]));
   }
   return v;
+}
+
+/** 1 where the road is straight enough to weave, 0 in and just before a bend. */
+function straights(g) {
+  const out = new Float32Array(g.S);
+  for (let i = 0; i < out.length; ++i) {
+    let bend = 0;
+    for (let k = (i + g.S - 3) % g.S, d = 0; d < 55; k = (k + 1) % g.S) { bend = Math.max(bend, Math.abs(g.kappa[k])); d += Math.max(.1, g.segLen[k]); }
+    out[i] = smooth((.0085 - bend) / .0055);
+  }
+  return out;
 }
 
 export class RaceStart {
@@ -284,6 +296,7 @@ export class RaceStart {
     this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
     this.stage = short ? "forming" : "formation";
     this.moving = true;
+    r.field?.rest();
     const atBox = [];
     atBox[r.playerGridSlot] = null; // only the player's box has a null driver
     for (const c of r.cars) atBox[c.gridSlot] = c;
@@ -293,8 +306,10 @@ export class RaceStart {
       const station = (car ? car.gridStation : r.playerGridStation) ?? box;
       const grid = this.gridPose(r.track, station, r.geom);
       const slot = this.rows.length;
-      this.rows.push({ grid, box: grid.s - L, car, slot, station, d: 0, lat: grid.lat, v: 0, target: 0 });
+      this.rows.push({ grid, box: grid.s - L, car, slot, station, d: 0, lat: grid.lat, v: 0, target: 0,
+        warm: car ? new TyreWarmth(this.seed, station) : null, late: car ? habit(this.seed, station, 99) : 0 });
     });
+    this.straight = straights(r.geom);
     this.you = this.rows[this.gridRanks[r.playerGridSlot]];
     this.pole = this.gridPose(r.track, 0, r.geom).s - L;
     this.pace = paceMap(r.geom, r.wet, this.rows.at(-1).station + 1, short);
@@ -424,9 +439,7 @@ export class RaceStart {
     const r = this.race, L = this.length, short = this.mode === "short";
     const away = this.front - this.initial;
     const leave = short ? 1 : smooth((away - 4) / this.spread);
-    const separate = short ? 1 : smooth((away - 25) / 155);
-    const near = this.approach;
-    const open = short ? 1 : smooth((this.front + near) / (.39*near));
+    const near = this.approach, last = Math.max(1, this.rows.at(-1).station);
     // Both columns must be in place before even the earliest green.
     // Otherwise the tail can still be accelerating to make its row.
     const close = short ? 1 : this.rolling
@@ -438,10 +451,22 @@ export class RaceStart {
       const home = this.pole - p.box, train = FILE*p.station;
       const initial = home + leave*(train-home);
       let d = this.front - initial - close*((this.rolling ? pairOffset(p.station) : home) - initial);
+      // Into single file and back into two columns one after the other, each when he sees the car ahead of him do it
+      const separate = short ? 1 : smooth((away - 25 - 5*p.station - 45*p.late) / 155);
+      const open = short ? 1 : smooth((this.front + near*(1 - .05*p.station/last - .03*p.late)) / (.39*near));
       const side = Math.max(1-separate, open);
       const width = r.track.width[r.idxAt(wrap(d, L))];
       const room = width*.5-1.38;
-      const line = Math.sign(p.grid.lat)*Math.min(Math.abs(p.grid.lat), room)*side;
+      let line = Math.sign(p.grid.lat)*Math.min(Math.abs(p.grid.lat), room)*side, bend = 0;
+      if (dt && p.warm) {
+        // Not beside the player while he is out of his place, and not in two columns
+        const you = this.you, near = Math.abs(d - you.d) < 34 && Math.abs(you.target - you.d) > 2;
+        const loose = p.dodge || p.open || near || c.pitPhase !== "track" ? 0 : 1 - smooth(side*4);
+        const w = p.warm.step(dt, this.v, room, loose * this.straight[r.idxAt(wrap(d, L))], loose);
+        line = clamp(line + w.lat, -room, room);
+        d += w.along;
+        bend = w.bend;
+      }
       const lat = dt && c ? this._protect(p, d, line, dt, room) : line;
       const v = dt && !p.reassigned ? (d - p.target) / dt : this.v;
       p.reassigned = false;
@@ -459,8 +484,8 @@ export class RaceStart {
       c.v = v;
       c.crab = Math.atan2(latV, Math.max(2, v));
       const sm = this.sample(r.track, r.geom, c.s, this.road);
-      c.steerRad = Math.atan(-sm.kappa*3.1);
-      c.ay = -sm.kappa*v*v;
+      c.steerRad = Math.atan((-sm.kappa + bend/Math.max(64, v*v))*3.1);
+      c.ay = -sm.kappa*v*v + bend;
       c.throttle = v < .01 ? 0 : clamp(.12 + c.ax*.075, 0, .63);
       c.brake = v < .01 ? 1 : clamp(-c.ax*.07, 0, .6);
       c.braking = c.brake > .08;

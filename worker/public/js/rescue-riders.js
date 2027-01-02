@@ -1,10 +1,13 @@
 /**
- * rescue-riders.js: the crew on the front seats while a rescue vehicle is on its way. The same photographed people who then get out:
+ * rescue-riders.js: the crew on their seats while a rescue vehicle is on its way. The same photographed people who then get out:
  * their row in crew-figures.js goes over to the rescuer who boards, and comes back when he has sat down again.
  *
  *   const riders = new RescueRiders(crowdLife, count)             count: how many vehicles there are
- *   riders.update(v, inside, parked, role, seed, camPos, time, dt)  every frame, after v.body is known. true: they are drawn, so hide the stand-ins
- *   riders.give(v, door, h)  riders.take(v, door, h)              h: handle of castClaim()
+ *   riders.update(v, inside, parked, role, seed, camPos, time, dt)  every frame, after v.body is known. inside: one bit for each seat somebody
+ *                                                                 sits on (true: both front seats). true: those in front are drawn, so hide the stand-ins
+ *   riders.give(v, seat, h)  riders.take(v, seat, h)              h: handle of castClaim()
+ *
+ * Seats: 0 front left, 1 front right, 2 rear left, 3 rear right, 4 the middle of the bench in a cab with one row.
  *
  * Far away, and until the bodies have been loaded, the simple figures of the vehicle's own mesh stand in for them.
  */
@@ -40,7 +43,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (
 
 export class RescueRiders {
   constructor(cast, count) {
-    this.cast = cast; this.rows = new Int16Array(count * 2).fill(-1);
+    this.cast = cast; this.rows = new Int16Array(count * 2).fill(-1); this.more = new Int16Array(count * 3).fill(-1); // in front; behind them and between them
     this.ease = new Float32Array(count); this.lean = new Float32Array(count); this.nod = new Float32Array(count);
     this._f = new Float64Array(24); this._p = new Float64Array(20); this._q = new Float64Array(20); this._o = new Float64Array(5);
     this._y = 0; this._flat = () => this._y; // the ground is where the vehicle stands
@@ -49,16 +52,18 @@ export class RescueRiders {
   update(v, inside, parked, role, seed, camPos, time, dt) {
     const F = this.cast?.figures, i = v.index, T = SEATED[v.kind], j = i * 2;
     if (!F || !T) return false;
-    const has = this.rows[j] >= 0 || this.rows[j + 1] >= 0, dx = camPos.x - v.x, dz = camPos.z - v.z;
-    if (!F.ready || !inside || !v.mesh.visible || v.fade > 0.4 || dx * dx + dz * dz > (has ? FAR * FAR : NEAR * NEAR)) { if (has) this.leave(v); this.ease[i] = parked ? 1 : 0; return false; }
-    for (let s = 0; s < 2; s++) if (this.rows[j + s] < 0) {
+    const mask = inside === true ? 3 : inside | 0, has = this.rows[j] >= 0 || this.rows[j + 1] >= 0 || this._behind(i), dx = camPos.x - v.x, dz = camPos.z - v.z;
+    if (!F.ready || !mask || !v.mesh.visible || v.fade > 0.4 || dx * dx + dz * dz > (has ? FAR * FAR : NEAR * NEAR)) { if (has) this.leave(v); this.ease[i] = parked ? 1 : 0; return false; }
+    for (let s = 0; s < 2; s++) {
+      if (!(mask >> s & 1)) { this._drop(j + s); continue; }
+      if (this.rows[j + s] >= 0) continue;
       this.rows[j + s] = F.wear(crewLook(role, seed + s * 0.618, -1, F.rows));
       if (this.rows[j + s] < 0) { this.leave(v); return false; } // everybody is taken
     }
     // hands off the wheel once it stands, so that whoever gets out goes on from here
     this._y = v.body.elements[13]; const k0 = this.ease[i] = clamp(this.ease[i] + (parked ? dt : -dt) / 0.55, 0, 1), k = k0 * k0 * (3 - 2 * k0), e = v.body.elements, f = this._f, P = this._p, Q = this._q, soft = Math.min(1, dt * 4);
     this.lean[i] += (clamp(v.v * v.yawRate * 0.016, -0.10, 0.10) - this.lean[i]) * soft; this.nod[i] += (clamp(-v.a * 0.013, -0.05, 0.08) - this.nod[i]) * soft;
-    for (let s = 0; s < 2; s++) {
+    for (let s = 0; s < 2; s++) if (mask >> s & 1) {
       const R = T[s], hip = v.spec.entry.doors[0].hip, g = s ? -1 : 1, t = time + seed * 7 + s * 11.3;
       let x = g * hip[0], y = hip[1], z = hip[2];
       for (let n = 0; n < 20; n++) P[n] = R[n];
@@ -76,8 +81,25 @@ export class RescueRiders {
       const hands = s || k > 0.35 ? HANDS.LOOSE : HANDS.GRIP;
       F.pose(this.rows[j + s], f, 0, 12, P, hands, hands, s ? 0.3 * Math.sin(t * 0.31) : 0, 0, dt);
     }
+    for (let k = 2; k < 5; k++) this._other(v, k, mask >> k & 1, role, seed + k * 0.618, time + seed * 7 + k * 11.3, dt);
     F.boneTex.needsUpdate = F.mesh.visible = true; // the crowd has finished with them for this frame already
-    return true;
+    return (mask & 3) !== 0;
+  }
+  _behind(i) { return this.more[i * 3] >= 0 || this.more[i * 3 + 1] >= 0 || this.more[i * 3 + 2] >= 0; }
+  /** Behind the front seats, or between them: as they have sat down there, with an eye on the road. */
+  _other(v, k, on, role, seed, t, dt) {
+    const F = this.cast.figures, o = v.index * 3 + k - 2;
+    if (!on) { if (this.more[o] >= 0) F.drop(this.more[o], false); this.more[o] = -1; return; }
+    const w = boardWay(v.kind, k === 4 ? 0 : k, k === 4); if (!w) return;
+    if (this.more[o] < 0) this.more[o] = F.wear(crewLook(role, seed, -1, F.rows));
+    if (this.more[o] >= 0) this._sits(F, this.more[o], v, w, k === 4 ? 0 : k, 0.16 * Math.sin(t * 0.37), dt);
+  }
+  /** On the seat where this way out begins. turn: of the head. */
+  _sits(F, row, v, w, door, turn, dt) {
+    this._y = v.body.elements[13]; const e = v.body.elements, f = this._f, P = this._p, s = door & 1 ? -1 : 1, x = s * w.V[0], y = w.V[1], z = w.V[2], D = v.spec.entry.doors, fl = (door > 1 && D[1] || D[0]).floor.y;
+    boardAt(w, v.body, v.yaw, door, 0, 1, this._flat, P, this._o); P[HY] = turn; P[SR] += clamp(v.v * v.yawRate * 0.016, -0.10, 0.10);
+    for (let n = 0; n < 3; n++) { f[n] = e[n]; f[3 + n] = f[15 + n] = e[4 + n]; f[6 + n] = e[8 + n]; f[9 + n] = e[n] * x + e[4 + n] * y + e[8 + n] * z + e[12 + n]; f[21 + n] = e[4 + n] * fl + e[12 + n]; }
+    F.pose(row, f, 0, 12, P, HANDS.LOOSE, HANDS.LOOSE, 0, 0, dt);
   }
 
   /** Somebody beside whoever is taken along, on the rear seat behind this door (2 left, 3 right). v null: nobody any more. */
@@ -92,27 +114,26 @@ export class RescueRiders {
     const dx = camPos.x - v.x, dz = camPos.z - v.z;
     if (!v.state || v.fade > 0.4 || dx * dx + dz * dz > FAR * FAR) { if (g.row >= 0) F.drop(g.row, false); g.row = -1; return; }
     if (g.row < 0) g.row = F.wear(crewLook(g.role, g.seed, -1, F.rows));
-    const w = boardWay(v.kind, g.door), hip = v.spec.entry.doors[1]?.hip; if (g.row < 0 || !w || !hip) return;
-    this._y = v.body.elements[13]; const e = v.body.elements, f = this._f, P = this._p, s = g.door & 1 ? -1 : 1, x = s * w.V[0], y = w.V[1], z = w.V[2], fl = v.spec.entry.doors[1].floor.y;
-    boardAt(w, v.body, v.yaw, g.door, 0, 1, this._flat, P, this._o); P[HY] = -s * (0.45 + 0.2 * Math.sin((this.t = (this.t || 0) + dt) * 0.4)); P[SR] += clamp(v.v * v.yawRate * 0.016, -0.10, 0.10); // he looks at the one beside him
-    for (let n = 0; n < 3; n++) { f[n] = e[n]; f[3 + n] = f[15 + n] = e[4 + n]; f[6 + n] = e[8 + n]; f[9 + n] = e[n] * x + e[4 + n] * y + e[8 + n] * z + e[12 + n]; f[21 + n] = e[4 + n] * fl + e[12 + n]; }
-    F.pose(g.row, f, 0, 12, P, HANDS.LOOSE, HANDS.LOOSE, 0, 0, dt); F.boneTex.needsUpdate = F.mesh.visible = true;
+    const w = boardWay(v.kind, g.door); if (g.row < 0 || !w || !v.spec.entry.doors[1]?.hip) return;
+    this._sits(F, g.row, v, w, g.door, (g.door & 1 ? 1 : -1) * (0.45 + 0.2 * Math.sin((this.t = (this.t || 0) + dt) * 0.4)), dt); // he looks at the one beside him
+    F.boneTex.needsUpdate = F.mesh.visible = true;
   }
 
-  leave(v) { for (let s = 0; s < 2; s++) this._drop(v.index * 2 + s); }
-  clear() { this.guest(null); for (let i = 0; i < this.rows.length; i++) this._drop(i); this.ease.fill(0); }
+  leave(v) { for (let s = 0; s < 2; s++) this._drop(v.index * 2 + s); this._dropBehind(v.index); }
+  clear() { this.guest(null); for (let i = 0; i < this.rows.length; i++) this._drop(i); for (let i = 0; i < this.ease.length; i++) this._dropBehind(i); this.ease.fill(0); }
   _drop(i) { if (this.rows[i] >= 0) this.cast?.figures?.drop(this.rows[i], false); this.rows[i] = -1; }
+  _dropBehind(i) { for (let o = i * 3; o < i * 3 + 3; o++) { if (this.more[o] >= 0) this.cast?.figures?.drop(this.more[o], false); this.more[o] = -1; } }
 
-  /** Whoever gets out by this door is the one who sat beside it. */
-  give(v, door, h) {
-    const a = this.cast?._castOf?.(h), i = v.index * 2 + door;
-    if (door > 1 || !a || a.fig >= 0 || !(this.rows[i] >= 0)) return;
-    a.fig = this.rows[i]; a.figT = this.cast._time ?? 0; a.simple = false; this.rows[i] = -1;
+  /** Whoever gets out is the one who sat on this seat. */
+  give(v, seat, h) {
+    const a = this.cast?._castOf?.(h), L = seat > 1 ? this.more : this.rows, i = seat > 1 ? v.index * 3 + seat - 2 : v.index * 2 + seat;
+    if (!a || a.fig >= 0 || !(L[i] >= 0)) return;
+    a.fig = L[i]; a.figT = this.cast._time ?? 0; a.simple = false; L[i] = -1;
     this.cast._simple?.(a, false);
   }
-  take(v, door, h) {
-    const a = this.cast?._castOf?.(h), i = v.index * 2 + door;
-    if (door > 1 || !a || !(a.fig >= 0) || this.rows[i] >= 0) return;
-    this.rows[i] = a.fig; a.fig = -1;
+  take(v, seat, h) {
+    const a = this.cast?._castOf?.(h), L = seat > 1 ? this.more : this.rows, i = seat > 1 ? v.index * 3 + seat - 2 : v.index * 2 + seat;
+    if (!a || !(a.fig >= 0) || L[i] >= 0) return;
+    L[i] = a.fig; a.fig = -1;
   }
 }

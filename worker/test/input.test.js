@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Input, quantize, quantizeOnline, sanitizeSteerSettings } from "../public/js/input.js";
+import { ABS, STEER_FULL, STEER_SOFT, TC } from "../public/js/online-flags.js";
 
 let db;
 let pads;
@@ -167,6 +168,28 @@ describe("local wheel position in online races", () => {
     input.sampleOnline(.025, { speed: 30 }, Infinity, true);
     expect(input.onlineRimSteer()).toBeNull();
     input.endFrame();
+  });
+});
+
+describe("the host's limit for driving help", () => {
+  const ask = (level, help) => {
+    const input = new Input(), { kbAssist, padAssist } = input;
+    input.setLevel(level, { device: "touch" });
+    const own = input.touchAssist;
+    input.setTouch({ live: true, steer: .5, throttle: 1 });
+    input.setOnlineDriving(true, help);
+    input.beginFrame();
+    const { flags } = quantizeOnline(input.sampleOnline(.025, { speed: 30, linVel: [0, 0, 30], angVel: [0, 0, 0], quat: [0, 0, 0, 1], wheels: Array(4).fill({ slipRatio: 0, slipAngle: 0, steer: 0 }) }, Infinity, true));
+    input.endFrame();
+    expect(input.touchAssist).toBe(own); // his own choice is untouched
+    expect([input.kbAssist, input.padAssist]).toEqual([kbAssist, padAssist]);
+    return flags;
+  };
+  it("takes away what is more, and gives nobody more than he had", () => {
+    const full = ABS | TC | STEER_FULL, soft = ABS | TC | STEER_SOFT;
+    expect([ask("easy"), ask("easy", "normal"), ask("easy", "pro")]).toEqual([full, soft, 0]);
+    expect([ask("normal", "own"), ask("normal", "normal"), ask("normal", "pro")]).toEqual([soft, soft, 0]);
+    expect([ask("pro", "normal"), ask("pro", "pro")]).toEqual([0, 0]);
   });
 });
 

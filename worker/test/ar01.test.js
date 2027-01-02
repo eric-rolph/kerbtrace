@@ -52,6 +52,16 @@ describe("AR-01 Blender assembly", () => {
     }
   });
 
+  it.each([60, 30, 20, 15, 10, 4])("keeps the driver's head still in a parked car at %s pictures a second", (fps) => {
+    const car = player(), helmet = part(car, "helmet"), at = helmet.position.y;
+    const wheels = Array.from({ length: 4 }, () => ({ compression: 0.02 }));
+    for (let k = 0; k < 12 * fps; k++) {
+      wheels.forEach((w, i) => { w.compression = 0.02 + 1e-6 * Math.sin(k * (1.7 + i)); }); // a car never stands perfectly still
+      car.userData.updateTelemetry({ speed: 0, wheels, timeSec: 1 + k / fps, cameraMode: "chase" });
+      expect(Math.abs(helmet.position.y - at)).toBeLessThan(2e-4);
+    }
+  });
+
   it("drives the rim independently of front toe and hides it only in the cockpit", () => {
     const car = player();
     const wheel = part(car, "virtual wheel");

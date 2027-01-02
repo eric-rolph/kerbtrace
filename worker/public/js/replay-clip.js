@@ -111,7 +111,8 @@ export function clipControls(source, ask) {
   button.hidden = !clip.able;
   button.onclick = () => {
     if (clip.recording) return clip.stop(clip.now() - clip.began > 1500);
-    const mark = [...document.querySelectorAll("#apexMark path")].map((p, i) => [new Path2D(p.getAttribute("d")), i ? "#fff" : "#ff4337"]), { sound, play, ...facts } = ask();
+    const name = new Path2D(), outline = (id) => new Path2D(document.querySelector(id).getAttribute("d")); name.addPath(outline("#kerbtrace"), new DOMMatrix([.39, 0, 0, .31, 54, 5.2])); // as in #apexMark
+    const mark = [[outline("#apexMark path"), "#ff4337"], [name, "#fff"]], { sound, play, ...facts } = ask();
     if (clip.start({ ...facts, mark }, sound)) play?.();
   };
   return clip;

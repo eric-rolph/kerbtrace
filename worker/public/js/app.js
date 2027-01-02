@@ -69,6 +69,8 @@ import { RaceTiming, timingProgress, newRaceGate } from "./race-timing.js";
 import { drawRival } from "./online-motion.js";
 import { fleet, hideFleet, OnlineField, gridLabel } from "./online-field.js";
 import { replayReview } from "./online-review.js";
+import { driveAgain } from "./online-room-tape.js";
+import { ROOM_REVISION } from "./online-format.js";
 import { inspector } from "./online-inspector.js";
 import { testSetup, balanceName, testSuffix, recordTestLap, loadTestCar, applyTestBalance, keepTest } from "./setup-trial.js";
 import { STOCK, validSetup } from "./car-setup.js";
@@ -2508,6 +2510,8 @@ const _engTel = {
 };
 const _tvOnboardOpts = { cornerTag: "", didCut: false, reverse: false };
 const _tvInsertOpts = { allowOnboard: true, dynamicBrakingInsert: true };
+/** The rivals of a local race drive the full physics themselves (rival-field.js). ?rivals=real or plain, for comparison. */
+const realRivals = () => asked.has("rivals") ? asked.get("rivals") === "real" : raceSettings.realRivals === true;
 let qualifyingForRace = false;
 let lastQualifyingLapMs = null;
 const championshipTouches = {}; // contacts of the player in this race: { driver: how many }
@@ -5622,6 +5626,7 @@ function syncRaceConfigUI() {
   setPills("rcSkill", raceSettings.skillMode);
   setPills("rcAggression", raceSettings.aggressionPreset);
   setPills("rcGridSize", raceSettings.gridSize);
+  setPills("rcReal", realRivals() ? "real" : "plain");
   syncRulebook(raceSettings, { laps: syncRaceSetup(raceSettings, { lapM, lapMs, wet }), wet });
   const isStraight = raceSettings.raceFormat === "straight";
   const weekendLine = $("rcWeekend");
@@ -5856,7 +5861,7 @@ async function placeField(gridResp, kept, qualifyingLapMs, weekendGrid) {
   _touchedBy = -1;
   for (const id of Object.keys(championshipTouches)) delete championshipTouches[id];
   carFailed = false;
-  const setup = aiRace.setupRace(gridResp, weekendGrid?.settings ?? kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: weekendGrid?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
+  const setup = aiRace.setupRace(gridResp, { ...(weekendGrid?.settings ?? kept?.settings ?? raceSetup()), realRivals: realRivals() && !kept }, { wet: wet || changing.startsWet, grid: weekendGrid?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) , sim });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
   const firstSet = changing.startsWet ? "W" : aiRace.playerCompound;
@@ -6213,6 +6218,13 @@ if ($("rcAggression")) {
     syncRaceConfigUI();
   });
 }
+$("rcReal")?.addEventListener("click", (e) => {
+  const val = e.target.closest("button[data-val]")?.dataset.val;
+  if (!val) return;
+  raceSettings.realRivals = val === "real";
+  syncRaceConfigUI();
+  saveRaceSettings();
+});
 if ($("rcGridSize")) {
   $("rcGridSize").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");
@@ -6405,6 +6417,13 @@ online = onlineRoom({
     options.signal.throwIfAborted();
     if (!openRaceReplay(tape)) throw Error("This race cannot be opened.");
   },
+  async check(log, options) {
+    await warmUp();
+    const sims = await onlineSims(log.cars);
+    return driveAgain(log, new OnlineWorld(sims, track, ROOM_REVISION, ambience.userData.pitLane, log.block), options);
+  },
+  here: () => ({ lapMs: aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet),
+    life: hasTyreLife(sim), pits: !!ambience.userData.pitLane?.playerBox }),
   event: eventKey, archive, replayOnly: !!pastCircuit,
   pausePractice: showGridPause,
   observeHardware: () => input.observeOnlineHardware(),
@@ -6438,10 +6457,10 @@ online = onlineRoom({
     await resetRun({ countdownMs: 3200 });
     if (online.race !== r || r.phase === "void") throw Error("Race cancelled.");
     const lane = r.isMulti ? ambience.userData.pitLane : null;
-    const world = new OnlineWorld(confirmedSims ?? sims, track, r.revision, lane);
+    const world = new OnlineWorld(confirmedSims ?? sims, track, r.revision, lane, r.block);
     let fieldWorld = world;
     if (confirmedSims) {
-      const predictWorld = new OnlineWorld(sims, track, r.revision, lane);
+      const predictWorld = new OnlineWorld(sims, track, r.revision, lane, r.block);
       const Rollback = r.isMulti ? OnlineMultiRollback : OnlineRollback;
       r.rollback = new Rollback(world, predictWorld, r.seat);
       fieldWorld = predictWorld;
@@ -6466,7 +6485,7 @@ online = onlineRoom({
       netField?.sync(r.rollback.prevStates, r.rollback.currStates);
     }
     if (r.isMulti && r.names?.length) netField?.setNames(r.names);
-    input.setOnlineDriving(true);
+    input.setOnlineDriving(true, r.rules?.help);
     document.body.classList.add("onlineRace");
     document.body.classList.toggle("practiceGrid", !!r.practice);
     countdownMs = countdownTotalMs = Math.max(1, r.remaining);
@@ -12117,13 +12136,15 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       Math.abs(chaseShakeY) + Math.abs(chaseShakeVy) +
       Math.abs(chaseShakeRoll) + Math.abs(chaseShakeVr) > 1e-5
     ) {
-      const kSp = 210, cDamp = 22;
-      chaseShakeVx += (-kSp * chaseShakeX - cDamp * chaseShakeVx) * dtSec;
-      chaseShakeX = Math.max(-0.24, Math.min(0.24, chaseShakeX + chaseShakeVx * dtSec));
-      chaseShakeVy += (-kSp * chaseShakeY - cDamp * chaseShakeVy) * dtSec;
-      chaseShakeY = Math.max(-0.18, Math.min(0.18, chaseShakeY + chaseShakeVy * dtSec));
-      chaseShakeVr += (-240 * chaseShakeRoll - 24 * chaseShakeVr) * dtSec;
-      chaseShakeRoll = Math.max(-0.042, Math.min(0.042, chaseShakeRoll + chaseShakeVr * dtSec));
+      const kSp = 210, cDamp = 22, parts = Math.max(1, Math.ceil(dtSec * 40)), h = dtSec / parts; // these springs blow up in long steps
+      for (let k = 0; k < parts; k++) {
+        chaseShakeVx += (-kSp * chaseShakeX - cDamp * chaseShakeVx) * h;
+        chaseShakeX = Math.max(-0.24, Math.min(0.24, chaseShakeX + chaseShakeVx * h));
+        chaseShakeVy += (-kSp * chaseShakeY - cDamp * chaseShakeVy) * h;
+        chaseShakeY = Math.max(-0.18, Math.min(0.18, chaseShakeY + chaseShakeVy * h));
+        chaseShakeVr += (-240 * chaseShakeRoll - 24 * chaseShakeVr) * h;
+        chaseShakeRoll = Math.max(-0.042, Math.min(0.042, chaseShakeRoll + chaseShakeVr * h));
+      }
     }
 
     const distBack = Math.max(solidMinDist, baseDist - chaseCanopyPull);
@@ -14422,7 +14443,7 @@ function warmUp() {
     warming = false;
     loadMeter.cover(1, 80);
     await seePicture("rest");
-    document.body.classList.remove("loading");
+    loadMeter.reveal();
     setStatus("");
   })();
 }
@@ -15082,7 +15103,7 @@ try { await seePicture("first"); } finally { pitFigures?.setPrewarm(false); }
 onRetry(null);
 await loadMeter.done();
 $("drive").disabled = graphicsLost;
-document.body.classList.remove("loading");
+loadMeter.reveal();
 setStatus(plainWorld ? "Some of the scenery did not arrive. The game works without it." : "");
 if (!wet && new URLSearchParams(location.search).get("review") === "1") {
   const path = new URL(location.href);
