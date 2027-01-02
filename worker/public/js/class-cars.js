@@ -151,9 +151,12 @@ function block(M, S, W) {
 
 const door = (q) => ({ doors: [{ bone: 5, hip: q, lean: 0.35, cushion: q[1] - 0.1, floor: { y: 0.2, x: [0.1, 0.7], z: [0.1, 0.7] }, sill: null, step: null, doorway: { y: [0.3, 1.1], z: [-0.6, 0.4] }, leaf: { x: [0.7, 0.9], y: [0.28, 1.1], z: [-0.6, 0.42] }, ground: [1.1, 0] }] });
 const DASH = { falken: [0.48, 0.885], lupo: [0.70, 0.860], toro: [0.80, 0.835], bison: [0.40, 0.940], lance: [0.72, 0.875], sabre: [0.42, 0.900], isen: [0.50, 0.940] }; // edge and top of the dashboard before the driver
-const gtSpec = (name, L, wb, look) => ({ L, W: 2.02, H: 1.25, wheelbase: wb, track: 1.690, trackR: 1.680, wheelR: 0.3475, axF: wb / 2, axR: -wb / 2, mass: 1350, vmax: 79, accel: 7, brake: 16, ayMax: 17, spring: 2.8, build: gt(name), fan: 0.12, bones: 9, roll: 0.2, look, dash: DASH[name], entry: door([0.37, 0.40, -0.35]) });
+const seatOf = ([z, top]) => ({ eye: [0.37, 1.045, z - 0.86], wheel: [0.37, 0.735, z - 0.195, 0.30, 0.146], dash: [0.37, top - 0.050, z + 0.0015, 0.20, 0.176, 0.092], display: [0.37, 0.781, z - 0.216, 0.30, 0.106, 0.062], mirror: [0.06, 1.10, z - 0.05, 0.285, 0.054] });
+const gtSpec = (name, L, wb, look) => ({ L, W: 2.02, H: 1.25, wheelbase: wb, track: 1.690, trackR: 1.680, wheelR: 0.3475, axF: wb / 2, axR: -wb / 2, mass: 1350, vmax: 79, accel: 7, brake: 16, ayMax: 17, spring: 2.8, build: gt(name), fan: 0.12, bones: 11, cockpit: seatOf(DASH[name]), roll: 0.2, look, dash: DASH[name], entry: door([0.37, 0.40, -0.35]) });
 export const CLASS_CARS = Object.freeze({
-  roadster: { L: 3.94, W: 1.735, H: 1.27, wheelbase: 2.31, track: 1.50, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, fan: 0.15, bones: 9, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
+  roadster: { L: 3.94, W: 1.735, H: 1.27, wheelbase: 2.31, track: 1.50, wheelR: 0.305, axF: 1.155, axR: -1.155, mass: 1130, vmax: 61, accel: 5, brake: 12, ayMax: 12, spring: 2.2, build: roadster, fan: 0.15, bones: 11,
+    // what the driver has before them, metres over the road: [x, y, z, tilt, ...]. Bone 9 is the steering wheel, 10 the lever
+    cockpit: { eye: [0.355, 1.045, -0.34], wheel: [0.355, 0.790, 0.085, 0.34, 0.158], lever: [0.035, 0.40, 0.10], dash: [0.355, 0.836, 0.2565, 0.16, 0.160, 0.092], mirror: [0.06, 1.092, -0.040, 0.365, 0.050], side: [0.905, 0.935, 0.369, 0.150, 0.090] }, roll: 0.4, entry: door([0.37, 0.43, -0.30]) },
   falken: gtSpec("falken", 4.60, 2.51, { body: 0xe3e5e2, band: 0x16508c, ink: 0x14171a, pin: 0xd23a1e, n: 92, team: "AURACH" }),
   lupo: gtSpec("lupo", 4.63, 2.66, { body: 0xa5141c, band: 0xf0eee6, ink: 0xf2f2ee, pin: 0x15181b, n: 51, team: "TESSARO" }),
   toro: gtSpec("toro", 4.63, 2.65, { body: 0x3a8f2c, band: 0x121416, ink: 0x0f1113, pin: 0xd8dad6, n: 19, team: "VANTOR" }),

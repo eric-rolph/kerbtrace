@@ -9,7 +9,7 @@ def cockpit(C, S, g, q):
     # the tub: floor, tunnel, sills, firewall, bulkhead; painted light as in the references
     tun = lambda P: smax(np.abs(P[:, 0]) - .135, P[:, 1] - .36, .05); sill = lambda P: smax(.70 - np.abs(P[:, 0]), P[:, 1] - .36, .03); room = box((0, .66, (zc + zb) / 2 + .03), (.86, .66 - flr + .02, (zc - zb) / 2 + .02), .05); r_ = less(room, tun, sill, k=.02)
     m = mesh(r_, (-.90, flr - .10, zb - .10), (.90, 1.40, zc + .12), .013, int(9000 * q)).flip(); m, _ = cut(m, lambda P: -f(P) - .030); m, _ = cut(m, lambda P: np.where(P[:, 2] > zb + .05, .895 - P[:, 1], .2)); C.add(m, "tubLight")
-    dash(C, S, X, zd, yc, q); console(C, S, X, zd); seat(C, X, flr + .060, zd - .600, back=.36, tris=int(9000 * q)); wheel_(C, (X, .735, zd - .195)); cage(C, S, zd, zb, flr)
+    dash(C, S, X, zd, yc, q); console(C, S, X, zd); seat(C, X, flr + .060, zd - .600, back=.36, tris=int(9000 * q)); C.on = 9; wheel_(C, (X, .735, zd - .195)); C.on = 0; cage(C, S, zd, zb, flr)
     for s in (-.13, .13): C.add(mesh(box((X + s, flr + .025, zd - .47), (.012, .024, .22), .004), (X + s - .02, flr - .005, zd - .72), (X + s + .02, flr + .06, zd - .22), .007, 160), "steel")
     for dx, w, h in ((.085, .030, .040), (-.045, .036, .070)): # two pedals: the clutch is a paddle
         C.add(mesh(less(box((0, 0, 0), (w, h, .004), .003), *[rod((a, b, -.02), (a, b, .02), .0055) for a in (-w * .5, w * .5) for b in np.arange(-h + .014, h - .005, .020)]), (-.045, -.08, -.01), (.045, .08, .01), .0026, 900).turn(rot(rx=.45), (X + dx, flr + .155, zd + .28)), "alu"); C.add(tube(np.array([[X + dx, flr + .04, zd + .33], [X + dx, flr + .15, zd + .30]]), .010, 8), "steel")
