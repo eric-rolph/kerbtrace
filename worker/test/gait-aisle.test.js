@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { stairWalk } from "../public/js/aisle-walk.js";
 import { Gait } from "../public/js/gait.js";
 
 // A level concourse meets a grandstand aisle. Ease round the turn at
@@ -48,6 +49,46 @@ it.each([24, 30, 60, 72, 120, 144])("keeps the aisle walker supported through th
       expect(vertical).toBeLessThan(1.50);
       expect(rate).toBeLessThan(2.2);
       expect(misses).toBe(0);
+    }
+  }
+});
+
+it.each([24, 30, 60, 120])("walks off a flight with the last boot still swinging at %i Hz", hz => {
+  // The bearing can differ from the direction of travel when carrying.
+  const st = { ox: 0, oy: 0, oz: 0, fx: 0, fz: 1, rx: 1, rz: 0,
+    stepH: .49, stepD: 1.06, aisleXs: [0], tiers: 16 };
+  for (const yaw of [0, Math.PI]) {
+    const g = new Gait(.1), dt = 1 / hz, v = .71;
+    const sy = 4 * st.stepH, ty = 16 * st.stepH;
+    const sz = 3 * st.stepD + .36, tz = 15 * st.stepD + .36;
+    const a = { sx: 0, sy, sz, tx: 0, ty, tz, seed: .1, tread: g, scale: 1, speed: v };
+    const flight = stairWalk(a, st);
+    const pose = [.03, .06, .03, .06, 0, 0];
+    const step = (y, z) => {
+      g.clock(0, z, yaw, 1, dt);
+      g.home(pose, 0, 1, 2, 3, 4, 5);
+      g.solve(y, .898, { under: () => y });
+    };
+    for (let j = 2 * hz; j > 0; --j) step(sy, sz - j * v * dt);
+    g.flight = flight;
+    flight.bearing = yaw;
+    for (let j = Math.floor((tz - sz) / (v * dt)); j >= 0; --j) {
+      const left = .066 + j * v * dt * 2 / st.stepD;
+      const u = Math.max(0, 1 - left / (flight.n + 1));
+      flight.step = u * (flight.n + 1);
+      step(sy + u * (ty - sy), sz + u * (tz - sz));
+    }
+    expect(Math.max(...g.U)).toBeGreaterThan(.98);
+    g.flight = null;
+    let previous = g.base + g.high;
+    for (let j = 0; j < hz; j++) {
+      step(ty, tz + j * v * dt);
+      for (const i of [0, 1]) {
+        expect(g.Y[i]).toBeGreaterThan(ty - .025);
+        expect(Math.abs(g.Z[i] - g.z)).toBeLessThan(.67);
+      }
+      expect(Math.abs(g.base + g.high - previous)).toBeLessThan(.081);
+      previous = g.base + g.high;
     }
   }
 });
