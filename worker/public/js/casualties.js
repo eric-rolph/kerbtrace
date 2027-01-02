@@ -22,7 +22,7 @@ import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } fro
 import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spectator-privacy.js";
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
 import { EnclosurePosts } from "./spectator-posts.js";
-import { board, carryGrip, carryHeight, CASE_REACH, freeRails, lowerRowCase, startBoarding, supportHead } from "./spectator-boarding.js";
+import { board, carryGrip, carryHeight, CASE_REACH, freeRails, hold, carryRowCase, lowerRowCase, startBoarding, supportHead } from "./spectator-boarding.js";
 import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, returnPanel, rowBed, centreLitter, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
 import { fasten, SECURED, STRAPS_OUT } from "./spectator-straps.js";
@@ -258,7 +258,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.entering = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.entering = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.caseTime = 0; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -2740,6 +2740,9 @@ export class Casualties {
           w.n = 0; w.t = 0; this._target(w); return;
         }
         a.moving = false; this.space.body(w.id, a.x, a.z, 0.3);
+        if (h.row && h.over && w.rowDuty === "medic" && w.job === WATCH && (w.bag >= 0 || w.caseTime)) {
+          this._parkCase(w, dt); return;
+        }
         const turn = wrap(w.gyaw - a.yaw);
         if (w.service && (h.phase < LOAD || h.confined) || w.edge) this._turn(w, turn, dt);
         else a.yaw = wrap(a.yaw + clamp(turn, -5.5 * dt, 5.5 * dt));
@@ -2761,9 +2764,10 @@ export class Casualties {
         else { h.wait[w.job] = this.time + 6; this._standBack(w); }
         return;
       }
-      // The grips stay in the same place when the outer leaves fold.
+      // Both grips stay in place as the outer posts slide in.
       // The two-hand screen pose also allows a normal gait on the stairs.
       if (w.job === SCREEN && w.panel) { this._does(w, this.acts.SCREEN); return; }
+      if (h.row && h.over && w.rowDuty === "medic" && w.bag >= 0) { this._withBag(w, dt); return; }
       if (a.moving && !free) { a.own = false; w.own = false; this.crowd._setAct(a, a.speed > 2.4 ? this.acts.RUN : this.acts.WALK); }
       else if (w.rowDuty === "medic" && w.bag >= 0) {
         // Look to the first helper while the last step is occupied.
@@ -2832,18 +2836,46 @@ export class Casualties {
         w.P[SY] += clamp(toward, -.23, .23) * glance;
       }
       const step = ease(t / .3) * (1 - ease((t - .49) / .61));
-      w.P[HR] += (beside ? .18 : .8) * step; w.P[KR] += .13 * step;
-      if (beside) w.P[HA] += .29 * step;
+      if (beside) {
+        // Tuck one boot under the hip while the other knee bears
+        // weight, then extend against that boot. Avoid asking both
+        // heels to pull through at the last instant of the rise.
+        a.tread.fixedLift = a.tread.liftingBed = true;
+        const swing = ease((t - .082) / .408), stand = ease((t - .49) / .72);
+        const left = w.rowDuty === "medic" ? !w.h.row.bagLeft : w.rowDuty === "foot";
+        const g = a.tread;
+        const rise = w.rise ??= { start: new Float64Array(10) };
+        if (t <= dt + .00001 || !rise.t) {
+          rise.x = w.sx - (w.rowDuty === "medic" ? .092 * Math.sin(a.yaw) : 0);
+          rise.z = w.sz - (w.rowDuty === "medic" ? .092 * Math.cos(a.yaw) : 0);
+          rise.first = left ? 0 : 1;
+          for (let i = 0; i < 2; i++) {
+            const j = i * 5;
+            rise.start[j] = g.X[i]; rise.start[j + 1] = g.Z[i];
+            rise.start[j + 2] = g.LIE[i]; rise.start[j + 3] = g.LOW[i];
+            rise.start[j + 4] = g.P[i];
+          }
+        }
+        rise.t = t; g.rise = rise;
+        const hip = left ? HL : HR, knee = left ? KL : KR;
+        w.P[hip] += (1.215 - w.P[hip]) * swing * (1 - stand);
+        w.P[knee] += (2.343 - w.P[knee]) * swing * (1 - stand);
+        w.P[HA] += .187 * step;
+        w.P[SB] += .23 * step;
+      } else {
+        w.P[HR] += .8 * step; w.P[KR] += .13 * step;
+      }
       if (beside && w.rowDuty === "medic") sitBack(w.P, 1 - ease(t / .42));
       w.P[SB] += .08 * step; w.P[BOB] -= (w.h.row ? .014 : .045) * step;
     }
-    if (w.rowDuty === "medic" && w.h.phase === RAISE && w.h.bagAt >= 0) {
+    if (w.rowDuty === "medic" && (w.h.phase === RAISE || beside && w.h.over && w.h.row.bay) && w.h.bagAt >= 0) {
       // Find the same handle before standing, then transfer the prop
       // to the glove. The case travels back with the third clinician.
       const C = this.crowd, p = C._props[w.h.bagAt];
       const left = w.h.row.bagLeft;
       if (p?.active && p.owner < 0 && (left ? a.propL : a.propR) < 0) {
-        armTo(w.P, left ? 1 : -1, a.x, a.y, a.z, a.yaw, a.scale, p.x, p.y, p.z, .37);
+        if (beside) hold(w, left ? 1 : -1, p.x, p.y + .03 * a.scale, p.z, ease(t / .31), .36);
+        else armTo(w.P, left ? 1 : -1, a.x, a.y, a.z, a.yaw, a.scale, p.x, p.y, p.z, .37);
         if (t >= .38) {
           p.placed = false; p.pickedUp = C._time;
           C._attachProp(w.h.bagAt, a.i, (left ? this.props.BAG_LEFT : this.props.BAG)[2]);
@@ -2851,6 +2883,7 @@ export class Casualties {
         }
       }
     }
+    if (beside && w.bag >= 0) carryRowCase(this.crowd, w, ease((t - .45) / .72));
     this._show(w, dt, w.stepUp ? 12 : 9);
     if (w.k <= 0) {
       w.stepUp = false;
@@ -2902,20 +2935,47 @@ export class Casualties {
     w.P[left ? LE : RE] = .18;
     w.P[left ? LA : RA] = .2;
     w.P[HP] = w.a.moving ? .24 : .08;
+    if (w.h.over && w.bag >= 0) carryRowCase(this.crowd, w);
     this._show(w, dt, 9, true);
   }
-  _putBag(w) {
+  // Hold the case beside the bench through the last step. Set it
+  // down before turning to the other clinician. The hand stays on
+  // the same handle until the weight is back on the ground.
+  _parkCase(w, dt) {
+    const a = w.a, h = w.h, P = w.P, r = h.row;
+    const yaw = Math.atan2(-r.feet * r.s.rx, -r.feet * r.s.rz);
+    a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -3.4 * dt, 3.4 * dt));
+    a.tread.fixedLift = a.tread.liftingBed = true;
+    const t = w.caseTime += dt;
+    const low = ease((t - .14) / .68), up = ease((t - 1) / .66), squat = low - up;
+    const side = r.bagLeft ? 1 : -1;
+    for (let i = 0; i < NPOSE; i++) P[i] = LEADS[i] + (SQUAT[i] - LEADS[i]) * squat;
+    P[HP] = .34 + .21 * squat;
+    P[HY] = side * .48 * (1 - up);
+    P[SB] += .12 * squat;
+    P[SR] = -side * .142 * squat;
+    P[SY] = side * .6 * squat;
+    const x = a.x + .482 * r.s.fx + .085 * Math.sin(yaw);
+    const z = a.z + .482 * r.s.fz + .085 * Math.cos(yaw);
+    const y = a.y + .4 + .03 * a.scale;
+    if (w.bag >= 0) carryRowCase(this.crowd, w, 1, low);
+    else hold(w, side, x, y + .31 * up, z, 1 - ease((t - .94) / .25), .36);
+    if (w.bag >= 0 && t >= .9) this._putBag(w, { x, z, yaw: yaw - HALF_PI });
+    this._show(w, dt, 15);
+    if (t > 1.7) w.caseTime = 0;
+  }
+  _putBag(w, mark = null) {
     const C = this.crowd, a = w.a, h = w.h, gi = w.bag; w.bag = -1;
     const p = C._props[gi]; if (!p || !p.active || p.owner !== a.i) return;
     if (h.bagAt >= 0) C._freeProp(C._props[h.bagAt]);
     const side = h.row?.bagLeft ? 1 : -1;
     if (side > 0) a.propL = -1; else a.propR = -1;
-    p.grasp[0] = -HALF_PI;
+    p.grasp[0] = -HALF_PI; p.grasp[2] = 0;
     p.owner = -1; p.attach = 0; p.sim = 9; h.bagAt = gi;
     const lateral = (h.row ? CASE_REACH : .62) * side;
-    const x = w.sx - Math.sin(w.gyaw) * .05 + Math.cos(w.gyaw) * lateral;
-    const z = w.sz - Math.cos(w.gyaw) * .05 - Math.sin(w.gyaw) * lateral;
-    p.ry = w.gyaw - side * .3;
+    const x = mark?.x ?? w.sx - Math.sin(w.gyaw) * .05 + Math.cos(w.gyaw) * lateral;
+    const z = mark?.z ?? w.sz - Math.cos(w.gyaw) * .05 - Math.sin(w.gyaw) * lateral;
+    p.ry = mark?.yaw ?? w.gyaw - side * .3;
     C._placeKit(gi, x, (h.row ? a.y : C._ground(x, z, a.y)) + 0.40, z, p.ry, 0, 0);
   }
   /** Both hands on the poles of the stretcher. */

@@ -20,7 +20,7 @@ export function freeRails(w) {
   const a = w.a;
   if (a) {
     a.loadingSteps = false;
-    if (a.tread) a.tread.pushDoor = 0;
+    if (a.tread) { a.tread.pushDoor = 0; a.tread.rise = null; }
     if (w.rowDuty && a.tread) a.tread.fixedLift = a.tread.liftingBed = false;
   }
   if (!a?.railGrip) return;
@@ -74,6 +74,28 @@ export function lowerRowCase(C, w) {
   hold(w, side, x, y, z, ease(w.k / .26), .36);
   a.hands = side > 0 ? leftOnly : rightOnly;
   return w.k >= .79;
+}
+
+// Carry the bag ahead of the leading thigh to get past the head
+// without swinging it through a seat. Bring it to the outside after
+// the second step, before stopping beside the other clinician.
+export function carryRowCase(C, w, rise = 1, down = 0) {
+  const a = w.a, r = w.h.row, { s, feet } = r, side = r.bagLeft ? 1 : -1;
+  const lane = -feet * ((a.x - w.h.px) * s.rx + (a.z - w.h.pz) * s.rz);
+  const depth = (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz - r.i * s.stepD;
+  const round = Math.max(ease((lane - 1.375) / .51), ease(w.caseTime / .56));
+  const fore = CASE_REACH - .05 * rise - .415 * round;
+  const across = .805 - .069 * rise + .056 * round - depth;
+  const x = a.x - fore * feet * s.rx + across * s.fx;
+  const z = a.z - fore * feet * s.rz + across * s.fz;
+  const p = C._props[w.bag];
+  if (!p?.active || p.owner !== a.i) return;
+  const turn = ease((C._time - p.pickedUp - 1.24) / .61);
+  const top = (.389 + .258 * turn - .277 * round) * rise * (1 - down);
+  p.grasp[1] = Math.atan2(-feet * s.rx, -feet * s.rz);
+  p.grasp[2] = 1;
+  hold(w, side, x, a.y + .40 + .03 * a.scale + top, z, 1, .36);
+  a.hands = side > 0 ? leftOnly : rightOnly;
 }
 
 // One person carries the empty folded stretcher by the top rail.

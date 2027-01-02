@@ -87,3 +87,29 @@ export function fitStairs(g, y) {
     g.GX[i] = g.GZ[i] = 0; g.FLAT[i] = 1;
   }
 }
+
+// From two knees to one planted boot, then transfer weight and recover
+// the trailing leg. Save the live ankle marks to avoid a cut from the
+// previous pose. Finish both steps before the turn out of the row.
+export function standFromKnees(a, mark) {
+  const g = a.tread, yaw = a.yaw;
+  const sn = Math.sin(yaw), cs = Math.cos(yaw);
+  for (let i = 0; i < 2; i++) {
+    const lead = mark.first === i, j = i * 5;
+    const u = lead ? ease(.014, .453, mark.t) : ease(.52, 1.12, mark.t);
+    const side = (i ? -1 : 1) * (lead ? .126 : .116) * a.scale;
+    const fore = (lead ? .079 : -.047) * a.scale;
+    const air = Math.sin(Math.PI * u);
+    g.X[i] = mix(mark.start[j], mark.x + sn * fore + cs * side, u);
+    g.Z[i] = mix(mark.start[j + 1], mark.z + cs * fore - sn * side, u);
+    g.Y[i] = a.y;
+    g.W[i] = yaw;
+    g.LIE[i] = mark.start[j + 2] * (1 - ease(0, .67, u));
+    g.FLAT[i] = 1 - g.LIE[i];
+    g.LOW[i] = mark.start[j + 3];
+    g.P[i] = mark.start[j + 4] * (1 - u);
+    g.C[i] = .062 * a.scale * air;
+    g.U[i] = air > .001 ? u : -1;
+    g.SIDE[i] = g.TILT[i] = g.GX[i] = g.GZ[i] = 0;
+  }
+}

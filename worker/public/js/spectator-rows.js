@@ -36,6 +36,22 @@ export function landInRow(C, h, x, z, time) {
   h.adjZ = (s.rz * du + s.fz * dv) / time;
 }
 
+// A shoulder-to-shoulder pause needs a flat bay. Keep both clinicians
+// and the full width of the case clear of the intermediate stair.
+function reliefBay(s, x, feet, scale) {
+  const room = s.L / 2 - .33 + feet * x;
+  const near = 1.46 * scale + .69;
+  let stop = Math.min(3.15, room);
+  for (const lane of s.aisleXs) {
+    const to = feet * (x - lane);
+    if (to < stop - 1.67 || to > stop + .74) continue;
+    if (to - .74 >= near) stop = to - .74;
+    else if (to + 1.67 <= room) stop = to + 1.67;
+    else return 0;
+  }
+  return stop < near ? 0 : stop;
+}
+
 // Fix the working row once the fall has ended. Keep the choice through
 // the handover, including the turn when the leading end changes level.
 export function rowPlan(C, h) {
@@ -58,11 +74,12 @@ export function rowPlan(C, h) {
   const to = turn > 0 ? head : foot;
   const exit = to < x ? -1 : 1;
   const ud = C._amb?.userData, system = ud?.crowdSystem;
+  const bay = h.state >= STATE.WEAK ? reliefBay(s, x, feet, h.a.scale) : 0;
   const close = system?.reserveRow?.(s, {
     floor: floor(s, i), focus: h,
     split: along(s, h.e?.x ?? h.px, h.e?.z ?? h.pz),
-    lo: Math.min(head - .86, foot - .86, x - 2.35),
-    hi: Math.max(head + .86, foot + .86, x + 2.35),
+    lo: Math.min(head - .86, foot - .86, x - 2.35, x - feet * bay - .47),
+    hi: Math.max(head + .86, foot + .86, x + 2.35, x - feet * bay + .47),
   });
   // The next seat back is within arm's reach of the footwell. Keep
   // a small gap on both sides from the first call to the handover.
@@ -76,7 +93,7 @@ export function rowPlan(C, h) {
   // out and the space for the folded board, on either side of an aisle.
   const bagLeft = Math.cos(h.yaw) * s.fx - Math.sin(h.yaw) * s.fz < 0;
   const doors = ud?.standDoors, door = doors?.at(s, to);
-  return h.row = { s, i, x, feet, to, exit, turn, head, foot, bagLeft, doors, door,
+  return h.row = { s, i, x, feet, to, exit, turn, head, foot, bagLeft, bay, doors, door,
     release() { close?.(); front?.(); back?.(); release?.(); this.releasePanel?.(); },
   };
 }
@@ -308,10 +325,15 @@ export function rowSpot(w, who, raise) {
       // they knelt. One waits until the other is up and a step away.
       const head = w.rowDuty === "head", back = w.rowDuty === "foot";
       const side = back ? feet : -feet;
-      const room = limit - side * x;
-      const d = Math.min(head ? 3.15 : 2.19, room);
-      walk = work = x + side * (w.rowDuty === "medic" ? Math.max(.6, Math.min(room, 3.15) - .69) : d);
-      w.rowWait = w.rowDuty === "medic" ? .64 : 0;
+      const d = back ? 2.19 : r.bay || Math.min(1.65, limit - side * x);
+      walk = work = x + side * (head || back ? d : d - .69);
+      if (w.rowDuty === "medic") {
+        // At the end wall there is no way past the clinician at
+        // the head. Leave the bag and stay alongside the shoulder.
+        if (!r.bay) { walk = work = x - feet * .145; z += .51; }
+        w.rowWait = .64;
+      }
+      w.v = back ? .76 : head ? .97 : .91;
     } else if (who === "watch" && h.team && !h.over) {
       if (w.service) {
         // Step back to the bench until both carriers have passed.
@@ -429,12 +451,12 @@ export function walkRow(d, w, dt) {
         points.push(C._standPt(a.stand, at, (i + 1) * s.stepH, landing(s, i), {}));
       points.push(C._standPt(a.stand, at, (end + 1) * s.stepH, landing(s, end), {}));
     }
-    if (w.rowDuty === "medic" && w.h.over && !w.refuge && !w.bench && !w.trailing && i === end) {
+    if (w.rowDuty === "medic" && w.h.over && w.h.row.bay && !w.refuge && !w.bench && !w.trailing && i === end) {
       // After covering, leave between the bench and the head, in the
       // space the second medic has just cleared.
       const r = w.h.row, side = -r.feet, k = w.h.a.scale;
       points.push(C._standPt(a.stand, r.x + side * 1.19 * k, (end + 1) * s.stepH, landing(s, end) + .50, {}));
-      points.push(C._standPt(a.stand, r.x + side * 1.48 * k, (end + 1) * s.stepH, landing(s, end), {}));
+      points.push(C._standPt(a.stand, r.x + side * 1.435 * k, (end + 1) * s.stepH, landing(s, end), {}));
     }
     if (!w.refuge && !w.trailing && w.bench) {
       // Reach the side of the bench before passing the person's head

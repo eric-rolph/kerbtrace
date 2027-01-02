@@ -1322,6 +1322,72 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("plants a boot and retrieves the case before moving up the row on either side", () => {
+    for (const sign of [-1, 1]) {
+      const { cl, ctx, C, s, patient } = start();
+      const h = patient(3, 2.86, 6, 1, true, 3 * sign);
+      const person = new Person(), inv = new THREE.Matrix4(), v = new THREE.Vector3();
+      let first = 0, carried = 0, clear = Infinity, support = 0, last = null, jump = 0;
+      run(cl, ctx, 160, t => {
+        if (h.team !== 4) return;
+        if (!first) first = t;
+        if (t - first > 11) return false;
+        const m = C.help.find(w => w.on && w.h === h && w.rowDuty === "medic");
+        const b = cl._props[m.bag >= 0 ? m.bag : h.bagAt];
+        if (last) jump = Math.max(jump, Math.hypot(b.x - last.x, b.y - last.y, b.z - last.z));
+        last = { x: b.x, y: b.y, z: b.z };
+        if (m.bag >= 0 && m.a.moving) carried++;
+        inv.fromArray(cl._propArr[b.kind], b.idx * 16).invert();
+        for (const w of C.help) {
+          if (!w.on || w.h !== h || !w.rowDuty || !w.a.posed) continue;
+          const f = readPerson(cl, w.a, person).C;
+          let lowest = Infinity;
+          for (let j = 70; j < 112; j += 7) {
+            const r = f[j + 6];
+            lowest = Math.min(lowest, Math.min(f[j + 1], f[j + 4]) - r - w.a.y);
+            // Sample the thigh, shin and shoe against the oriented
+            // case, including while it swings round the near knee.
+            for (let k = 0; k <= 5; k++) {
+              v.fromArray(f, j);
+              v.x += (f[j + 3] - v.x) * k / 5;
+              v.y += (f[j + 4] - v.y) * k / 5;
+              v.z += (f[j + 5] - v.z) * k / 5;
+              v.applyMatrix4(inv);
+              clear = Math.min(clear, Math.hypot(Math.max(0, Math.abs(v.x) - .223),
+                Math.max(0, Math.abs(v.y + .27) - .135), Math.max(0, Math.abs(v.z) - .111)) - r);
+            }
+          }
+          if (w.k > 0 || w.caseTime) support = Math.max(support, Math.abs(lowest));
+        }
+      }, 1 / 30);
+      expect(carried).toBeGreaterThan(40);
+      expect(h.bagAt).toBeGreaterThanOrEqual(0);
+      expect(clear).toBeGreaterThan(0);
+      expect(support).toBeLessThan(.035);
+      expect(jump).toBeLessThan(.085);
+      const bag = cl._props[h.bagAt], x = (bag.x - s.ox) * s.rx + (bag.z - s.oz) * s.rz;
+      for (const lane of s.aisleXs) expect(Math.abs(x - lane) - .223).toBeGreaterThan(.63);
+      cl.reset(); cl.dispose();
+    }
+  });
+
+  it("leaves the equipment in place when the end wall blocks the path", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(0, -3.55, 6, 1, true, -3);
+    let first = 0, gap = Infinity;
+    run(cl, ctx, 151, t => {
+      if (h.team !== 4) return;
+      if (!first) first = t;
+      if (t - first > 8) return false;
+      const m = C.help.find(w => w.on && w.h === h && w.rowDuty === "medic");
+      const b = cl._props[h.bagAt];
+      gap = Math.min(gap, Math.hypot(m.a.x - b.x, m.a.z - b.z));
+    }, 1 / 30);
+    expect(first).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThan(.51);
+    cl.reset(); cl.dispose();
+  });
+
   it("gives the off-duty pair a moment only after care and releases both on a fresh call", () => {
     const { cl, ctx, C, patient } = start();
     const h = patient(3, 2.86, 6, 1), second = patient(8, 4.7, 6, 10);

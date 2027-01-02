@@ -43,7 +43,7 @@ import { Sale, carryItem, carrySnack, counterBuyer, counterReady, sipMotion, spi
 import { pairFrame, NAPKIN, paperInHand, shirtDepth, splashHit, passPose, grasped, dabPose, reactionPose, guardContact } from "./spill-contacts.js";
 import { beside, clearCast, stagePair } from "./spectator-ground.js";
 import { nearStage } from "./people-near.js";
-import { followStairs, stairWalk } from "./aisle-walk.js";
+import { followStairs, stairWalk, standFromKnees } from "./aisle-walk.js";
 import { Gait, settle, within } from "./gait.js";
 import { carry, GAIT_N } from "./human-gait.js";
 import { MAX_FIRES, safeGround } from "./crowd-hazards.js";
@@ -11117,6 +11117,7 @@ export class CrowdLife {
       pelvisH = HIP_H + Math.max(dL, dR, 0.06) + P[BOB] - a.feetLow;
       this._treadOf = a;
       G.solve(a.y, pelvisH, this._tread);
+      if (G.rise) standFromKnees(a, G.rise);
       const k = G.blend * G.blend * (3 - 2 * G.blend);
       pelvisH += (G.up - pelvisH) * k; over = G.dx * k; roll = G.roll * k; turn = G.turn * k;
       if (down) this._lowerRider(a, stage, over, pelvisH);
