@@ -79,7 +79,7 @@ export class Gait {
     this.seed = seed;
     this.pace = 0.945 + 0.11 * some(seed, 1); this.wide = 0.012 * (some(seed, 2) - 0.4); this.toes = 0.07 + 0.15 * some(seed, 3);
     this.arms = 0.72 + 0.55 * some(seed, 4); this.bounce = 0.8 + 0.45 * some(seed, 5); this.swing = 0.75 + 0.5 * some(seed, 6);
-    this.load = 0; this.limp = 0; this.bad = 0; this.heavy = 0; this.brace = false; this.free = false; this.held = false; this.loose = true; this.close = false; // close: right in front of something, no knee may come forward
+    this.load = 0; this.bow = 0; this.limp = 0; this.bad = 0; this.heavy = 0; this.brace = false; this.free = false; this.held = false; this.loose = true; this.close = false; // close: right in front of something, no knee may come forward
     this.reset();
   }
 
@@ -942,6 +942,7 @@ export class Gait {
   legs(f, o, P, HL, KL, HR, KR, HA, air = 0, toe = 0) {
     // no leg jumps, whatever it was told; only after a cut it may be somewhere else at once
     const was = this.was, keep = !this.cut && this.dt > 0 && this.dt < 0.25 && Math.hypot(f[o + 9] - was[12], f[o + 11] - was[13]) < 0.4 + 8 * this.dt; was.set(this.leg.subarray(0, 12)); was[12] = f[o + 9]; was[13] = f[o + 11]; this.cut = false;
+    this.bow = this.leans && !keep ? 1 : !this.leans && (this.walk > .5 || !keep) ? 0 : clamp(this.bow + (this.leans ? 5 : -5) * this.dt, 0, 1); // he may begin to lean with one foot in the air
     const out = this.leg, blend = out[12] = this.blend * this.blend * (3 - 2 * this.blend), s = this.s;
     for (let i = 0; i < 2; i++) {
       const g = i ? -1 : 1, q = i * 6;
@@ -1053,15 +1054,15 @@ export class Gait {
         if (rollForward) lift = Math.min(1.15, Math.max(lift, 0) + (D - spanLimit) * 7 + 0.004);
         else { if (lift <= -0.5) break; lift = Math.max(-0.5, Math.min(lift, 0) - (D - LONGEST) * 9 - 0.004); }
       }
-      if (!this.held && this.leans && this.U[i] >= 0 && D < LONGEST - 0.003) { // through the air the leg swings back, straight: a knee that is raised would go into what he leans over
-        const a = Math.sin(this.yaw), c = Math.cos(this.yaw), h = -(x * a + z * c), e = Math.min(0.16 * s, Math.sqrt(h * h + (LONGEST * LONGEST - D * D) * s * s) - h) * smooth(0, 0.18, this.U[i]) * (1 - smooth(0.80, 1, this.U[i]));
+      if (!this.held && this.bow > 0 && this.U[i] >= 0 && D < LONGEST - 0.003) { // through the air the leg swings back, straight: a knee that is raised would go into what he leans over
+        const a = Math.sin(this.yaw), c = Math.cos(this.yaw), h = -(x * a + z * c), e = Math.min(0.16 * s, Math.sqrt(h * h + (LONGEST * LONGEST - D * D) * s * s) - h) * smooth(0, 0.18, this.U[i]) * (1 - smooth(0.80, 1, this.U[i])) * smooth(0, 1, this.bow);
         x -= a * e; z -= c * e; D = Math.sqrt(x * x + y * y + z * z) / s;
       }
       // An airborne leg should start folding while it is still
       // trailing behind the hip. A hard reach limit leaves the knee
       // straight until the target comes back inside the arc, then
       // bends it in one frame. Taper the reach only off the ground.
-      if (this.U[i] > 0 && !this.held && !this.flight && !this.leans && this.shuffle[i] !== TIGHT_STEP && lie < .001) {
+      if (this.U[i] > 0 && !this.held && !this.flight && this.bow < 1 && this.shuffle[i] !== TIGHT_STEP && lie < .001) {
         const u = this.U[i], margin = LONGEST - D;
         let flex;
         if (this.shuffle[i] === FINAL_STEP) {
@@ -1076,6 +1077,7 @@ export class Gait {
           const room = u > .5 ? mix(1, smooth(0, .046, this.C[i]), pivot * (1 - running)) : 1;
           flex = mix(.115, .142, this.run) * smooth(0, .23, u) * smooth(0, mix(.32, .23, running), 1 - u) * room;
         } else flex = (.024 + .052 * this.run) * smooth(0, .17, Math.min(u, 1 - u));
+        flex *= 1 - smooth(0, 1, this.bow);
         D = LONGEST - .5 * (margin + Math.sqrt(margin * margin + flex * flex));
       }
       if (D > LONGEST) { if (this.U[i] < 0 && D > LONGEST + 0.012) this.miss++; D = LONGEST; }
@@ -1096,7 +1098,7 @@ export class Gait {
       const x1 = (ct * dx - st * dz) / l, z1 = (st * dx + ct * dz) / l, y1 = dy / l;
       const k = Math.acos(clamp((D * D - THIGH * THIGH - SHANK * SHANK) / (2 * THIGH * SHANK), -0.92, 1));
       const be = Math.atan2(SHANK * Math.sin(k), THIGH + SHANK * Math.cos(k)), a = Math.atan2(x1, Math.max(1e-4, -y1)), h = Math.asin(clamp(z1, -1, 1)) + be;
-      const down = -y1 > 0.05 ? 1 : 0; // a leg that points up is no leg to stand on
+      const down = this.held ? smooth(-0.10, 0.05, -y1) : -y1 > 0.05 ? 1 : 0; // a leg that points up is no leg to stand on; on the way into a seat it stops being one little by little, else the boot would jump
       const e = b * down;
       out[q] = t * e; out[q + 1] = mix(pa, a * g, e); out[q + 2] = mix(ph, h, e); out[q + 3] = mix(pk, k, e); out[q + 4] = mix(clamp(lift - up + h - k, ANKLE_MIN, 1.0), 0.95, lie);
       if (this.U[i] < 0) this.NEED[i] = Math.max(0, -0.42 - (lift - up + h - k)); // no ankle bends farther: the heel has to come up

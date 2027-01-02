@@ -47,3 +47,27 @@ Before, six people came out of a cab with three seats, and 63 of the 78 were mar
 ## Nobody reaches through the car or through each other
 
 `node tools/crew_clip.mjs --tracks club,gp --runs 32 --verbose --show 3` is the check GitHub runs: it has to report 0 faults. Every crash leaves the crews' random numbers in another state for the next one, so a fault of crash 30 may not show when crash 30 is run alone; run the whole circuit, with the same `--tracks` list, to see it again. The 32 crashes are a sample: with other numbers (`--from 32`) about one crash in eight still shows some contact of a few centimetres.
+
+## Arms, legs and hands
+
+`node tools/limb_audit.mjs [--only leg,arm,"unhurt on its side"] [--track gp] [--json out.json]` follows everybody who gets in, out, is helped or carries something, in every frame of eleven whole rescues, and prints one line for each person and phase: the bend of the knee (10 %, 90 %, greatest), seconds in which it bends the wrong way, both knees deep at once, no foot on the ground, how far a standing foot slides, the greatest speed of a hand or foot beside the body, and how far a hand is from what it holds. Three cases take under two minutes.
+
+What we want: a thing in somebody's hand under 2 cm from the fist and never more than 5 cm further in one picture at 60 pictures a second; beside somebody who limps the supporting knee under 35 degrees, no knee beyond 85, always a foot on the ground. Walking people who help each other do 0.4 to 0.8 m/s, with the knee nearly straight under the weight and bent by about 60 degrees in the swing.
+
+- **Somebody else carries one of the driver's things.** Ask `actor.carried(name, p, q)` after the people have been drawn. Setting `props.wheel.p` shows it a picture late, and the figure used to be left out of the picture, wheel and all, as soon as the driver himself was out of it.
+- **Switches jump.** Most jumps of a hand or foot by 5 to 25 cm came from an `if` between two ways to stand: which recording of a waiting body plays (`crowd-life.js`), whether somebody leans (`bow` in `gait.js`), whether a leg still carries him on the way into a seat (`down` in `gait.js`). Let such a thing go over within a tenth or two of a second.
+- **How the audit can mislead.** A palm lies 3 to 5 cm from the point its wrist is sent to, so 4 cm at a rail is a hand that lies on it. The driver counts as floating while he sits on the side of the car. Feet that rock during heart massage add up to a slide.
+
+Last result, **2 January 2027**, ten rescues on `gp`, before (`033229c`) and after:
+
+| | before | after |
+|---|---|---|
+| steering wheel carried away: fist to grip, 95 % and worst | 18.1 and 22.4 cm | 0.0 and 1.2 cm |
+| wheel in one picture, worst | not measured | 4.4 cm |
+| pad carried away: fist to grip, worst; in one picture, worst | not measured | 1.2 cm; 6.6 cm, once, where he steps down |
+| driver with a hurt leg, helped away: no foot on the ground; knee, greatest | 2.1 s of 11.3; 89 degrees | 0 s; 66 degrees |
+| his two helpers: knee, 90 % and greatest; both knees deep | 72 and 95 degrees; 11 % | 51 and 75 degrees; 0 % |
+| boot on the way into a seat, fastest | 17.2 m/s | 7.5 m/s |
+| foot of the helper who begins to lean with one foot in the air, fastest | 10.2 m/s | under 6.2 m/s |
+
+Still open, by how much one sees of it: the doctor holds a hand over the driver's head at the door of the medical car and does not reach it by up to 35 cm (closer, the arm goes into the car); the one who shuts that door loses it for a moment; hands at the car and at the stretcher miss by 8 to 13 cm for short moments; hands reach for a cab handle at up to 8 m/s.

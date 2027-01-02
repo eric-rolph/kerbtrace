@@ -13,6 +13,8 @@ it("the wheel lies in the closed fist from the ground to the bed of the truck", 
   expect(r.wheel[1]).toBeLessThan(2); // cm, from the fist to the grip, at the worst moment: it used to hang 18 to 22 cm away
   expect(r.step).toBeLessThan(5); // cm in one picture
   expect(at.some((q) => !q.held)).toBe(true); // and then it lies on the bed, without a jump on the way there
+  const doors = rows.filter((q) => /^gets/.test(q.phase) && q.t > 1); expect(doors.length).toBeGreaterThan(8);
+  for (const q of doors) expect(q.jump, `${q.who} ${q.phase}`).toBeLessThan(10); // m/s of a hand or a foot beside the body: the boot used to leap at 16 from the sill to the floor
   let far = 0; for (let i = 1; i < at.length; i++) if (at[i].t - at[i - 1].t < 0.05 && (at[i].held || at[i].still)) far = Math.max(far, Math.hypot(...at[i].p.map((v, n) => v - at[i - 1].p[n])));
   expect(far).toBeLessThan(0.05);
 }, 120_000);

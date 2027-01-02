@@ -2820,7 +2820,7 @@ void main() {
       // Keep the inside face of the case clear of the moving thigh.
       const bag = c.phase === C_BACK && c.prop === "BAG" && c.veh.kind === "medicalCar";
       P[0] = 0.2 * r; P[1] = 0.05 * (1 - r); P[8] = 0.05 * r;
-      P[9] = bag ? mix(.308, .26, r) : mix(.10, .16, r); P[10] = mix(.12, .55, r);
+      P[9] = bag ? mix(.308, .26, r) : thing ? .24 : mix(.10, .16, r); P[10] = mix(.12, .55, r);
       if (O) { P[5] = g * (O[13] + O[5]); P[6] = g * (O[14] + 0.5 * O[6]); P[7] = mix(0.3, O[15] + O[7], g); P[18] = g * (O[16] + O[8]); }
       else { P[5] = g * mix(-0.32 * s, 0.2 - 0.75 * s, r); P[7] = mix(0.3, 1.3, r) - 0.18 * r * g * s; }
       if (c.tuckT > 0 && c.tuck > 0) { P[5] = 0; P[6] = -0.10; P[7] = 0.12; P[18] = 0; } // the right hand holds the load: no turn with it, the free arm hangs close and still

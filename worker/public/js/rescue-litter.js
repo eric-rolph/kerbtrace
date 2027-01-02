@@ -10,7 +10,7 @@ export const T_PICK = 27;
 const NAMES = ["headrest", "wheel"], REACH = 15, PARKED = 2, WORK = 3, PICKUP = 0, FLATBED = 4, T_WAIT = 0;
 const M1 = 0, M2 = 1, F1 = 2, F2 = 3, T5 = 16, T6 = 17, RC = 18, WHO = [M1, M2, F2, T5, T6, F1, RC], STOW = 8;
 const DOWN = 1.15, UP = 2.4, OVER = 1.35, AWAY = 2.15;     // s: the hand at it, upright again; the hand over the bed, and back
-const TURN = 0.90, SET = 0.45, SWAY = 0.09;                            // s: until it hangs as it is carried; from the hand down to the bed
+const TURN = 0.90, SET = 0.45, SWAY = 0.09, AWRY = 0.22;                            // s: until it hangs as it is carried; from the hand down to the bed
 // The grip on the left of it, in its own axes: the same one wheelRim takes, and the end of the pad's side wing. The other one lies opposite.
 const GRIP = { wheel: [0.158, 0.006, 0.011], headrest: [0.215, 0.070, 0.125] };
 const T0 = new Float64Array(3), T1 = new Float64Array(3), HAND = new Float64Array(12);
@@ -37,7 +37,8 @@ export class Litter {
       const o = l.held, s = Math.sin(c.yaw), k = Math.cos(c.yaw), { X, Y, Z } = this;
       if (sc.rig._fist(c, "R", T0) && rd.cast.castHand(c.h, "R", HAND)) { X.fromArray(HAND, 0); Y.fromArray(HAND, 3); Z.fromArray(HAND, 6); } // the palm looks along X, the forearm goes up along Y, a bar in the fist lies along Z
       else { T0[0] = c.px + s * 0.05 - k * 0.22; T0[1] = c.py + 0.80; T0[2] = c.pz + k * 0.05 + s * 0.22; X.set(k, 0, -s); Y.set(0, 1, 0); Z.set(s, 0, k); } // nobody sees him
-      l.t += dt; Y.multiplyScalar(l.side); // the other grip hangs below the hand
+      l.t += dt; this.v.copy(X); X.multiplyScalar(Math.cos(AWRY)).addScaledVector(Y, -Math.sin(AWRY)); Y.multiplyScalar(Math.cos(AWRY)).addScaledVector(this.v, Math.sin(AWRY)); // the lower end a little out, clear of the knee that swings past
+      Y.multiplyScalar(l.side); // the other grip hangs below the hand
       if (this._isWheel(sc, o)) { X.multiplyScalar(-1); Z.multiplyScalar(-l.side); this.m.makeBasis(Y, Z, X); } else { X.multiplyScalar(-l.side); this.m.makeBasis(Y, X, Z); } // the hub of the wheel away from his leg; the pad by the end of its wing
       this.q.setFromRotationMatrix(this.m); const u = ramp(0, TURN, l.t); if (l.q0) this.q.copy(this.r.fromArray(l.q0).slerp(this.q, 1 - Math.exp(-dt / mix(0.35, SWAY, u)))); l.q0 = this.q.toArray(l.q0 ?? []); // it has some weight: it comes after the hand as that turns
       this._grip(sc, o).applyQuaternion(this.q); for (let i = 0; i < 3; i++) o.p[i] = T0[i] + l.off[i] * (1 - ramp(0, 0.3, l.t)) - this.v.getComponent(i); this.q.toArray(o.q); this._show(sc, o);
