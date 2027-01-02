@@ -8,7 +8,7 @@
 //   - Compact binary sealed group stream with zero stalling on slower peers
 import { RETIRE } from "./online-pedals.js";
 import { MULTI_REVISION, MULTI_THREE_LAP_REVISION, ROOM_REVISION, raceLaps, raceTicks } from "./online-format.js";
-import { decodeRace, decodeRules, encodeRules, limitFlags } from "./online-rules.js";
+import { decodeRace, decodeRules, encodeRules, limitFlags, tyreFlags } from "./online-rules.js";
 import {
   GROUP_MS,
   GROUP_TICKS,
@@ -19,12 +19,14 @@ import {
   sanitizeDriverLabel,
 } from "./online-room-protocol.js";
 
+import { TICK_RATE } from "./sim.js";
 import { RaceDistance } from "./race-distance.js";
 
 // The race ends on the leader's finish tick. Use the same timing planes as
 // the tower, never the predicted car or an invented crossing time.
 export function roomClassification(race) {
   const { world, result } = race;
+  if (world?.full) return fullClassification(race);
   const route = world?.track ? new RaceDistance(world.track) : null;
   const laps = world?.laps ?? race.laps;
   const rows = race.seats.map(s => {
@@ -50,6 +52,24 @@ export function roomClassification(race) {
   return rows;
 }
 
+// By the rules of today everybody finishes: laps, then the time with every penalty. The world has the order.
+function fullClassification({ world, result, seats }) {
+  const f = world.full, order = world.order(), first = order[0];
+  const rows = order.map(i => {
+    const s = seats.find(row => row.seat === i);
+    if (!s) return null;
+    const out = !!world.out[i], finished = !out && f.crossed[i] > 0, done = world.completedLaps[i];
+    return { ...s, won: result.winner === i, out, finished, progress: done + (finished ? 0 : world.states[i].lapProgress || 0),
+      finishTick: finished ? f.crossed[i] + f.added[i] : Infinity, addedSec: finished ? f.added[i] / TICK_RATE : 0,
+      behind: finished && f.crossed[first] ? world.completedLaps[first] - done : 0, stopsDue: 0 };
+  }).filter(Boolean);
+  rows.forEach((row, i) => {
+    const prev = rows[i - 1];
+    row.place = prev && !row.out && !prev.out && row.finished && prev.finished && row.behind === prev.behind && row.finishTick === prev.finishTick ? prev.place : i + 1;
+  });
+  return rows;
+}
+
 const STEP_MS = 2.5;
 const MAX_CATCHUP_GROUPS = 24;
 
@@ -72,6 +92,8 @@ export class OnlineMultiRace {
     // What the host asks for when he creates the room, then what the room has. Null in a room without rules.
     this.rules = null;
     this.block = "";
+    // His tyres, for the start and for the next stop. They travel with every command (online-rules.js: tyreFlags).
+    this.tyres = { start: "M", next: "H" };
     if (rules) this.takeRules({ revision: ROOM_REVISION, rules: encodeRules(rules) });
     this.tape = null;
     this.seats = [];
@@ -146,6 +168,8 @@ export class OnlineMultiRace {
     this.block = msg.block;
     return true;
   }
+  /** Has this race a choice of tyres? */
+  get choosesTyres() { return !!this.rules && this.rules.tyres !== "medium" && (!this.world || !!this.world.full); }
   get remaining() { return this.zero - this.now(); }
   get nextInputAt() {
     if (!this.world || this.terminal) return Infinity;
@@ -431,6 +455,10 @@ export class OnlineMultiRace {
       if (help && !this.retiring) {
         const flags = limitFlags(q.flags, help);
         if (flags !== q.flags) q = { ...q, flags };
+      }
+      if (this.choosesTyres && !this.retiring) {
+        const { start, next } = this.tyres, letter = this.world.full.used[this.seat] ? next : start;
+        q = { ...q, flags: q.flags | tyreFlags(letter) };
       }
       this.ownInputs.set(g, q);
       if (!this.retiring) this.latest = q;

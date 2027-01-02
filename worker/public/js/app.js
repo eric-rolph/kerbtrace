@@ -72,6 +72,7 @@ import { drawRival } from "./online-motion.js";
 import { fleet, hideFleet, OnlineField, gridLabel } from "./online-field.js";
 import { replayReview } from "./online-review.js";
 import { driveAgain } from "./online-room-tape.js";
+import { RoomNotes, tyresOn } from "./online-notes.js";
 import { ROOM_REVISION } from "./online-format.js";
 import { inspector } from "./online-inspector.js";
 import { testSetup, balanceName, testSuffix, recordTestLap, loadTestCar, applyTestBalance, keepTest } from "./setup-trial.js";
@@ -2357,6 +2358,19 @@ let _lastRejoinBehindGapSec = Infinity;
 let _prevInPitZone = false;
 const wheelWork = new WheelWork();
 const hostedService = new HostedServiceVisit();
+let roomNotes = null, _roomTyres = "";
+/** What the rules of an online room say to the driver, and the tyres on all its cars. Once a frame, from the confirmed race. */
+function followRoomRules(r) {
+  const world = r.world;
+  if (!roomNotes || roomNotes.world !== world) { roomNotes = new RoomNotes(r.seat); roomNotes.world = world; _roomTyres = ""; }
+  const note = roomNotes.read(world);
+  if (note) setStatus(note.text, note.kind);
+  const now = world.full.fitted.join("");
+  if (now === _roomTyres) return;
+  _roomTyres = now;
+  for (const wheel of wheelMeshes) wheel.userData.setCompound?.(TYRE_LOOK[tyresOn(world, r.seat)]);
+  for (const row of netField?.rows ?? []) row.mesh.userData.setTyres?.(TYRE_LOOK[tyresOn(world, row.i)]);
+}
 const _pitGunPos = new THREE.Vector3();
 const _pitGunDir = new THREE.Vector3();
 
@@ -6709,7 +6723,15 @@ function orderStop(box) {
   if (!queryEngineer("box", box)) setPitStrategy({ boxRequested: box });
 }
 
+// Online the key for a stop names the next tyres. Everybody stops when he likes, the crew only needs to know on what.
+function chooseOnlineTyres() {
+  const r = online?.race;
+  if (!r?.choosesTyres || r.phase !== "live" || !r.world?.pits || r.world.out[r.seat]) return;
+  r.tyres.next = { S: "M", M: "H", H: "S" }[r.tyres.next];
+  setStatus("Next stop: " + BOX_COMP_NAMES[r.tyres.next].toLowerCase());
+}
 function handlePitAction(action) {
+  if (action === "pitRequest" && started && online?.race) return chooseOnlineTyres();
   if (!started || online?.race || drill || !ambience.userData.pitLane) return;
   if (action === "pitRequest") return handleBoxRequestPress();
   if (action === "limiter") {
@@ -10251,6 +10273,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         raceTiming.split(durations.length - 1, durations.at(-1));
       }
     }
+    if (match.world.full) followRoomRules(match);
     if (match.phase !== "live") {
       rb.reconcileFinal();
       prev = rb.prevStates[match.seat];
@@ -10283,7 +10306,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         prev = rb.prevStates[match.seat];
         curr = pw.states[match.seat];
         if (lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
-        if (status & STATUS.LIMITS) lapLimits = true;
+        lapLimits = (!pw.full && lapLimits) || (status & STATUS.LIMITS) !== 0; // with rules of today it is the lap under way that counts
         ticks.push(own);
         audioRotors.observe(curr, sim, own, DT_MS * .001, (sim.wet ?? wet) ? 1 : 0, runCar?.bias ?? 0);
         if (curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
@@ -11733,7 +11756,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     const isAct = isServ || isRel || pitSnap.state === "penalty" || pitSnap.state === "in_pit_lane" || pitSnap.state === "in_box";
     const servProg = isServ ? Math.max(0, Math.min(1, pitSnap.serviceProgress ?? 0)) : (isRel ? 1 : 0);
     const cornerProg = drivingPit.getCornerProgress();
-    const pitComp = drivingPit === pitMgr ? plannedPitCompound() : "M";
+    const pitComp = drivingPit === pitMgr ? plannedPitCompound() : online.race.choosesTyres ? drivingPit.serviceCompound ?? online.race.tyres.next : "M";
     const job = isServ ? pitSnap : isAct && !isRel && drivingPit.serviceEnabled ? pitRepairs(plannedWork, sim) : null;
     syncPitBox3D(isAct, isServ, isRel, servProg, cornerProg, pitComp, job);
     if (isServ && cornerProg && activeWheelWork) {

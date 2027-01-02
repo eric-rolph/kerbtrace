@@ -628,6 +628,7 @@ class Actor {
       if (go) { // it comes straight at him, whatever he is doing
         m.lookAt(AT.WORLD, go.v.x, m.y + 1.3, go.v.z, 8);
         sp.steer(BODY_ID + this.slot, go.x, go.z, dt, this.o.out2);
+        this.roomForFeet(this.o.out2);
         stepDriver(m, dt, this.o.out2, this.face ?? m.yaw);
       } else if ((v[0] || v[1]) && !this._traffic(v)) {
         sp.steer(BODY_ID + this.slot, v[0], v[1], dt, this.o.out2);
@@ -761,6 +762,21 @@ class Actor {
       this.tucking = near;
       m.lean.to(near ? -0.17 : this.stance, near ? 0.25 : 0.48);
     }
+  }
+  // Making way, the hips keep clear of the wreck, but the boot that swings ahead of them lands a stride further on.
+  // Where it has no room he goes along the car instead of up to it, and if there is none there either he stays.
+  roomForFeet(v) {
+    const m = this.m, sp = this.o.space(), speed = Math.hypot(v[0], v[1]), id = BODY_ID + this.slot;
+    if (speed < 0.05) return;
+    const x = v[0], z = v[1], free = (a) => {
+      const c = Math.cos(a), s = Math.sin(a), ux = (x * c + z * s) / speed, uz = (z * c - x * s) / speed;
+      if (!sp.clear(m.x + ux * 0.44, m.z + uz * 0.44, 0.14, id)) return false;
+      v[0] = ux * speed;
+      v[1] = uz * speed;
+      return true;
+    };
+    if (free(0) || free(0.7) || free(-0.7) || free(1.4) || free(-1.4)) return;
+    v[0] = v[1] = 0;
   }
   // The route allows for two stationary bodies. A walking driver
   // also needs the distance to shed his speed before the last step.

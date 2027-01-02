@@ -4,15 +4,20 @@ import { FLAG, TICK_RATE } from "./sim.js";
 import { PedalGuard, cornerUse, rearHeat } from "./pedal-guard.js";
 import { fnv1a64 } from "./world-colliders.js";
 import { OnlineSteering } from "./stick-steering.js";
-import { RACE_REVISION, hasPedalAids, hasSteeringAids } from "./online-format.js";
-import { ABS, RETIRE, STEER_FULL, STEER_SOFT, TC } from "./online-flags.js";
+import { RACE_REVISION, ROOM_REVISION, hasPedalAids, hasSteeringAids } from "./online-format.js";
+import { ABS, RETIRE, STEER_FULL, STEER_SOFT, TC, TYRE_BITS } from "./online-flags.js";
 
 export { ABS, RACE_REVISION, RETIRE, STEER_FULL, STEER_SOFT, TC };
 const KERNEL_FLAGS = 31;
 
 export function validFlags(flags, steer, throttle, brake, revision) {
-  if (!Number.isInteger(flags) || flags < 0 || flags > (STEER_FULL | 255)) return false;
+  if (!Number.isInteger(flags) || flags < 0 || flags > (TYRE_BITS | STEER_FULL | STEER_SOFT | 255)) return false;
   if (flags & RETIRE) return flags === RETIRE && !(steer || throttle || brake);
+  if (flags & TYRE_BITS) {
+    if (revision !== ROOM_REVISION) return false;
+    flags &= ~TYRE_BITS;
+  }
+  if (flags > (STEER_FULL | 255)) return false;
   if (flags > 255 && (!hasSteeringAids(revision) || (flags & FLAG.HANDBRAKE))) return false;
   return flags <= KERNEL_FLAGS || hasPedalAids(revision);
 }

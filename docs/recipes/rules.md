@@ -17,3 +17,5 @@
 Trap: both the calendar and `lapsOf()` once cut races to 24 and 20 laps. "Half" and "Full" of a championship were neither, and nothing said so. `rulebook.test.js` now measures the kilometres.
 
 Trap online: the browser check runs in real time. On a busy PC pages load too slowly, and the referee drops whoever sends more than 64 commands at once after a stall. Run it alone (`q.py run --alone`). Last result, 1 January 2027: one lap of Sport with two changes on circuit 970009, 47,634 ticks, the same state on two pages and in Node, no page errors, nothing cut off at 390 and 1280 px.
+- **A new rule online:** add it at the end of `ROOM_RULES`, raise `VERSION`, say in `keysOf` and `OLD_RULES` what the version before meant, and keep old blocks running: drive one old race in the old and the new code and compare the last stamp, it has to be the same to the last digit. State of a race goes into `world.full`: the stamp and the rollback take every array in there by themselves.
+- **What a page tells the driver** comes from the confirmed race (`online-notes.js`), never from the predicted one, or a penalty is announced and taken back.
