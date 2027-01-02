@@ -678,6 +678,72 @@ describe("a driver who cannot leave the car", () => {
   });
 });
 
+describe("public transport after triage", () => {
+  it("loads either end first, stays on the poles and keeps everyone visible through the last door", () => {
+    const { R, C } = crowdedScene();
+    const lodged = new Set(), loaded = new Set(), left = new Set();
+    const held = new Set(), orientations = new Set();
+    let worst = 0, drift = 0, progress = 0, unsafe = 0;
+    run(R, 135, () => {
+      for (const v of C.posts?.bays || []) {
+        if (v.phase === "off") continue;
+        if (v.speed && v.door || v.loaded && v.owner) unsafe++;
+        if (v.speed) for (const a of R.cl._actors) {
+          if (a.active && Math.abs((a.x - v.x) * v.c - (a.z - v.z) * v.s) < v.spec.W / 2 + .23 &&
+              Math.abs((a.x - v.x) * v.s + (a.z - v.z) * v.c) < v.spec.L / 2 + .23) unsafe++;
+        }
+        const h = v.owner;
+        if (h?.phase === K.SLIDE) {
+          orientations.add(h.back);
+          if (!h.a.active || h.bed < 0 || !h.boarding.secured && v.door < 1) unsafe++;
+          if (h.t >= 6.5) {
+            // Recover the stretcher centre from the visible prop and
+            // transform it into the loading table's pitched frame.
+            const bed = R.cl._props[h.bed], o = bed.idx * 16;
+            const mat = R.cl._propArr[bed.kind];
+            const p = new THREE.Vector3().fromArray(mat, o + 12);
+            p.addScaledVector(new THREE.Vector3().fromArray(mat, o + 8), -.92);
+            p.applyMatrix4(v.skin.origin.clone().invert());
+            drift = Math.max(drift, p.distanceTo(new THREE.Vector3(-.20, 1.065, -1.60)));
+            lodged.add(h.id);
+          }
+          if (h.boarding.secured && v.door > 0 && v.door < 1) progress++;
+        }
+        if (h?.phase === K.CARRY || h?.phase === K.SLIDE) {
+          for (const job of [K.MEDIC2, K.BEARER]) {
+            const a = h.who[job].a, g = a.railGrip;
+            if (!a.posed || !g) continue;
+            for (const i of [0, 4]) if (g[i+3] === 1) {
+              const j = i ? 69 : 57;
+              worst = Math.max(worst, Math.hypot(a.fr[j] - g[i], a.fr[j+1] - g[i+1], a.fr[j+2] - g[i+2]));
+              held.add(h.id);
+            }
+          }
+        }
+        if (v.loaded) {
+          loaded.add(v.unit.patient);
+          if (v.phase === "out") left.add(v.unit.patient);
+        }
+      }
+      if (left.size >= 2 && orientations.size === 2) return false;
+    });
+    expect(unsafe).toBe(0);
+    expect(orientations.size).toBe(2);
+    expect(progress).toBeGreaterThan(20);
+    expect(worst).toBeLessThan(.028);
+    expect(drift).toBeLessThan(.002);
+    expect(left.size).toBeGreaterThanOrEqual(2);
+    for (const id of left) {
+      expect(held.has(id) && lodged.has(id) && loaded.has(id)).toBe(true);
+    }
+    const meshes = C.posts.bays.flatMap(v => v.skin ? [v.skin.mesh] : []);
+    R.cl.reset();
+    expect(C.posts).toBeNull();
+    expect(meshes.every(m => !m.parent)).toBe(true);
+    expect(R.cl._actors.some(a => a.railGrip)).toBe(false);
+  });
+});
+
 describe("privacy and reinforcement", () => {
   function scene() {
     const R = rig("gp", 9), p = meadow(R, 40, 8);

@@ -82,6 +82,7 @@ export class PublicResponse {
     for (const unit of this.units) {
       unit.called = unit.eta = unit.left = -1;
       unit.patient = -1;
+      unit.local = false;
       unit.state = "standby";
     }
   }
@@ -155,11 +156,13 @@ export class PublicResponse {
 
   // The public teams take a patient to a collection point. A vehicle
   // dispatched to hospital is not back for the next person in seconds.
-  transfer(h, now) {
+  transfer(h, now, assigned = null) {
     if (h.drv || h.over || h.state < SITTING) return;
     this.transfers++;
-    const unit = this.units.find(u => u.state === "staged");
-    if (!unit) return; // continuing care at the post
+    // A stretcher booked at a visible berth owns it. A team at the
+    // collection point cannot send that same vehicle away unseen.
+    const unit = assigned || this.units.find(u => u.state === "staged" && !u.local);
+    if (!unit || unit.state !== "staged") return; // continuing care at the post
     unit.state = "away"; unit.left = now; unit.patient = h.id;
     this.atPost--;
   }

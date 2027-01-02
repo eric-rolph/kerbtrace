@@ -21,6 +21,8 @@ import { chance, strike, injuriesShown, STATE, REGION } from "./injury.js";
 import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } from "./spectator-response.js";
 import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spectator-privacy.js";
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
+import { EnclosurePosts } from "./spectator-posts.js";
+import { board, carryGrip, carryHeight, freeRails, startBoarding } from "./spectator-boarding.js";
 import { sweepBody } from "./spectator-contact.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
 import { clearSupport, supportPost, supportPose } from "./responder-support.js";
@@ -210,8 +212,8 @@ class Hurt extends Walker {
     this.sideSet = false; this.px = this.pz = this.y = 0; this.vx = this.vz = this.vy = 0; this.yaw = 0; this.yawTo = 0; this.spin = 0; this.spinTo = 0; this.tip = 0; this.tipT = 0.5; this.lift = 0;
     this.stand = -1; this.side = 1; this.team = 0; this.over = false; this.cover = 0; this.coverTo = 0; this.kit = -1; this.collar = -1; this.bed = -1; this.bedAt = 0; this.bedLong = 0; this.bagAt = this.helmet = this.belts = -1;
     this.ex = this.ez = NaN; this.cared = 0; this.lay = 1; this.laid = false; this.adjX = this.adjZ = 0; this.dur = 1; this.pitch = 0; this.roll = 0; this.boxed = 0; this.tread = 0;
-    this.drv = null; this.leg = 0; this.asked = this.held = 0; this.room = 1; this.back = false; this.tx = this.tz = this.tyaw = this.fx = this.fz = this.fyaw = 0;
-    this.wayAt = 0; this.tuck = 0; this.dive = 0; this.swing = 0; this.quiet = this.clipped = this.confined = false; this.e = null;
+    this.drv = this.post = this.boarding = null; this.leg = 0; this.asked = this.held = 0; this.room = 1; this.back = false; this.tx = this.tz = this.tyaw = this.fx = this.fz = this.fyaw = 0;
+    this.wayAt = 0; this.tuck = 0; this.dive = 0; this.swing = this.boardTurn = 0; this.quiet = this.clipped = this.confined = false; this.e = null;
     if (this.who) { this.who.fill(null); this.wait.fill(0); this.no.fill(0); this.shut.fill(0); }
   }
 }
@@ -225,7 +227,7 @@ const _w = { h: null, job: 0, a: null, id: -1, u: 0, i: 0, from: 0, mate: null, 
 const _o = new Float64Array(8), _p = new Float64Array(3), _hit = {};
 
 export class Casualties {
-  constructor(crowd, { acts, props, kits, kitKind, care }) {
+  constructor(crowd, { applyWorldAtmosphere, acts, props, kits, kitKind, care }) {
     this.crowd = crowd; this.care = care; this.acts = acts; this.kits = kits; this.kitKind = kitKind; this.props = props;
     this.solids = new Solids(crowd._layout, crowd._track, (x, z) => crowd._ground(x, z, 0), crowd._amb?.userData?.displacedObjects);
     const solid = (x, z, m) => this.solids.hit(x, z, m);
@@ -242,6 +244,8 @@ export class Casualties {
     this._by = new Array(MAX_BY).fill(null); this._nBy = 0;
     this.log = []; this.replaying = false; this._next = 0;
     this.response = new PublicResponse();
+    this.atmosphere = applyWorldAtmosphere;
+    this.posts = null;
     this.scene = { response: this.response, active: false, x: 0, y: 0, z: 0, r: 0, worst: 0, dead: false, count: 0, sec: 0 };
     this.stats = { struck: 0, saved: 0, dived: 0, ms: 0 };
     this._info = { state: 0, dead: false, byPlayer: false, deliberate: false, x: 0, y: 0, z: 0, tick: 0 };
@@ -257,11 +261,12 @@ export class Casualties {
 
   reset(all = false) {
     const C = this.crowd;
+    this.posts?.dispose(); this.posts = null;
     this.response.reset(); this._burning = 0;
     for (const h of this.hurt) h.clear();
     for (const w of this.help) {
       if (w.on) {
-        releaseHands(w); clearSupport(w);
+        releaseHands(w); freeRails(w); clearSupport(w);
         lowerPanel(this, w); endCall(this, w);
       }
       w.clear();
@@ -290,6 +295,7 @@ export class Casualties {
       if (ctx?.loose) this._parts(ctx.loose, dt);
     }
     for (const f of this.frozen) if (f.a) this._thaw(f, dt);
+    if (this.posts) this.posts.step(dt);
     if (!this.n) { if (this.scene.active && !this.scene.dead) this._over(); return; }
     this._paths = 0;
     if ((this._plan -= dt) <= 0) { this._plan = 0.25; this._organise(); }
@@ -933,12 +939,16 @@ export class Casualties {
       if (h.side > 0) { h.P[RR] = 1.42; h.P[RA] = 0.12; h.P[RE] = 0.22; } else { h.P[LR] = 1.42; h.P[LA] = 0.12; h.P[LE] = 0.22; }
     }
     this._blend(h, dt, 3); h.spin += clamp(-h.spin, -1.4 * dt, 1.4 * dt);
-    if (!B || !M || !B.on || !M.on) { if (h.phase !== LIE) { h.phase = LIE; h.lift = 0; h.team = 0; h.bedAt = 0; } return; }
+    if (!B || !M || !B.on || !M.on) { if (h.post) this.posts.cancel(h); if (h.phase !== LIE) { h.phase = LIE; h.lift = 0; h.team = 0; h.bedAt = 0; } return; }
     if (h.phase === LOAD) { // three lift, the fourth pushes the stretcher under from the feet
       const t = h.t; h.bedLong = 1;
       h.lift = t < 1.1 ? 0.17 * ease(t / 1.1) : t < 2.6 ? 0.17 : 0.17 - 0.05 * ease((t - 2.6) / 0.7);
       h.bedAt = ease((t - 1.1) / 1.4);
-      if (t > 3.6) { h.phase = RAISE; h.t = 0; this.space.unbox(h.id); this._post(M); this._post(B); const m = h.who[MEDIC]; if (m) this._standBack(m, h.drv ? 1.9 : 1.95); }
+      if (h.boardTurn) {
+        h.yaw = wrap(h.fyaw + h.boardTurn * ease((t - .74) / 1.54));
+        this._box(h);
+      }
+      if (t > 3.6) { h.phase = RAISE; h.t = 0; h.riseY = h.y; h.risePitch = h.pitch; this.space.unbox(h.id); this._post(M); this._post(B); const m = h.who[MEDIC]; if (m) this._standBack(m, h.drv ? 1.9 : 1.95); }
     } else if (h.phase === RAISE) {
       if (!(M.phase === DO && B.phase === DO)) {
         // An occupied handle delays the lift. Keep the original
@@ -961,7 +971,11 @@ export class Casualties {
         }
       }
       h.lift = 0.12 + (0.80 - 0.12) * ease((h.t - 0.5) / 1.5);
-      if (h.t > 2.3) { h.phase = CARRY; h.t = 0; h.room = 1; h.held = 0; if (h.drv && this._vanAt(h, 7.2)) h.leg = 1; else { h.wayAt = 0; this._wayOut(h); }
+      if (!h.drv && !h.confined) {
+        h.y = h.riseY; h.pitch = h.risePitch;
+        carryHeight(h, M.a, B.a, ease((h.t - .5) / 1.5));
+      }
+      if (h.t > 2.3) { h.phase = CARRY; h.t = 0; h.room = 1; h.held = 0; if ((h.drv || h.post) && this._vanAt(h, 7.2)) h.leg = 1; else { h.wayAt = 0; this._wayOut(h); }
         if (h.drv && !h.over) for (const w of this.help) if (w.on && w.lent === h.drv && w.no < 2 && w.job === WATCH) { h.who[MEDIC] = w; w.job = MEDIC; w.k = 0; w.phase = DO; w.n = 0; } // the doctor stays with him
         const front = h.back ? M : B;
         front.n = 0; front.gx = Number.isFinite(h.ex) ? h.ex : h.px + Math.sin(h.yaw) * 30; front.gz = Number.isFinite(h.ez) ? h.ez : h.pz + Math.cos(h.yaw) * 30; front.gyaw = NaN; front.v = h.over ? 0.85 : 1.15; }
@@ -988,15 +1002,33 @@ export class Casualties {
       this.space.body(R.id, nx, nz, 0.3, "stand"); this.space.rank(B.id, 7); this.space.rank(M.id, 7);
       h.yaw = h.back ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz); const m = (h.back ? 1.42 : 1.29) * a.scale; h.px = f.x - ux * m; h.pz = f.z - uz * m;
       h.y = (f.y + r.y) / 2; h.pitch = clamp(Math.atan2(M.a.y - B.a.y, L), -0.3, 0.3); h.roll = 0; h.lift = 0.80;
+      if (!h.drv && !h.confined) carryHeight(h, M.a, B.a, 1);
+      if (h.post) {
+        const v = h.post;
+        if (F.lost || h.t > 70 || sceneFire(this.crowd, v.x, v.y, v.z, 6)) {
+          // A vehicle or a new fire blocked the approach. Give up the
+          // berth, stay together and take the person to the other post.
+          this.posts.cancel(h);
+          h.ex = h.ez = NaN; h.wayAt = h.leg = h.t = 0;
+          F.n = F.tries = 0; F.lost = false;
+          F.gx = f.x; F.gz = f.z;
+          return;
+        }
+        if (h.leg === 1 && there && v.door < 1) return;
+      } else if (!h.drv && !Number.isFinite(h.ex)) {
+        if (this._wayOut(h)) { F.n = 0; F.gx = h.ex; F.gz = h.ez; }
+        return;
+      }
       if ((there || F.lost) && h.leg === 1 && this._vanAt(h, 0.55)) { // whichever end is nearer to the doors goes in first
-        const v = h.drv.van; h.back = Math.cos(h.yaw - v.yaw) < 0; h.leg = 2;
+        const v = h.post || h.drv.van; h.back = Math.cos(h.yaw - v.yaw) < 0; h.leg = 2;
         const G = h.back ? M : B; G.n = 0; G.lost = false; G.tries = 0; G.gx = h.ex; G.gz = h.ez; G.gyaw = NaN; G.v = B.v; return;
       }
       if (there && h.leg === 2) {
         const D = h.who[MEDIC]; h.phase = SLIDE; h.t = 0; h.fx = h.px; h.fz = h.pz; h.fyaw = h.yaw;
+        if (h.post) startBoarding(h);
         h.asked = D && (D.a.x - h.px) * uz - (D.a.z - h.pz) * ux < 0 ? -1 : 1; return;
       }
-      if (there || F.lost || h.t > 6 && !this.crowd._inView(h.px, h.y + 1, h.pz, 140)) this._finish(h);
+      if (!h.post && (there || F.lost || h.t > 6 && !this.crowd._inView(h.px, h.y + 1, h.pz, 140))) this._finish(h);
     }
   }
 
@@ -1021,10 +1053,12 @@ export class Casualties {
   }
   /** They have left the picture, with those who went with them. */
   _finish(h) {
+    const loaded = h.post && h.phase === SLIDE && h.t >= 7.9 && this.posts.loaded(h);
+    if (h.post) this.posts.cancel(h);
     if (h.drv) { h.drv.x = h.px; h.drv.z = h.pz; h.drv.done = true; h.drv.doors = false; h.drv.h = null; }
     const C = this.crowd, seen = h.a && h.a.active && C._inView(h.a.x, h.a.y + 1, h.a.z, 130);
     for (const w of this.help) if (w.on && w.h === h) {
-      if (w.job === MEDIC2 || w.job === BEARER || w.job === MEDIC || w.job === KIN) { this._drop(w, h.phase >= LOAD || !C._inView(w.a.x, w.a.y + 1, w.a.z, 130)); } else this._leave(w);
+      if (w.job === MEDIC2 || w.job === BEARER || w.job === MEDIC || w.job === KIN) { this._drop(w, !loaded && h.phase >= LOAD || !C._inView(w.a.x, w.a.y + 1, w.a.z, 130)); } else this._leave(w);
     }
     for (const g of [h.kit, h.collar, h.bed, h.belts, h.bagAt, h.helmet]) if (g >= 0) C._freeProp(C._props[g]);
     if (h.phase === CARRY) this.response.transfer(h, this.time);
@@ -1047,9 +1081,9 @@ export class Casualties {
       const B = h.who[BEARER], k = a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
       if (h.phase >= LOAD && h.phase !== DRAW) { // pushed under from the feet, then it carries them
         const d = 1.95 * (1 - h.bedAt), up = h.phase === LOAD ? Math.min(h.lift, 0.115) : h.lift;
-        C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD ? h.roll : 0, k, k);
+        C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD || h.post && h.phase === SLIDE ? h.roll : 0, k, k);
         if (h.belts < 0 && h.phase !== LOAD) h.belts = C._allocProp(this.kitKind, -1, 0, this.kits.BELTS); // drawn tight before they lift him
-        if (h.belts >= 0) C._placeKit(h.belts, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, 0, k, k * (h.phase === RAISE ? ease(0.05 + h.t / 0.45) : 1));
+        if (h.belts >= 0) C._placeKit(h.belts, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.post && h.phase === SLIDE ? h.roll : 0, k, k * (h.phase === RAISE ? ease(0.05 + h.t / 0.45) : 1));
       } else if (B && B.on && B.phase === GO && B.a.posed) { // folded, under the arm
         const b = B.a, ss = Math.sin(b.yaw), cc = Math.cos(b.yaw);
         C._placeKit(h.bed, b.x - cc * 0.36 + ss * 0.55, b.y + 0.72, b.z + ss * 0.36 + cc * 0.55, b.yaw, 0, -1.35, 0.55, 0.9);
@@ -1073,6 +1107,10 @@ export class Casualties {
     const control = this.response;
     control.review(this.hurt, C, this.time);
     const major = control.level >= 2;
+    if (C._track && control.requested >= 2) {
+      this.posts ??= new EnclosurePosts(this, this.atmosphere);
+      this.posts.review();
+    }
     // Keep the approach clear and let post staff pass through. A single
     // trusted person can stay instead of a ring of onlookers at each bed.
     let civilian = 0;
@@ -1148,6 +1186,7 @@ export class Casualties {
   _over() {
     for (const w of this.help) if (w.on) this._leave(w);
     for (const s of this.crowd.clearSlots) s.held = false;
+    this.posts?.release();
     this.response.reset();
     this.scene.active = false; this.crowd._hurtOver();
   }
@@ -1541,8 +1580,49 @@ export class Casualties {
       }
     }
   }
+  // The people lifting the board need space at both grips. At an
+  // incident with several patients, a helper may be kneeling at one
+  // of those positions and must not step away from another patient.
+  // Check a small change of heading while the board is being placed.
+  _boardAngle(h) {
+    const k = h.a.scale;
+    const fits = turn => {
+      const angle = h.yaw + turn, s = Math.sin(angle), c = Math.cos(angle);
+      for (const grip of [-1.42 * k, 1.29 * k]) {
+        const x = h.px + grip * s, z = h.pz + grip * c;
+        if (this.solids.hit(x, z, .32) || this._onCar(x, z, .3) || sceneFire(this.crowd, x, h.y, z, 1.6) ||
+            this._fenced(x, h.y, z, h) || this.crowd._verge(x, z) < .6 ||
+            this.space.thing(x, z, .35) < .32) return false;
+        for (const w of this.help) {
+          if (!w.on || w.h === h || w.phase !== DO) continue;
+          if ((w.a.x - x) ** 2 + (w.a.z - z) ** 2 < .66 ** 2) return false;
+        }
+      }
+      return true;
+    };
+    // The resting patient's box would reject their own foot grip.
+    // Keep all neighbouring bodies, vehicles and posts in the query.
+    this.space.unbox(h.id);
+    try {
+      if (fits(0)) return 0;
+      for (let i = 1; i <= 7; i++) for (const sign of [1, -1]) {
+        const turn = sign * i * .05;
+        if (fits(turn)) return turn;
+      }
+      return 0;
+    } finally {
+      this._box(h);
+    }
+  }
+
   _clearTheWay(h) {
-    if (!(h.drv && this._vanAt(h, 7.2)) && !this._wayOut(h)) return;
+    if (!h.drv && !h.confined && h.stand < 0 && this.response.peak > 1) {
+      h.fyaw = h.yaw; h.boardTurn = this._boardAngle(h);
+    }
+    if (!h.drv && !h.post && this.posts?.book(h)) {
+      this._vanAt(h, 7.2);
+      h.back = (h.ex - h.px) * Math.sin(h.yaw) + (h.ez - h.pz) * Math.cos(h.yaw) < 0;
+    } else if (!(h.drv && this._vanAt(h, 7.2)) && !this._wayOut(h)) return;
     for (const w of this.help) if (w.on && w.h === h && (w.job === WATCH || w.job === SHOCK) && !w.mate && w.k <= 0 && this._inTheWay(h, w.a.x, w.a.z)) { w.phase = GO; w.here = false; w.t = 0; w.n = 0; w.tries = 0; w.lost = false; this._target(w); }
   }
   /** Up, a few steps back, and out of the way; they stay and watch. */
@@ -1558,7 +1638,7 @@ export class Casualties {
     if (w.k > 0) { w.kx = kx; w.kz = kz; }
   }
   _leave(w) {
-    releaseHands(w);
+    releaseHands(w); freeRails(w);
     endCall(this, w);
     lowerPanel(this, w);
     clearSupport(w);
@@ -1570,7 +1650,7 @@ export class Casualties {
     w.clear();
   }
   _drop(w, now) {
-    releaseHands(w);
+    releaseHands(w); freeRails(w);
     endCall(this, w);
     lowerPanel(this, w);
     clearSupport(w);
@@ -1814,7 +1894,7 @@ export class Casualties {
   _return(w) { w.lent.back?.(w.no, this.crowd._recast(w.a)); }
   /** Behind the ambulance, so many metres from its doors: into ex, ez. */
   _vanAt(h, off) {
-    const v = h.drv?.van; if (!v || !Number.isFinite(v.x + v.z + v.yaw)) return false;
+    const v = h.post || h.drv?.van; if (!v || !Number.isFinite(v.x + v.z + v.yaw)) return false;
     const d = (v.spec?.L ?? 6) / 2 + off; h.ex = v.x - Math.sin(v.yaw) * d; h.ez = v.z - Math.cos(v.yaw) * d; return true;
   }
   _helmetOff(h) {
@@ -1880,9 +1960,17 @@ export class Casualties {
 
   /** The one in front steps aside, the other pushes: the stretcher goes in by the back doors. */
   _intoVan(h, dt) {
-    const F = h.who[h.back ? MEDIC2 : BEARER], R = h.who[h.back ? BEARER : MEDIC2], D = h.who[MEDIC], v = h.drv?.van, k = h.a.scale;
+    const F = h.who[h.back ? MEDIC2 : BEARER], R = h.who[h.back ? BEARER : MEDIC2], D = h.who[MEDIC], v = h.post || h.drv?.van, k = h.a.scale;
     if (!F || !R || !v) { this._finish(h); return; }
     h.P.set(STRAIGHT); this._blend(h, dt, 3);
+    if (h.post) {
+      board(this, h, F, R, D, hipHeight(h.Q), CARRYING, LEADS, dt);
+      // Keep the patient and rails visible through the doors until
+      // both leaves are closed. A bystander can delay the last swing.
+      if (h.t > 7.6) h.boarding.secured = true;
+      if (h.boarding.secured && !v.door) this._finish(h);
+      return;
+    }
     const e1 = (h.back ? 1.42 : 1.29) * k, e2 = (h.back ? 1.29 : 1.42) * k, flip = h.back ? -1 : 1, yaw = v.yaw + (h.back ? Math.PI : 0); // from the hips to who is in front and who is behind
     const s = Math.sin(v.yaw), c = Math.cos(v.yaw), L = (v.spec?.L ?? 6) / 2, own = (h.fx - v.x) * c - (h.fz - v.z) * s > 0 ? -1 : 1; // the first steps to the side the stretcher does not come from
     const clear = ease(h.t / 0.8), turn = ease((h.t - 0.7) / 1.2), go = 3.0 * ease((h.t - 1.9) / 4.6);
@@ -2204,6 +2292,7 @@ export class Casualties {
   _stepHelper(w, dt) {
     const a = w.a, h = w.h;
     releaseHands(w);
+    if (h?.phase !== SLIDE) freeRails(w);
     if (!a.active) { this._drop(w, true); return; }
     this._staffNews(w, h);
     if (w.panel) {
@@ -2367,6 +2456,10 @@ export class Casualties {
   }
   /** Both hands on the poles of the stretcher. */
   _grip(w, h) {
+    if (!h.drv && !h.confined && (h.phase === CARRY || h.phase === RAISE)) {
+      carryGrip(w, h, w.job === MEDIC2, h.phase === CARRY ? 1 : ease(h.t / .45));
+      return;
+    }
     const a = w.a, end = w.job === BEARER ? -1.29 + 0.06 : 1.33 - 0.06, up = h.phase === LOAD ? 0.1 : -0.02, k = h.a.scale;
     const f = Math.cos(a.yaw - h.yaw) < 0 && (h.phase === CARRY || h.phase === RAISE && h.back) ? -1 : 1; // facing their feet or their head
     for (const side of [1, -1]) { this._at(h, end, side * f * 0.27 * k, up); armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, _p[0], _p[1], _p[2], 0.05); }

@@ -32,6 +32,7 @@ import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
 import { acquainted, companions } from "./spectator-witness.js";
 import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
+import { reachRails } from "./spectator-boarding.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -650,7 +651,7 @@ class Actor {
     this.cupWrist = new Float32Array(6);
     this.signFit = 0;
     this.breath = this.effort = this.calling = 0; this.speaking = false;
-    this.fig = -1; this.look = -1; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
+    this.fig = -1; this.look = -1; this.railGrip = null; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
     this.pose = new Float32Array(NPOSE); this.speeds = new Float32Array(NPOSE); this.aim = new Float32Array(NPOSE); this.eased = false; this.wasV = this.wasYaw = this.wasSpun = 0; this.wasDt = 0; this.worked = -9;
     this.tgt = new Float32Array(NPOSE);
     this.fin = new Float32Array(NPOSE); this.was = new Float32Array(NPOSE);
@@ -2349,7 +2350,7 @@ export class CrowdLife {
     } catch (error) { console.warn("[crowd-life] rescuers keep their simple bodies:", error); }
 
     if (scene && typeof scene.add === "function") scene.add(this._root);
-    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
+    this.casualties = new Casualties(this, { applyWorldAtmosphere, acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
     this._unbindMarshals = ambience?.userData?.bindMarshalSolids?.(this.casualties.solids);
   }
 
@@ -2594,6 +2595,7 @@ export class CrowdLife {
   dispose() {
     if (!this._enabled) return;
     this._unbindMarshals?.();
+    this.casualties.posts?.dispose();
     if (this._root.parent) this._root.parent.remove(this._root);
     this.figures?.dispose();
     for (const m of this._body) m.geometry.dispose();
@@ -4552,7 +4554,7 @@ export class CrowdLife {
     if (!a) return;
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
-    a.hands = a.returnTo = null;
+    a.railGrip = a.hands = a.returnTo = null;
     forgetContact(a);
     a.experience.reset();
     a.calling = a.hearAt = 0;
@@ -11034,6 +11036,7 @@ export class CrowdLife {
       this.medical?.supportHelmet?.(a, F_TORSO);
     }
     a.cupWrist.fill(0);
+    if (a.railGrip && a.own && a.taken === 2) reachRails(a, F_TORSO);
     if (a.kitGrip && a.own && !a.taken && !a.dodge) reachKit(a, a.kitGrip);
     if (a.propR >= 0 && a.cast && !a.dodge && !a.taken && !a.panicStage) {
       const bag = this._props[a.propR];

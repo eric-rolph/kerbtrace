@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { EnclosurePosts, lanesOverlap } from "../public/js/spectator-posts.js";
+import { PublicResponse } from "../public/js/spectator-response.js";
+import { STATE } from "../public/js/injury.js";
+
+function road(x0, z0, yaw = 0) {
+  return { x0, z0, s: Math.sin(yaw), c: Math.cos(yaw) };
+}
+function waiting() {
+  const response = new PublicResponse();
+  const crowd = { _actors: [], _cars: [], _hazards: [], _ground() { return 0; }, _inView() { return true; } };
+  const d = { crowd, time: 0, response, hurt: [], solids: { hit: () => false }, space: { unbox() {} } };
+  const posts = d.posts = new EnclosurePosts(d);
+  const v = posts.bays[0];
+  v.unit = response.units[0];
+  v.unit.state = "staged";
+  v.unit.local = true;
+  v.phase = "ready";
+  return { posts, v, response, crowd };
+}
+
+describe("public ambulance access", () => {
+  it("reserves the reversing strip and enough room to get out again", () => {
+    const a = road(0, 0);
+    const b = road(-10, 10, Math.PI / 2);
+    expect(lanesOverlap(a, b)).toBe(true);
+    expect(lanesOverlap(b, a)).toBe(true);
+    expect(lanesOverlap(a, road(0, 14, Math.PI))).toBe(true);
+    expect(lanesOverlap(a, road(5, 0))).toBe(false);
+    expect(lanesOverlap(a, road(0, 24))).toBe(false);
+  });
+
+  it("brakes before a pedestrian, holds, then backs out of a route that stays blocked", () => {
+    const { posts, v, crowd, response } = waiting();
+    v.phase = "in";
+    v.distance = v.z = 8;
+    v.speed = 1.4;
+    crowd._actors.push({ active: true, x: 0, z: 2.5 });
+    for (let i = 0; i < 60; ++i) posts._drive(v, 1/60);
+    expect(v.speed).toBe(0);
+    expect(v.z - v.spec.L / 2).toBeGreaterThan(3);
+    for (let i = 0; i < 600 && v.phase === "in"; ++i) posts._drive(v, 1/60);
+    expect(v.phase).toBe("out");
+    expect(v.unit).toBeNull();
+    expect(response.units[0].local).toBe(false);
+    expect(response.units[0].state).toBe("staged");
+  });
+
+  it.each([24, 30, 60, 120])("brakes once and waits for a full crossing at %i Hz", hz => {
+    const { posts, v, crowd } = waiting();
+    v.phase = "in"; v.distance = v.z = 8; v.speed = 1.4;
+    const person = { active: true, x: 0, z: 2.5 };
+    crowd._actors.push(person);
+    let peak = v.speed, stop = Infinity;
+    for (let i = 0; i < hz; ++i) {
+      posts._drive(v, 1 / hz);
+      expect(v.speed).toBeLessThanOrEqual(peak);
+      peak = v.speed;
+      if (!v.speed) stop = Math.min(stop, i / hz);
+    }
+    expect(stop).toBeLessThan(.7);
+    person.x = 4;
+    for (let i = 0; i < Math.floor(hz * .3); ++i) posts._drive(v, 1 / hz);
+    expect(v.speed).toBe(0);
+    for (let i = 0; i < hz; ++i) posts._drive(v, 1 / hz);
+    expect(v.speed).toBeGreaterThan(.2);
+    expect(v.phase).toBe("in");
+  });
+
+  it("keeps a booked vehicle for its own patient and waits for closed doors", () => {
+    const { posts, v, response } = waiting();
+    const h = { id: 702, state: STATE.STILL, boarding: { secured: false }, post: v };
+    v.owner = h;
+    response.atPost = 1;
+    response.transfer({ id: 711, state: STATE.WEAK }, 2);
+    expect(v.unit.state).toBe("staged");
+    expect(posts.loaded(h)).toBe(false);
+    h.boarding.secured = true;
+    v.door = .08;
+    expect(posts.loaded(h)).toBe(false);
+    v.door = 0;
+    expect(posts.loaded(h)).toBe(true);
+    expect(posts.loaded(h)).toBe(false);
+    expect(v.unit.patient).toBe(702);
+    expect(v.unit.state).toBe("away");
+    expect(response.atPost).toBe(0);
+    expect(h.post).toBeNull();
+    expect(v.owner).toBeNull();
+  });
+
+  it("disconnects earlier vehicles before reusing the dispatch records", () => {
+    const { posts, v, response } = waiting();
+    const h = { post: v };
+    v.owner = h;
+    posts.release();
+    response.reset();
+    expect(v.phase).toBe("closing");
+    expect(v.unit).toBeNull();
+    expect(h.post).toBeNull();
+    expect(v.owner).toBeNull();
+    expect(response.units[0].local).toBe(false);
+  });
+});
