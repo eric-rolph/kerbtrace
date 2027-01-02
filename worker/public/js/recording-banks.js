@@ -10,6 +10,7 @@ export class RecordingBanks {
     this.ctx = ctx;
     // Retry deadlines and shutdown still follow the playback context.
     this.decoder = options.decoder ?? ctx;
+    this.decoderFor = options.decoderFor;
     this.root = root;
     this.get = options.get ?? ((url, init) => fetch(url, init));
     this.limit = options.limit ?? 24 * MiB;
@@ -41,7 +42,7 @@ export class RecordingBanks {
 
   close() {
     this.closed = true;
-    this.decoder = null;
+    this.decoder = this.decoderFor = null;
     for (const key of this.jobs.keys()) this.cancel(key);
     this.retry.clear();
     this.cache.clear();
@@ -144,9 +145,10 @@ export class RecordingBanks {
       if (data.byteLength !== bytes) throw Error("Truncated recording");
     } finally { clearTimeout(timer); }
     if (this.closed || controller.signal.aborted) return null;
-    const buffer = await this.decoder.decodeAudioData(data);
+    const decoder = this.decoderFor?.(key) ?? this.decoder;
+    const buffer = await decoder.decodeAudioData(data);
     if (this.closed || controller.signal.aborted || this.ctx.state === "closed") return null;
-    if (this.decoder !== this.ctx && buffer.sampleRate !== this.decoder.sampleRate) throw Error("Unexpected recording rate");
+    if (decoder !== this.ctx && buffer.sampleRate !== decoder.sampleRate) throw Error("Unexpected recording rate");
     if (buffer.numberOfChannels !== channels || !Number.isFinite(buffer.duration) ||
         Math.abs(buffer.duration - frames / 48000) > .005) throw Error("Unexpected recording duration");
     const size = buffer.numberOfChannels * buffer.length * 4;

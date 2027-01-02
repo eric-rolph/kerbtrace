@@ -1,5 +1,11 @@
 // Each cut is [start, length] in stereo frames at 48 kHz, including only the playable part of loops.
 export const FIELD = {
+  terrace: { bytes: 231936, frames: 693408, clips: {
+    s_terrace_rail: [0, 129600],
+    s_terrace_bank: [131136, 117600],
+    s_terrace_roof: [250272, 141120],
+    s_terrace_wave: [392928, 300480],
+  } },
   ovation: { bytes: 96813, frames: 288000, clips: {
     s_ovation_win: [0, 288000],
   } },
