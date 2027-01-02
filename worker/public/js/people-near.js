@@ -1386,7 +1386,7 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
       own.uPoseDay.value = dayTarget.texture;
     }
     geo.setAttribute("position", dayPos); geo.setAttribute("normal", dayPos.nrm); geo.setAttribute("aBone", dayBone); geo.setAttribute("aCol", dayCol); geo.setAttribute("aPlace", batch.hi.instanceMatrix);
-    for (const name of ["aPath", "aLane", "aJob", "aTint", "aSpec", "aFlee"]) geo.setAttribute(name, batch.hi.geometry.attributes[name]);
+    for (const name of ["aPath", "aLane", "aJob", "aTint", "aSpec", "aFlee", "aEscape"]) geo.setAttribute(name, batch.hi.geometry.attributes[name]);
     const points = new THREE.Points(geo, new THREE.ShaderMaterial({
       name: "Poses of the camps", uniforms: { ...uniforms, uRow: at }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
       vertexShader: `#define PED_POSES\n${glsl}\nattribute float aCol;\nattribute mat4 aPlace;\nuniform float uRow;\nvarying vec3 vPose;\nvoid main() {\n  vec3 p, n;\n  apexEvalPedestrian(position, normal, aPlace, p, n);\n  vPose = (modelMatrix * aPlace * vec4(p, 1.0)).xyz;\n  gl_Position = vec4((aCol + 0.5) / ${POINTS}.0 * 2.0 - 1.0, (float(gl_InstanceID) + uRow + 0.5) / ${DAY_ROWS}.0 * 2.0 - 1.0, 0.0, 1.0);\n  gl_PointSize = 1.0;\n}`,

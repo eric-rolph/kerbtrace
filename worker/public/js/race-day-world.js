@@ -15,6 +15,7 @@ import { roadH } from "./kerb-profile.js";
 import { splitByMaterial } from "./mesh-split.js";
 import { createParkedVehicle, takeVehicles, vehicleGeometry } from "./rescue-models.js";
 import { nearStage } from "./people-near.js";
+import { TracksideEscape } from "./trackside-escape.js";
 import { approachWindow, pickupWindow, walkRows } from "./concession-windows.js";
 import { BOOTHS, TRUCKS, RETAIL, RETAIL_CELLS, retailPrint, outfitBooth, truckGalley, truckOrder } from "./trackside-retail.js";
 import { CAMP_FRAG, CAMP_MAPS, CAMP_NORMAL, CAMP_VERT, campColor, campVert, loadCampMaps } from "./camp-look.js";
@@ -420,13 +421,11 @@ function personGeometry(low) {
 
 const num = (v) => { const s = String(+v.toFixed(5)); return s.includes(".") ? s : s + ".0"; };
 const clipVec = (c) => `vec2(${num(CLIP_AT[c].row)}, ${num(CLIP_AT[c].n)})`;
-const PATHS = 6; // stretches of ground that cars off the road have just taken or are about to take
 /** Stand-ins for the shared crowd rules when the caller does not pass them (old callers, tests). */
 const LOCAL_CROWD_PARS = /* glsl */ `
 const vec4 uCrowdLook = vec4(0.0);
 vec4 crowdResponse(vec3 at, float seed, float friends) { return vec4(0.0, 0.0, 1.0, 0.0); }
 vec4 crowdNearestCar(vec3 p, float seed) { return vec4(uCarPos, distance(uCarPos, p)); }
-vec3 crowdClearMove(vec3 p, float seed, out float gone) { gone = 0.0; return vec3(0.0); }
 `;
 const PEOPLE_GLSL = (sharedPars) => /* glsl */ `
 uniform highp sampler2D uPoseTex;
@@ -440,9 +439,7 @@ uniform float uCrowdPanicAmt2;
 uniform vec4 uPedPass;   // pass number, start time, end time, share that also does something
 uniform float uPedLive;  // 1 while the live cookout has taken over this camp
 uniform float uPedClose; // 1 where people-near.js draws the bodies of those with flag bit 16
-uniform vec2 uPedClearing; // the clear circles are opening | closing: people run out, stand and watch, walk back
-uniform vec4 uPedWayA[${PATHS}]; // ground a car off the road takes: its front end x, z and where it is heading
-uniform vec4 uPedWayB[${PATHS}]; // where it came from x, z, how far ahead people make way, how far they have (below 0: on their way back)
+attribute vec4 aEscape; // individual escape offset and signed pace, 2..3 for a crouch
 attribute vec4 aBone;    // group, flex, colour slot, option
 attribute vec4 aPath;    // walk: dx, dz, speed, mode | flee: dx, dz, start time, 3
 attribute vec4 aLane;    // ground height at 1/4, 1/2, 3/4 and the end of the lane
@@ -475,56 +472,9 @@ float pedLaneY(float u) { // ground under the lane, piecewise between five sampl
   float s = clamp(u, 0.0, 1.0) * 4.0;
   return s < 1.0 ? aLane.x * s : s < 2.0 ? mix(aLane.x, aLane.y, s - 1.0) : s < 3.0 ? mix(aLane.y, aLane.z, s - 2.0) : mix(aLane.z, aLane.w, s - 3.0);
 }
-/** The way out nearest to the wanted one that is not blocked by a table, a coach or the fence. */
-vec3 pedWayOut(vec2 want) {
-  float need = length(want), sum = 0.0;
-  vec2 dir = want / max(need, 1e-3);
-  vec3 way = vec3(0.0);
-  for (int k = 0; k < 8; k++) {
-    float a = float(k) * 0.7853982, bits = k < 4 ? aFlee.x : aFlee.y, run = mod(floor(bits / pow(16.0, float(k < 4 ? k : k - 4)) + 0.01), 16.0) * 0.6;
-    vec2 d = vec2(sin(a), cos(a));
-    float weight = exp(13.0 * (0.5 + 0.5 * dot(d, dir)) * clamp(run / 4.8, 0.0, 1.0));
-    way += vec3(d * min(run, need), run) * weight; sum += weight;
-  }
-  way /= sum;
-  return vec3(way.x, dot(way.xy, aFlee.zw), way.y);
-}
 float pedRun(vec2 d) { // free run in the nearest of the eight directions
   int k = int(mod(floor(atan(d.x, d.y) / 0.7853982 + 0.5) + 8.0, 8.0));
   return mod(floor((k < 4 ? aFlee.x : aFlee.y) / pow(16.0, float(k < 4 ? k : k - 4)) + 0.01), 16.0) * 0.6;
-}
-/** Sideways out of the path of every car that has left the road; needs no zone, so nobody is forgotten. */
-vec3 pedOffPath(vec2 at, inout float run, inout float home, inout float late) {
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < ${PATHS}; i++) {
-    float amt = abs(uPedWayB[i].w);
-    if (amt < 0.01) continue;
-    vec2 fwd = uPedWayA[i].zw, seg = uPedWayA[i].xy - uPedWayB[i].xy, d = at + sum.xz - uPedWayA[i].xy;
-    float s = dot(d, fwd), l = length(seg);
-    vec2 u = l > 1.0 ? normalize(mix(seg / l, fwd, smoothstep(-4.0, 2.0, s))) : fwd, side = vec2(u.y, -u.x);
-    float lat = dot(d, side), taper = s > 0.0 ? 1.0 - smoothstep(2.8, uPedWayB[i].z, s) : 1.0 - smoothstep(1.0, 4.0, -dot(d, u) - l);
-    float need = 2.9 * taper * amt - abs(lat);
-    if (need <= 0.0) continue;
-    float way = lat < 0.0 ? -1.0 : 1.0;
-    if (pedRun(side * way) < need && pedRun(-side * way) > need + 2.0 * abs(lat)) { need += 2.0 * abs(lat); way = -way; }
-    vec3 mv = pedWayOut(side * way * need);
-    sum += mv;
-    if (uPedWayB[i].w > 0.5 && s < 3.4 && s > -2.6 && abs(lat + dot(mv.xz, side)) < 1.15) late = 1.0;
-    if (uPedWayB[i].w > 0.0) run = max(run, max(smoothstep(2.4, 4.0, s), 1.0 - smoothstep(0.8, 0.98, amt))); else home = 1.0;
-  }
-  return sum;
-}
-float pedUnderCar(vec2 at) {
-  float hit = 0.0;
-  for (int i = 0; i < ${PATHS}; i++) if (uPedWayB[i].w > 0.5) { vec2 d = at - uPedWayA[i].xy, f = uPedWayA[i].zw; if (abs(dot(d, f)) < 3.0 && abs(dot(d, vec2(f.y, -f.x))) < 1.3) hit = 1.0; }
-  return hit;
-}
-float pedStillIn(vec2 p) { // left inside a circle that a car is about to cross: not drawn
-  float hid = 0.0;
-#ifdef CROWD_PARS
-  for (int i = 0; i < 2; i++) if (uCrowdClear[i].w > 0.97 && uCrowdClear[i].z > 0.05) hid = max(hid, 1.0 - smoothstep(uCrowdClear[i].z * 0.72, uCrowdClear[i].z * 0.86, distance(p, uCrowdClear[i].xy)));
-#endif
-  return hid;
 }
 float pedPanic(vec3 w, vec4 at, float amt) { return amt * (1.0 - smoothstep(at.w * 0.65, max(at.w, 0.02), distance(w, at.xyz))); }
 
@@ -648,34 +598,33 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
   }
   vec3 w = at0 + off;
 
-  // clear circles and the paths of cars off the road: everybody in the way runs out of it before the car gets there
-  float gone = 0.0;
-  vec3 mv = crowdClearMove(w, seed, gone);
-  float mvl = length(mv.xz);
-  if (stays > 0.5) gone = max(smoothstep(0.55, 0.9, mvl), pedUnderCar(w.xz)); // on a roof deck or behind a counter: down and out of sight
-  else {
-    float run = 0.0, home = 0.0, late = 0.0;
-    gone = 0.0;
-    if (mvl > 0.02) { mv = pedWayOut(mv.xz); run = uPedClearing.x; home = uPedClearing.y; } else mv = vec3(0.0);
+  // A moving car asks the CPU for an escape route. The same root and
+  // pace reach the simple bodies, the near skin and the shadow pass.
+  float brace = clamp(aEscape.w - 2.0, 0.0, 1.0);
+  vec3 mv = aEscape.xyz;
+  if (stays < 0.5) {
+    float run = smoothstep(.04, .72, aEscape.w), home = smoothstep(.022, .28, -aEscape.w);
 #ifdef CROWD_PARS
-    if (uCrowdHeatN > 0) pedRetreat(stopped ? laneStop : w, seed, mv, run, home);
+    if (uCrowdHeatN > 0 && aEscape.w < 2.0) pedRetreat(stopped ? laneStop : w, seed, mv, run, home);
 #endif
-    if (mvl > 0.02) gone = pedStillIn(w.xz + mv.xz);
-    mv += pedOffPath(w.xz + mv.xz, run, home, late);
-    mvl = length(mv.xz); gone = max(gone, late);
-    if (mvl > 0.02) {
-      float go = smoothstep(0.02, 0.35, mvl), stride = mvl / size;
-      home *= 1.0 - run;
+    float mvl = length(mv.xz);
+    if (mvl > .001) {
+      float go = smoothstep(0.0, .32, mvl), stride = mvl / size;
       PedPose R = pedClip(${clipVec("idle")}, T / 7.0 + seed);
       if (seed < 0.35) R = pedMix(R, pedClip(${clipVec("rHead")}, T / 3.0), 0.9);
       R = pedMix(R, pedClip(${clipVec("walk")}, seed - stride / 1.42), home);
       R = pedMix(R, pedClip(${clipVec("run")}, stride / (1.99 + 0.49 * fract(seed * 47.3)) + seed), run);
-      P = pedMix(P, R, go); yaw = mix(yaw, atan(mv.x, mv.z) + 3.14159 * (1.0 - run), go); // out with their backs to it, then they turn round
-      seated *= 1.0 - go; moving = max(moving, go * max(run, home)); prop = prop == ${num(P_CUP)} && go * run > 0.5 ? 0.0 : prop;
+      P = pedMix(P, R, go);
+      float heading = atan(mv.x, mv.z) + 3.14159 * (1.0 - run);
+      yaw += pedWrap(heading - yaw) * go;
+      seated *= 1.0 - go; moving = mix(moving, max(run, home), go);
+      prop = prop == ${num(P_CUP)} && go * run > 0.5 ? 0.0 : prop;
       off += mv;
+      react *= 1.0 - go;
     }
   }
-  float duck = max(pedPanic(w, uCrowdPanic, uCrowdPanicAmt), pedPanic(w, uCrowdPanic2, uCrowdPanicAmt2));
+  moving *= 1.0 - brace;
+  float duck = max(brace, max(pedPanic(w, uCrowdPanic, uCrowdPanicAmt), pedPanic(w, uCrowdPanic2, uCrowdPanicAmt2)));
 
   // watching the race: one roll of the dice per person per pass, so somebody always misses it
   vec4 car = crowdNearestCar(w + vec3(0.0, 1.4 * size, 0.0), seed);
@@ -778,13 +727,13 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
 
   // options this person does not have fold away to nothing
   float want = opt < 0.5 ? 1.0 : opt < 7.5 ? (opt == hat ? 1.0 : 0.0) : opt < 8.5 ? apron : (opt - 16.0 == (film > 0.5 && act > 0.5 ? ${num(P_PHONE)} : prop) ? 1.0 : 0.0);
-  if (gone > 0.98 || held < 0.5 || (live > 0.5 && uPedLive > 0.5)) want = 0.0;
+  if (held < 0.5 || (live > 0.5 && uPedLive > 0.5)) want = 0.0;
 #ifndef PED_POSES
   if (uPedClose > 0.5 && mod(floor(flags / 16.0), 2.0) > 0.5 && opt < 15.5) want = 0.0;
 #endif
   // into the frame of the instance matrix, which adds place, heading and size again
   p = pedY(p, yaw - yaw0); n = pedY(n, yaw - yaw0);
-  outPos = want < 0.5 ? vec3(0.0, -40.0, 0.0) : p + vec3(dot(off, ax), off.y - gone * 1.2, dot(off, az)) / size;
+  outPos = want < 0.5 ? vec3(0.0, -40.0, 0.0) : p + vec3(dot(off, ax), off.y, dot(off, az)) / size;
   if (flag > 0.5) n = vec3(0.0, 1.0, 0.0); // thin cloth: lit from the sky on both sides
   outNrm = normalize(n + vec3(0.0, 1e-5, 0.0));
 
@@ -864,7 +813,7 @@ function bindPeople(shader, U) {
   const u = shader.uniforms;
   u.uPoseTex = U.pose; u.uWindTime = U.wind; u.uCarPos = U.car; u.uCrowdCheer = U.cheer;
   u.uCrowdPanic = U.panic; u.uCrowdPanicAmt = U.panicAmt; u.uCrowdPanic2 = U.panic2; u.uCrowdPanicAmt2 = U.panicAmt2;
-  u.uPedPass = U.pass; u.uPedLive = U.live; u.uPedClose = U.close || { value: 0 }; u.uPedClearing = U.clearing; u.uPedWayA = U.wayA; u.uPedWayB = U.wayB;
+  u.uPedPass = U.pass; u.uPedLive = U.live; u.uPedClose = U.close || { value: 0 };
   if (U.bind) U.bind(shader);
   else if (U.cars) { u.uCrowdCars = U.cars; u.uCrowdClear = U.clear; if (U.carVel) u.uCrowdCarVel = U.carVel; }
 }
@@ -876,7 +825,7 @@ const HAIRS_P = [0x2a2420, 0x4a3426, 0x6b4a2c, 0x9a7440, 0x1c1a1a, 0x8a8580, 0x5
 const REF_TAN = Math.tan((62 * Math.PI) / 360); // distances below are for this lens; a longer one brings people closer
 let reach = 1; // share of the distances below that the chosen detail step uses
 const CLOSE_UP = 14, ACROSS = 58, SHADOWED = 44, OUT_OF_SIGHT = 300; // m: full figure, simple figure, own shadow, nobody
-const PEOPLE_ROWS = ["aPath", "aLane", "aJob", "aTint", "aSpec", "aFlee"];
+const PEOPLE_ROWS = ["aPath", "aLane", "aJob", "aTint", "aSpec", "aFlee", "aEscape"];
 /**
  * People of one venue: collected first, then written into one table. Three meshes (close up, simple, slim) and
  * the shadow casters draw their share of it: who gets which figure depends on how far away that person is, not
@@ -7030,55 +6979,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
   let last = null;
   const carVals = U0.cars ? U0.cars.value : null, carWas = new Float32Array((carVals ? carVals.length : 0) * 2), carP = U0.car.value;
   let prevX = 0, prevZ = 0, ownSpeed = 0;
-  // ---- ground that cars off the road take. A path starts where the car left the road, follows it, and is given
-  // back slowly after it has gone.
-  const wayA = U0.wayA.value, wayB = U0.wayB.value;
-  const paths = wayB.map((b, i) => ({ a: wayA[i], b, car: -1, amt: 0, hold: 0 })), driven = Array.from({ length: carVals ? carVals.length : 1 }, () => ({ x: 0, z: 0, hx: 0, hz: 1, path: -1, seen: false }));
-  const dropPaths = () => { for (const p of paths) { p.car = -1; p.amt = 0; p.b.w = 0; } for (const c of driven) { c.path = -1; c.seen = false; } U0.clearing.value.set(0, 0); };
-  dropPaths();
-  const release = (c) => { if (c.path >= 0) { paths[c.path].car = -1; paths[c.path].hold = 1.6; c.path = -1; } };
-  const followCars = (dt) => {
-    for (let i = 0; i < driven.length; i++) {
-      const c = driven[i], v = carVals ? carVals[i] : carP, on = !carVals || v.w >= 0;
-      if (!on && !(i === 0 && carVals && carVals.every((q) => q.w < 0))) { release(c); c.seen = false; continue; }
-      const x = on ? v.x : carP.x, z = on ? v.z : carP.z, mx = x - c.x, mz = z - c.z, m = Math.hypot(mx, mz);
-      const jumped = !c.seen || m > Math.max(2.5, 100 * dt), sp = jumped ? 0 : Math.min(95, m / dt);
-      if (jumped) release(c);
-      c.x = x; c.z = z; c.seen = true;
-      if (sp > 1.5) { const k = Math.min(1, dt * 14), hx = c.hx + (mx / m - c.hx) * k, hz = c.hz + (mz / m - c.hz) * k, l = Math.hypot(hx, hz); if (l > 0.2) { c.hx = hx / l; c.hz = hz / l; } else { c.hx = mx / m; c.hz = mz / m; } }
-      let near = false;
-      for (const C of crowds) if (Math.hypot(C.center.x - x, C.center.z - z) < C.r + 14 + sp) { near = true; break; }
-      const off = near && (layout.clearOfTrack(x, z, 0.6) || (sp > 6 && layout.clearOfTrack(x + c.hx * sp * 0.3, z + c.hz * sp * 0.3, 0.6)));
-      if (!off || jumped) { if (!off) release(c); continue; }
-      let p = c.path >= 0 ? paths[c.path] : null;
-      if (p) { // a bend or a long run is a new piece of the path
-        const lx = x - p.b.x, lz = z - p.b.y, l = Math.hypot(lx, lz);
-        if (l > 34 || (l > 4 && (lx * c.hx + lz * c.hz) / l < 0.8)) { release(c); p = null; }
-      }
-      if (!p) {
-        if (sp < 1.2) continue;
-        let k = 0;
-        for (let q = 1; q < paths.length; q++) if ((paths[q].car >= 0 ? 9 : paths[q].amt) < (paths[k].car >= 0 ? 9 : paths[k].amt)) k = q;
-        if (paths[k].car >= 0) continue;
-        p = paths[k]; p.car = i; p.amt = 0; p.b.x = x; p.b.y = z; c.path = k;
-      }
-      p.a.set(x, z, c.hx, c.hz); p.b.z = 3.4 + 0.9 * Math.min(sp, 46);
-      p.amt = Math.min(1, p.amt + dt / 0.2); p.b.w = p.amt;
-    }
-    for (const p of paths) {
-      if (p.car >= 0 || p.amt <= 0) continue;
-      if ((p.hold -= dt) > 0) { p.b.z += (3.4 - p.b.z) * Math.min(1, dt * 3); continue; }
-      p.amt = Math.max(0, p.amt - dt / 5); p.b.w = -p.amt * p.amt * (3 - 2 * p.amt);
-    }
-    // are the clear circles opening or closing
-    const w = U0.clearing.value;
-    if (U0.clear) {
-      let up = 0, down = 0;
-      for (let i = 0; i < clearWas.length; i++) { const a = U0.clear.value[i].w, d = (a - clearWas[i]) / dt; clearWas[i] = a; if (d > 0.12) up = 1; else if (d < -0.04 && a > 0.01) down = 1; }
-      const k = Math.min(1, dt * 7); w.x += (up - w.x) * k; w.y += (down - w.y) * k;
-    }
-  };
-  const clearWas = new Float32Array(U0.clear ? U0.clear.value.length : 0);
+  const escape = new TracksideEscape(crowds, layout, carVals, carP, U0.clear?.value);
   /** What a car means to the people of one venue: 0 nothing, 1 worth watching, 2 slow or stopped right beside them. */
   const carSeen = (C, x, z, sp) => {
     const d = Math.hypot(x - C.center.x, z - C.center.z) - C.r * 0.5;
@@ -7088,7 +6989,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
   const update = (t, breakageRate = 1) => {
     const dt = last === null ? 0 : t - last;
     last = t; now = t;
-    if (dt < 0 || dt > 1.5) { for (const C of crowds) if (C.u) { C.u.pass.value.y = -1e4; C.u.pass.value.z = -9e3; if (C.watch) { C.watch.on = false; C.watch.still = 0; } } prevX = carP.x; prevZ = carP.z; dropPaths(); }
+    if (dt < 0 || dt > 1.5) { for (const C of crowds) if (C.u) { C.u.pass.value.y = -1e4; C.u.pass.value.z = -9e3; if (C.watch) { C.watch.on = false; C.watch.still = 0; } } prevX = carP.x; prevZ = carP.z; escape.reset(); }
     else if (dt > 0) {
       const vx = clampN((carP.x - prevX) / dt, -95, 95), vz = clampN((carP.z - prevZ) / dt, -95, 95);
       ownSpeed = Math.min(95, Math.hypot(vx, vz)); prevX = carP.x; prevZ = carP.z;
@@ -7102,7 +7003,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
         }
       }
       wreck.update(Math.min(dt, 0.1) * breakageRate);
-      followCars(dt);
+      escape.update(t, dt);
     }
     // one watching clock per venue: starts when a quick car is on its way, ends a moment after the last has gone
     if (dt > 0) for (const C of crowds) {
@@ -7423,7 +7324,6 @@ export function* buildRaceDaySections(layout, windUniform, carPosUniform, crowdC
     panic: react.uCrowdPanic || nowhere, panicAmt: react.uCrowdPanicAmt || zero, panic2: react.uCrowdPanic2 || nowhere, panicAmt2: react.uCrowdPanicAmt2 || zero,
     cars: shared?.uCrowdCars || null, clear: shared?.uCrowdClear || null, carVel: shared?.uCrowdCarVel || null,
     bind: shared?.bindCrowd || null, pars: shared?.crowdGLSL?.pars || LOCAL_CROWD_PARS,
-    clearing: { value: new THREE.Vector2() }, wayA: { value: Array.from({ length: PATHS }, () => new THREE.Vector4()) }, wayB: { value: Array.from({ length: PATHS }, () => new THREE.Vector4()) },
   };
   const made = shared?.models && (yield { wait: shared.models() });
   if (made) takeVehicles(made.vehicles);

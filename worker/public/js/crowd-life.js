@@ -30,6 +30,8 @@ import { feel, feelTime } from "./crowd-feel.js";
 import { Casualties } from "./casualties.js";
 import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
+import { acquainted, companions } from "./spectator-witness.js";
+import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -46,7 +48,7 @@ import { MAX_FIRES, safeGround } from "./crowd-hazards.js";
 const MAX_CROWD = 36;    // stands, banks, fan zones and pits
 const MAX_RESCUE = 38;   // borrowed by rescue.js: two full crews
 const MAX_CAMP = 20;     // borrowed by camp-life.js
-const MAX_CARE = 28;     // only while somebody is hurt: helpers, medics and bearers of casualties.js
+const MAX_CARE = 40;     // only while somebody is hurt: helpers, medics and bearers of casualties.js
 const CARE0 = MAX_CROWD + MAX_RESCUE + MAX_CAMP;
 const MAX_ACTORS = CARE0 + MAX_CARE;
 const MAX_VIG = 15;
@@ -294,7 +296,7 @@ const FIGURES_AFTER = 0.5, FIGURES_SEEN = 60;
 /** Act names of castAct(). */
 const CAST_ACT = Object.freeze({
   IDLE: A_IDLE, CLAP: A_CLAP, CHEER: A_CHEER, POINT: A_POINT, PHONE: A_PHONE, WAVE: A_WAVE, FIST: A_FIST,
-  ARMS_CROSSED: A_ARMS_CROSSED, HANDS_HEAD: A_HANDS_HEAD, COVER_MOUTH: A_COVER_MOUTH, TURN_AWAY: A_TURN_AWAY,
+  ARMS_CROSSED: A_ARMS_CROSSED, HANDS_HEAD: A_HANDS_HEAD, COVER_MOUTH: A_COVER_MOUTH, TURN_AWAY: A_TURN_AWAY, SOB: A_SOB,
   SHIELD_KID: A_SHIELD_KID, KNEEL_WORK: A_KNEEL_WORK, FLAG: A_FLAG, SWEEP: A_SWEEP, SCREEN: A_SCREEN, CUTTER: A_CUTTER,
   STEADY: A_STEADY, SIGNAL: A_SIGNAL, SPRAY: A_EXTINGUISH, ESCORT: A_ESCORT, HELPED: A_HELPED, RADIO: A_RADIO, CARRY: A_CARRY,
   THUMBS_UP: A_THUMBS_UP, SIT: A_SIT, SIT_CHEER: A_SIT_CHEER, NAP: A_NAP,
@@ -474,9 +476,16 @@ function resetSpectator(a) {
 }
 
 // Rest the left forearm above the right one.
-function stackArms(tg) {
-  tg[LR] = .818; tg[LA] = -.139; tg[LE] = 1.725; tg[LT] = 1.337;
-  tg[RR] = .48; tg[RA] = -.023; tg[RE] = 1.337; tg[RT] = 1.394;
+function stackArms(tg, a) {
+  // A fold at belt height puts a forearm through a deeper shirt.
+  // Lift the supporting elbow, then let the upper wrist settle on
+  // the opposite sleeve. Use the same fit when stopping a walk.
+  const room = a.skinBody === 3 ? 1 : a.skinBody === 4 ? .59 :
+    a.skinBody === 5 ? .27 : a.skinBody === 6 ? .21 : Math.max(0, 2 * a.skinGirth);
+  tg[LR] = .818 + .376 * room; tg[LA] = -.139 + .070 * room;
+  tg[LE] = 1.725 + .033 * room; tg[LT] = 1.337 + .129 * room;
+  tg[RR] = .48 + .425 * room; tg[RA] = -.023 + .005 * room;
+  tg[RE] = 1.337 + .274 * room; tg[RT] = 1.394 - .024 * room;
 }
 
 // A stationary celebration. The pose chooses the effort, while the
@@ -640,7 +649,7 @@ class Actor {
     // Two wrist angles per hand. The last flag turns the left palm up.
     this.cupWrist = new Float32Array(6);
     this.signFit = 0;
-    this.breath = this.effort = 0; this.speaking = false;
+    this.breath = this.effort = this.calling = 0; this.speaking = false;
     this.fig = -1; this.look = -1; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
     this.pose = new Float32Array(NPOSE); this.speeds = new Float32Array(NPOSE); this.aim = new Float32Array(NPOSE); this.eased = false; this.wasV = this.wasYaw = this.wasSpun = 0; this.wasDt = 0; this.worked = -9;
     this.tgt = new Float32Array(NPOSE);
@@ -677,6 +686,7 @@ class Actor {
     this.slope = 0;           // how fast the ground falls away in front of them
     // Out of the way of a car
     this.dodge = 0; this.dodgeT = 0; this.ghost = false;
+    this.dodgeWait = this.dodgeV = this.diveAt = 0; this.dodgePart = false;
     // After a crash: 1 has taken in what happened; where they were before they ran; the child in their arms
     this.gazeT = 0; this.gazeWait = 0; this.gazeX = 0; this.gazeY = 0; this.gazeZ = 0; this.gazeCar = null; // a look that interrupts nothing
     // Watching the race: a pass is one car, or several close together
@@ -684,7 +694,9 @@ class Actor {
     this.passOn = false; this.passN = 0; this.passT = 0; this.passGap = 0; this.passLook = false; this.passCheer = false; this.passPeak = 0; this.passRow = 0;
     this.aside = 0; this.asideYaw = 0; // direction along the pane before ducking, or zero away from it
     this.leadR = false;       // the child they lead away walks on their right
-    this.grief = 0;
+    this.grief = this.hearAt = 0;
+    this.experience = new Experience();
+    this.returnTo = null; this.parted = 0;
     this.solemn = 0; this.homeX = NaN; this.homeZ = 0; this.pair = -1; this.returned = false;
   }
 }
@@ -1325,6 +1337,7 @@ class Vignette {
 class Car {
   constructor() {
     this.on = false; this.player = false; this.seen = false; this.support = 0;
+    this.x0 = this.y0 = this.z0 = NaN;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vz = 0; this.speed = 0; this.yaw = NaN;
     this.turn = 0;            // rad/s
@@ -1505,6 +1518,17 @@ attribute vec4 iKit;
 const KIT_COLOR = `if (aAux.y > 5.5) vColor.xyz = color;
 `;
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5) transformed = vec3(0.0);
+else if (aAux.y > 8.5) {
+  // Hinge each outer leaf at its own upright. The centre and both
+  // handles stay rigid. A folded panel is lifted clear of the ground.
+  float side = sign(transformed.x), width = abs(transformed.x) - .30;
+  if (width > .018 && iKit.y > .0) {
+    float a = iKit.y * 1.66, c = cos(a), s = sin(a);
+    transformed.x = side * (.30 + width * c - transformed.z * s);
+    transformed.z = width * s + transformed.z * c;
+  }
+  transformed.y += iKit.z;
+}
 else if (aAux.y > 7.5) transformed.y -= iKit.y < aAux.z ? .003 : 0.0;
 else if (aAux.y > 6.5) transformed.y -= aAux.z * iKit.y;
 else if (aAux.y > 0.5 && aAux.y < 5.5) {
@@ -1866,7 +1890,7 @@ function signatureInk(THREE) {
 }
 
 function buildHandToolGeo(THREE) {
-  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind);
+  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind, kind === T_SCREEN ? 9 : 0);
   const tiltX = (g, a) => { g.rotateX(a); return g; };
   return mergeGeos(THREE, [
     // Broom: handle along +y from the lower hand, head about 0.95 m below it
@@ -2174,6 +2198,7 @@ export class CrowdLife {
     for (let i = 0; i < MAX_CARS; i++) this._cars.push(new Car());
     this._buildTrackLine();
     this._inc = new Incident(); this._mourn = this._mournR = 0;
+    this._incidentId = 0;
     this._quiet = { on: false, x: 0, z: 0, t: 0 }; this._mournAt = this._inc;
     this._clapT = 0; this._clapX = 0; this._clapZ = 0; this._clapR = 0; this._clapAmt = 0;
     this._changed = -9; // when somebody last got his real body before our eyes
@@ -2324,7 +2349,7 @@ export class CrowdLife {
     } catch (error) { console.warn("[crowd-life] rescuers keep their simple bodies:", error); }
 
     if (scene && typeof scene.add === "function") scene.add(this._root);
-    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
+    this.casualties = new Casualties(this, { acts: { ...CAST_ACT, WALK: A_WALK, RUN: A_RUN, NERVES: A_NERVES }, props: CAST_PROP, kits: { STRETCHER: T_STRETCHER, SHEET: T_SHEET, COVER: T_COVER, COLLAR: T_COLLAR, BELTS: T_BELTS }, kitKind: P_KIT, care: MAX_CARE });
     this._unbindMarshals = ambience?.userData?.bindMarshalSolids?.(this.casualties.solids);
   }
 
@@ -2554,6 +2579,7 @@ export class CrowdLife {
     for (let k = 0; k < MAX_CARS; k++) this._cars[k].on = false;
     this._watchField(null);
     this.hush = 0; this.applause = 0;
+    this._incidentId = 0;
     this.joy = this._gladAmt = 0; this._inc.glad = 0; this._inc.on = false; this._inc.grade = 0; this._inc.wreck = false; this._inc.hurt = 0; this._inc.hurtT = 0; this._mourn = this._mournR = 0; this._clapT = 0; this._quiet.on = false;
     for (let k = 0; k < 2; k++) { this.clearSlots[k].amt = 0; this.clearSlots[k].r = 0.01; this.clearSlots[k].held = false; this._clearCar[k] = null; }
     for (let k = 0; k < this._anchors.length; k++) { this._anchors[k].busy = 0; this._anchors[k].occupied = 0; }
@@ -3063,6 +3089,9 @@ export class CrowdLife {
       c.turn += (turn - c.turn) * (1 - Math.exp(-7 * dt));
       c.fresh++;
     }
+    c.x0 = c.fresh ? c.x : NaN;
+    c.y0 = c.fresh ? c.y : NaN;
+    c.z0 = c.fresh ? c.z : NaN;
     c.x = p.x; c.y = Number.isFinite(p.y) ? p.y : 0; c.z = p.z;
     const v = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
     c.speed = c.fresh > 0 ? v : 0;
@@ -3083,7 +3112,7 @@ export class CrowdLife {
    * Seconds until car `c` reaches the circle, or Infinity. A car that can still brake or steer clear is no
    * threat: otherwise everybody on the outside of a corner would run away on every lap.
    */
-  _threatFrom(c, x, z, r) {
+  _threatFrom(c, x, z, r, watching = false) {
     if (!c.on || c.fresh < 1 || c.speed < 1.2) return Infinity;
     const v = c.speed, ux = c.vx / v, uz = c.vz / v;
     const dx = x - c.x, dz = z - c.z;
@@ -3096,20 +3125,30 @@ export class CrowdLife {
     const lat = dx * uz - dz * ux - 0.5 * c.turn * v * te * te;
     const need = r + CAR_HALF_W - Math.abs(lat);
     if (need <= 0) return Infinity;
+    // People looking down a run-off take a step before a collision
+    // becomes inevitable. Keep the crew's stricter carThreat() contract,
+    // and never give the same advance warning on a normal racing line.
+    if (watching && c.off && v > 5 && t < 1.13 && Math.abs(c.turn) * te < .28) return t;
     const grip = c.off ? 5 : 20, brake = c.off ? 6 : 24;
     if (gap > 0.5 && (v * v < 2 * brake * gap || need < 0.5 * grip * t * t)) return Infinity;
     return t;
   }
 
   /** Seconds until any car reaches a circle; which car it was stays in _hitCar. */
-  _threatTo(x, z, r) {
+  _threatTo(x, z, r, watching = false) {
     let best = Infinity;
     this._hitCar = null;
     for (let k = 0; k < MAX_CARS; k++) {
       const c = this._cars[k];
       if (!c.on) continue;
-      const t = this._threatFrom(c, x, z, r);
-      if (t < best && !this._shielded(c, x, z)) { best = t; this._hitCar = c; }
+      const t = this._threatFrom(c, x, z, r, watching);
+      if (!(t < best)) continue;
+      // A fast, sustained run straight off the course is audible even
+      // before it reaches the last fence. It can warn those ahead, never
+      // authorise a hit through cover or clear a path on the track.
+      const alarm = watching && t > .35 && c.off && c.fresh > 1 && c.speed > 12 &&
+        Math.abs(c.turn) * t < .22 && this._verge(x, z) > 2.5;
+      if (alarm || !this._shielded(c, x, z)) { best = t; this._hitCar = c; }
     }
     this._hitT = best;
     return best;
@@ -3199,6 +3238,7 @@ export class CrowdLife {
   /** What casualties.js asks for by name, to keep the numbers in here. */
   isChild(a) { return a.role === R_KID; }
   isCrew(a) { return isRescueRole(a.role); }
+  fireSuit(a) { return a.role === R_FIRE || a.role === R_DRIVER; }
   /** Who is with somebody at this place: 0 nobody, 1 a marshal, 2 a medic. Only those who have arrived count. */
   careNear(x, z, r = 2.9) {
     let best = 0;
@@ -3215,6 +3255,8 @@ export class CrowdLife {
   _somebodyHurt(x, y, z, dead) {
     const inc = this._inc, far = (inc.x - x) * (inc.x - x) + (inc.z - z) * (inc.z - z) > 60 * 60, was = inc.hurt;
     if (!inc.on || far && !was) this._openIncident(3, x, y, z, false);
+    if (!was) { inc.lossAt = -1; inc.hurtT = 0; }
+    if (dead && was < 2) { inc.lossAt = this._time; inc.lossX = x; inc.lossZ = z; }
     inc.hurt = Math.max(was, dead ? 2 : 1); inc.grade = 3; inc.ok = false;
     this._clapT = 0;
     this._shock = Math.max(this._shock, 1.1);
@@ -3240,6 +3282,7 @@ export class CrowdLife {
     const q = this._quiet, inc = this._inc;
     if (!on || q.on) { q.on = on && q.on; return; }
     if (!inc.on && !Number.isFinite(x + z)) return;
+    if (!inc.on) this._incidentId++;
     q.on = true; q.t = 0; q.x = inc.on ? inc.x : x; q.z = inc.on ? inc.z : z;
     this._clapT = 0;
     if (this._cue.strength >= 0) this._cue.radius = 0;
@@ -3292,16 +3335,26 @@ export class CrowdLife {
   }
 
   // ---------------------------------------------------------------- jumping clear
-  /** 1 leap, 2 run on, 3 stand and stare. Runs for everybody, borrowed or not, whatever they were doing. */
+  /** A sighting, a planted step, a short run and a look back. The
+   * footprint of a car still wins if there is no time for that step. */
   _dodgeStep(a, dt) {
     if (a.dodge) a.dodgeT += dt;
-    const t = this._threatTo(a.x, a.z, 0.45);
-    if (t < (this._rooted(a) ? 0.2 : a.role === R_KID ? 1.6 : this._late(a) ? 0.5 + a.seed * 0.3 : 0.95 + a.seed * 0.4) && (!a.dodge || a.dodge === 3 || (a.dodgeT > 0.3 && !a.moving)) && Math.abs(this._hitCar.y - a.y) < 7) {
+    const t = this._threatTo(a.x, a.z, .64, true);
+    if (t < (this._rooted(a) ? .2 : 1.25) && (!a.dodge || a.dodgePart || (a.dodge === 3 && a.dodgeT > .28)) &&
+        Math.abs(this._hitCar.y - a.y) < 7) {
       this._jumpClear(a, this._hitCar, t);
       return;
     }
-    if (a.dodge === 1 && a.dodgeT > 0.34) a.dodge = 2;
-    else if (a.dodge === 2 && !a.moving) {
+    if (a.dodge === 1 && a.dodgeT >= a.dodgeWait + .10) a.dodge = 2;
+    if (a.dodge === 2 && a.diveAt && a.dodgeT >= a.diveAt) {
+      // Only a runner who has pushed off can dive. A deflection or a
+      // near miss during that step leaves them on their feet instead.
+      a.diveAt = 0;
+      if (a.moving && a.dodgeV > 1 && t < .45 && !this._stepWillClear(a, this._hitCar, t) && this._late(a) &&
+          this.casualties.dive(a, (a.tx - a.sx) / a.moveLen, (a.tz - a.sz) / a.moveLen,
+            Math.min(3.95, a.dodgeV + 1.24))) return;
+    }
+    if (a.dodge === 2 && !a.moving) {
       a.dodge = 3; a.dodgeT = 0;
       this._look(a, L_CAR);
       a.faceMode = FM_LOOK;
@@ -3312,18 +3365,46 @@ export class CrowdLife {
     }
   }
 
+  // Keep running when momentum alone will carry the person beyond
+  // the nose. Falling early can leave them directly in its path.
+  _stepWillClear(a, c, t) {
+    const step = Math.max(0, Math.min(a.moveLen - a.moveD, t * a.dodgeV));
+    if (!step) return false;
+    const x = a.x - c.x + (a.tx - a.sx) * step / a.moveLen;
+    const z = a.z - c.z + (a.tz - a.sz) * step / a.moveLen;
+    const lat = (x * c.vz - z * c.vx) / c.speed - .5 * c.turn * c.speed * t * t;
+    return Math.abs(lat) > CAR_HALF_W + .26;
+  }
+
+  // The lateral push is limited by the first planted foot, not by the
+  // distance to the far side of the car. Integrate only the part of a
+  // picture after the reaction time. Leave enough room for a braking step.
+  _dodgeDistance(a, dt) {
+    // A direct move ordered mid-stride has already started.
+    if (!(a.dodgeWait > 0)) return a.speed * dt;
+    const elapsed = a.dodgeT - a.dodgeWait;
+    if (elapsed <= 0) return 0;
+    const step = Math.min(elapsed, dt);
+    const brake = 6.4, acc = 7.6 + 1.6 * hash2(a.seed, 34);
+    const v = a.dodgeV, room = Math.max(0, a.moveLen - a.moveD);
+    if (room < .003) return room;
+    const goal = Math.min(a.speed, Math.max(0, Math.sqrt(2 * brake * room) - .5 * brake * step));
+    a.dodgeV = v + clamp(goal - v, -brake * step, acc * step);
+    return (v + a.dodgeV) * .5 * step;
+  }
+
+  /** A fast reaction still needs time to see, turn and plant the lead foot. */
+  _gather(a, wait) {
+    a.dodge = 1; a.dodgeT = 0; a.dodgeWait = wait; a.dodgeV = 0; a.diveAt = 0; a.dodgePart = false;
+  }
+
   /** One in twelve sees it too late or cannot move. Never a child, and never if injuries are not shown. */
   _rooted(a) { return a.slow || a.seed * 53.7 % 1 < 0.08 && a.role !== R_KID && a.stand < 0 && this._hitCar !== null && this._hitCar.speed > 14 && this.casualties.shown && !this.casualties.replaying; }
-  /** Every second one sees it too late to run: they throw themselves aside. */
+  /** Only adults with clear ground ahead can try to break their fall with their arms. */
   _late(a) { return a.seed * 29.3 % 1 < 0.5 && a.stand < 0 && !a.cast && !a.inPit && !a.taken && a.pair < 0 && a.attachTo < 0 && a.role !== R_KID && this.casualties.canDive; }
-  _jumpClear(a, c, t) {
-    const v = c.speed || 1, ux = c.vx / v, uz = c.vz / v;
-    const te = Math.max(0, (a.x - c.x) * ux + (a.z - c.z) * uz) / v;
-    const lat = (a.x - c.x) * uz - (a.z - c.z) * ux - 0.5 * c.turn * v * te * te;
-    let side = Math.abs(lat) < 0.2 ? (a.seed < 0.5 ? -1 : 1) : Math.sign(lat);
-    const far = CAR_HALF_W + 0.45 - Math.abs(lat) + 1.9 + a.seed * 1.8;
-    if (!a.dodge) this._stats.jumpedClear++;
-    a.dodge = 1; a.dodgeT = 0;
+  _breakAway(a, wait) {
+    this._gather(a, wait);
+    if (a.vig >= 0) { a.returnTo = companions(this, a); a.parted = this._time; }
     a.lift = 0;
     a.panicStage = 0; a.reply = 0;
     a.startle = 0; a.f_evacStop = NaN;
@@ -3343,6 +3424,35 @@ export class CrowdLife {
       }
     }
     if (a.propR >= 0 && !this._releaseReturnBall(a)) this._dropLoose(a);
+  }
+
+  _footRoom(a, dx, dz, run) {
+    // Leave a doorway or a tight spot at a table. Never walk through
+    // another solid once out of the original overlap.
+    const solids = this.casualties.solids;
+    let inside = solids.hit(a.x, a.z, .23);
+    for (let d = .24; d <= run + .24; d += .24) {
+      const u = Math.min(run, d), x = a.x + dx * u, z = a.z + dz * u;
+      const hit = solids.hit(x, z, .22);
+      if (!hit) inside = false;
+      if ((hit && (!inside || u > 1.15)) || Math.abs(this._floor(a, x, z) - a.y) > .3 + u * .52)
+        return Math.max(0, u - .26);
+    }
+    return run;
+  }
+
+  _jumpClear(a, c, t) {
+    const v = c.speed || 1, ux = c.vx / v, uz = c.vz / v;
+    const te = Math.max(0, (a.x - c.x) * ux + (a.z - c.z) * uz) / v;
+    const lat = (a.x - c.x) * uz - (a.z - c.z) * ux - 0.5 * c.turn * v * te * te;
+    let side = Math.abs(lat) < 0.2 ? (a.seed < 0.5 ? -1 : 1) : Math.sign(lat);
+    const far = CAR_HALF_W + 0.45 - Math.abs(lat) + 1.9 + a.seed * 1.8;
+    if (!a.dodge) this._stats.jumpedClear++;
+    const blind = (ux * Math.sin(a.yaw) + uz * Math.cos(a.yaw) + 1) * .5;
+    const distracted = a.act === A_PHONE || a.act === A_TALK || a.act === A_SELFIE;
+    const wait = .117 + .093 * hash2(a.seed, 33) + .085 * blind +
+      (a.act === A_SIT ? .1 : distracted ? .062 : 0);
+    this._breakAway(a, a.slow ? .37 : wait);
     const p = this._v3;
     if (a.stand >= 0) {
       // Along the row: there is nowhere else to go between the seats
@@ -3353,7 +3463,7 @@ export class CrowdLife {
       const run = far / Math.max(0.45, Math.abs(d));
       if (Math.abs(along + dir * run) > st.L * 0.5 - 0.6 && Math.abs(along - dir * run) < Math.abs(along + dir * run)) dir = -dir;
       const to = clamp(along + dir * run, -st.L * 0.5 + 0.6, st.L * 0.5 - 0.6) - along;
-      this._moveTo(a, a.x + st.rx * to, a.y, a.z + st.rz * to, clamp(Math.abs(to) / Math.max(0.15, t - 0.05), 4.6, 8.5));
+      this._moveTo(a, a.x + st.rx * to, a.y, a.z + st.rz * to, 2.34 + .56 * a.seed);
     } else if (a.inPit && this._pit) {
       const along = (a.x - this._pit.bx) * this._pit.tx + (a.z - this._pit.bz) * this._pit.tz;
       if (a.railSlot >= 0) {
@@ -3366,15 +3476,30 @@ export class CrowdLife {
         return;
       }
       this._pitPt(along + side * 0.8, 2.4, p);
-      this._moveTo(a, p.x, p.y, p.z, 6.2);
+      this._moveTo(a, p.x, p.y, p.z, 3.65);
     } else {
       // Square to the car's path, but not onto the road if the other side will do
       const away = this._verge(a.x + uz * side * far, a.z - ux * side * far);
       if (away < 0.5 && Math.abs(lat) < 0.8 && this._verge(a.x - uz * side * far, a.z + ux * side * far) > 1.5) side = -side;
       const run = side === Math.sign(lat) || Math.abs(lat) < 0.2 ? far : far + 2 * Math.abs(lat);
-      if (t < 0.85 && !this._rooted(a) && this._late(a) && this.casualties.dive(a, uz * side, -ux * side, clamp((run - 0.9 - a.seed * 1.8) / Math.max(0.3, t), 3.4, 5.4))) return;
-      const x = a.x + uz * side * run, z = a.z - ux * side * run;
-      this._moveTo(a, x, this._floor(a, x, z), z, this._rooted(a) ? 3.2 : clamp(run / Math.max(0.15, t - 0.05), 4.6, 8.5));
+      const kid = a.role === R_KID, pace = (kid ? 2.8 : 3.55) + .82 * hash2(a.seed, 35);
+      let dx = uz * side, dz = -ux * side, room = this._footRoom(a, dx, dz, run);
+      // An occupied table or rail can leave a diagonal gap. Prefer
+      // moving away from the nose over doubling back in front of it.
+      let best = room;
+      if (best < 1.9) for (const angle of [.46, -.46, .85, -.85, 1.10, -1.10]) {
+        const across = Math.cos(angle), along = Math.sin(angle);
+        const nx = uz * side * across + ux * along, nz = -ux * side * across + uz * along;
+        const clear = this._footRoom(a, nx, nz, run);
+        if (clear * across > best + .02) {
+          dx = nx; dz = nz; room = clear; best = clear * across;
+          if (best > 2.1) break;
+        }
+      }
+      if (room > 1.45 && t < .94 && t > a.dodgeWait + .17 && !this._rooted(a) && this._late(a))
+        a.diveAt = a.dodgeWait + .255 + .063 * hash2(a.seed, 36);
+      const x = a.x + dx * room, z = a.z + dz * room;
+      this._moveTo(a, x, this._floor(a, x, z), z, pace);
     }
     a.faceMode = FM_MOVE;
     a.lookMode = L_NONE;
@@ -3493,6 +3618,14 @@ export class CrowdLife {
   }
 
   /** Walk to (x, z); further calls queue up to 8 more points. They turn the way they walk unless told otherwise. */
+  castEscape(h, x, z, speed, delay) {
+    const a = this._castOf(h);
+    if (!a || a.taken || a.dodge || a.panicStage || !Number.isFinite(x + z + speed + delay)) return false;
+    this._breakAway(a, clamp(delay, .08, .48));
+    a.faceMode = FM_MOVE; a.lookMode = L_NONE;
+    this._moveTo(a, x, this._floor(a, x, z), z, clamp(speed, 1.8, a.role === R_KID ? 3.4 : 4.35));
+    return true;
+  }
   castWalk(h, x, z, speed = 1.3) {
     const a = this._castOf(h);
     if (!a || !Number.isFinite(x) || !Number.isFinite(z)) return false;
@@ -4281,9 +4414,10 @@ export class CrowdLife {
     a.cast = false; a.shown = true; a.own = false; a.exact = false; a.set = false; a.roll = 0; a.deck = NaN; a.yOff = 0; a.group = 0;
     a.autoProp = -1; a.helmProp = -1; a.watch = 0; a.slope = 0;
     a.dodge = 0; a.dodgeT = 0; a.ghost = false; a.taken = 0; a.spin = 0; a.slow = false;
+    a.dodgeWait = a.dodgeV = a.diveAt = 0; a.dodgePart = false;
     a.gazeT = 0; a.gazeWait = 0; a.gazeCar = null;
     a.trackS = NaN; a.passOn = false; a.passN = 0; a.passGap = 0; a.passLook = false; a.passRow = 0;
-    a.solemn = 0; a.grief = 0; a.homeX = NaN; a.pair = -1; a.returned = false;
+    a.solemn = 0; a.grief = a.calling = a.hearAt = 0; a.returnTo = null; a.parted = 0; a.homeX = NaN; a.pair = -1; a.returned = false;
     a.x = x; a.y = y; a.z = z;
     a.yaw = yaw; a.faceYaw = yaw; a.faceMode = FM_YAW;
     a.lookMode = L_NONE; a.lookRef = -1;
@@ -4416,6 +4550,12 @@ export class CrowdLife {
 
   _freeActor(a) {
     if (!a) return;
+    // A reset can interrupt care between two poses. Don't keep a hand
+    // grip, a phone call or another person's companions in the pool.
+    a.hands = a.returnTo = null;
+    forgetContact(a);
+    a.experience.reset();
+    a.calling = a.hearAt = 0;
     if (a.propR >= 0) this._freeProp(this._props[a.propR]);
     if (a.propL >= 0) this._freeProp(this._props[a.propL]);
     if (a.capProp >= 0) this._freeProp(this._props[a.capProp]);
@@ -4680,22 +4820,51 @@ export class CrowdLife {
       a.vig >= 0 && a.vig === this._pit?.vig && !a.panicStage && !a.dodge;
   }
 
-  /** Nearby flying pieces may prompt a flinch, never a guessed strike.
-   * Leave the timing of a jump, family escape or actual care untouched. */
+  /** Predict a response, never a hit. A high piece calls for cover. A
+   * rolling tyre comes in below that cover, so step across its path. */
   _seePart(a, p, r) {
-    if (a.cast || a.slow || a.moving || a.dodge || a.panicStage || a.exiting || a.react === A_DUCK || a.reply === A_DUCK ||
-        !this._canReact(a) || a.act === A_CARRY_KID || a.act === A_SIT || isRescueRole(a.role)) return;
+    if (a.slow || a.dodge || a.panicStage || a.exiting || a.react === A_DUCK || a.reply === A_DUCK ||
+        a.taken || a.set || a.attachTo >= 0 || a.act === A_CARRY_KID || isRescueRole(a.role)) return;
     const x = a.x - p.x, z = a.z - p.z, d2 = x * x + z * z;
-    const t = (x * p.vx + z * p.vz) / (p.vx * p.vx + p.vz * p.vz);
-    if (t < 0.14 || t > 0.76 || d2 > 14 * 14 || (x - p.vx * t) ** 2 + (z - p.vz * t) ** 2 > (r + 0.9) ** 2) return;
-    const y = p.y + (p.vy - 4.905 * t) * t;
+    const h2 = p.vx * p.vx + p.vz * p.vz;
+    const t = (x * p.vx + z * p.vz) / h2;
+    if (t < .14 || t > .76 || d2 > 14 * 14 || (x - p.vx * t) ** 2 + (z - p.vz * t) ** 2 > (r + .9) ** 2) return;
+    const y = this._partHeight(p, a.y, t);
     if (y < a.y || y > a.y + 2.45 * a.scale || this.casualties.solids.blocksFlight(p.x, p.y, p.z, a.x, y, a.z)) return;
     const front = -(x * Math.sin(a.yaw) + z * Math.cos(a.yaw)) / Math.sqrt(d2);
-    if (front < -0.22) return;
+    if (front < -.22) return;
     const busy = a.act === A_PHONE || a.act === A_SELFIE || a.act === A_TALK;
-    const wait = 0.11 + 0.14 * hash2(a.seed, 82) + 0.10 * (1 - front) + (busy ? 0.17 : 0);
-    if (t < wait + 0.05) return;
-    this._respond(a, A_DUCK, wait, t - wait + 0.31 + 0.41 * hash2(a.seed, 83), L_POINT);
+    const wait = .124 + .121 * hash2(a.seed, 82) + .10 * (1 - front) + (busy ? .17 : 0);
+    if (t < wait + .05) return;
+    const free = a.stand < 0 && !a.inPit && a.pair < 0 && !a.own && !a.cast && a.act !== A_SIT;
+    if (free && y - a.y < 1.24 * a.scale + (p.r || .25)) {
+      const h = Math.sqrt(h2), lat = (x * p.vz - z * p.vx) / h;
+      if (Math.abs(lat) < r + .2) {
+        const side = Math.abs(lat) < .07 ? (a.seed < .5 ? -1 : 1) : Math.sign(lat);
+        const dx = side * p.vz / h, dz = -side * p.vx / h;
+        const room = this._footRoom(a, dx, dz, r + .42 + .55 * a.seed - Math.abs(lat));
+        if (room > .22) {
+          // A low airborne part can still dip or bounce. Reading that
+          // arc costs a fraction longer than spotting a rolling wheel.
+          this._breakAway(a, wait + (Math.abs(p.vy) > 1.15 || y - a.y > .64 ? .12 : 0));
+          a.dodgePart = true;
+          const sx = a.x + dx * room, sz = a.z + dz * room;
+          this._moveTo(a, sx, this._floor(a, sx, sz), sz, 2.85 + .52 * a.seed);
+          a.faceMode = FM_MOVE; a.lookMode = L_NONE;
+          return;
+        }
+      }
+    }
+    if (!a.cast && !a.moving && this._canReact(a))
+      this._respond(a, A_DUCK, wait, t - wait + .31 + .41 * hash2(a.seed, 83), L_POINT);
+  }
+
+  _partHeight(p, ground, t) {
+    // The centre of a rolling wheel follows the road. Projecting it
+    // ballistically below ground would suppress the first warning.
+    const rolling = p.r > .24 && Math.abs(p.vy) < 1.15 &&
+      Math.abs(p.y - this._ground(p.x, p.z, p.y - p.r) - p.r) < .14;
+    return rolling ? ground + p.r : p.y + (p.vy - 4.905 * t) * t;
   }
 
   // A measured approaching piece can make its first exposed row flinch.
@@ -4720,7 +4889,7 @@ export class CrowdLife {
         const x = p.x + p.vx * t, z = p.z + p.vz * t;
         if (Math.abs((x - b.x) * b.rx + (z - b.z) * b.rz) > b.half) continue;
         const floor = b.rise ? b.y + (j + 1) * b.rise : this._ground(x, z, b.y);
-        const y = p.y + (p.vy - 4.905 * t) * t;
+        const y = this._partHeight(p, floor, t);
         if (y < floor + .3) break;
         if (y > floor + 2.2) continue;
         if (solids.blocksFlight(p.x, p.y, p.z, x, y, z) ||
@@ -5032,6 +5201,7 @@ export class CrowdLife {
 
   _openIncident(grade, x, y, z, byPlayer, heldBarrier = false) {
     const inc = this._inc;
+    if (!inc.on ? !this._quiet.on : !inc.hurt && (inc.t > 20 || Math.hypot(x - inc.x, z - inc.z) > 55)) this._incidentId++;
     inc.on = true;
     inc.grade = grade;
     inc.heldBarrier = heldBarrier;
@@ -5181,6 +5351,9 @@ export class CrowdLife {
 
   /** Over: some of those who ran drift back, the rest have had enough for today. */
   _closeIncident() {
+    if (this._inc.glad > 0 && !this._quiet.on && !this._inc.hurt) {
+      for (const a of this._actors) if (a.active) safeExit(a, this._incidentId, this._time);
+    }
     this._inc.on = false;
     for (let i = 0; i < MAX_CROWD; i++) {
       const a = this._actors[i];
@@ -5239,31 +5412,112 @@ export class CrowdLife {
     }
   }
 
-  /** What somebody who saw it does until they know: hands to the mouth or the head, pointing, filming, turning away. */
-  _grieve(a) {
-    const inc = this._inc;
-    if (a.solemn === 1 && !a.react && inc.t > 8) { a.solemn = 0; a.grief++; } // one feeling gives way to the next
-    if (a.solemn === 1 || a.react || inc.t < 2.1 + a.seed * 1.6 || !this._canReact(a) || a.exiting || isRescueRole(a.role) || a.role === R_VENDOR || a.role === R_SECURITY) return;
-    const dx = a.x - inc.x, dz = a.z - inc.z;
-    if (dx * dx + dz * dz > 125 * 125) return;
-    a.solemn = 1;
-    const r = (a.seed * 31.7 + a.grief * 0.37) % 1;
-    this._look(a, L_POINT, inc.x, inc.y + 0.4, inc.z);
-    if (!a.moving) a.faceMode = FM_LOOK;
-    const near = dx * dx + dz * dz < 60 * 60, free = this._handsFree(a);
-    a.reactT = 14 + 16 * hash2(a.seed, a.grief);
-    if (inc.hurt && near && free) { // somebody lies there: this goes deeper
-      if (r < (inc.hurt > 1 ? 0.2 : 0.12) && a.stand < 0 && !a.moving && a.role !== R_KID && a.pair < 0 && this._roomToKneel(a)) { a.react = A_KNEES; a.reactT += 14; return; }
-      if (r < 0.38) { a.react = A_SOB; return; }
-      if (r < 0.54) { a.react = A_NERVES; return; }
+  _worker(a) {
+    return isCrew(a.role) || a.role === R_SECURITY || a.role === R_VENDOR ||
+      a.role === R_MECH || a.role === R_ENGINEER || a.role === R_PHOTOG;
+  }
+
+  // Borrowed personnel remain under their own controller. Only the
+  // upper body of an idle, empty-handed person can show a reaction.
+  _onDuty(a) {
+    return a.act !== A_IDLE || a.moving || a.pathI < a.pathN || a.panicStage || a.dodge ||
+      a.own || a.exact || a.set || a.brace || a.ghost || a.propR >= 0 || a.propL >= 0 ||
+      a.kitGrip || a.hands || a.attachTo >= 0 || a.pair >= 0 || a.exiting;
+  }
+
+  _listen(a) {
+    const worker = this._worker(a), m = a.experience;
+    let best = null, rank = 4;
+    for (const b of this._actors) {
+      if (b === a || !b.active || b.taken || b.role === R_KID || b.role === R_DRIVER ||
+          b.stand !== a.stand || this._worker(b) !== worker || !worker && (b.cast || b.busy || b.react) ||
+          this._onDuty(b) || b.experience.event !== m.event || b.experience.held > this._time) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d < .65 || d > 2.8 || Math.abs(b.y - a.y) > .66 ||
+          this.casualties.solids.between(a.x, a.z, b.x, b.z, Math.min(a.y, b.y) + 1.32)) continue;
+      // Turning the head and shoulders must suffice on both sides.
+      if (dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw) < -.28 * d ||
+          dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw) > .28 * d) continue;
+      const known = a.vig >= 0 && a.vig === b.vig || a.group && a.group === b.group;
+      const score = d - (known ? 1.3 : 0);
+      if (score < rank) { best = b; rank = score; }
     }
-    if (r < 0.2) a.react = A_COVER_MOUTH;
-    else if (r < 0.34) a.react = A_HANDS_HEAD;
-    else if (r < 0.47) a.react = free ? A_NERVES : A_HANDS_HEAD;
-    else if (r < 0.6 && !inc.hurt) { a.react = A_POINT; a.reactT = 4 + a.seed * 3; a.solemn = 0; a.grief++; }
-    else if (r < 0.74 && !inc.hurt && this._handProp(a, CAST_PROP.PHONE, true)) a.react = A_PHONE;
-    else if (r < 0.85 && !a.moving) { a.react = A_TURN_AWAY; a.faceMode = FM_YAW; a.faceYaw = Math.atan2(-dx, -dz) + (a.seed < 0.5 ? -1.9 : 1.9); }
-    else a.react = A_ARMS_CROSSED;
+    return !!best && exchange(a, best, this._time);
+  }
+
+  /** The first alarm can precede news by a long time. Some people
+   *  check each other, some stand very still, some need to look away. */
+  _witness(a, inc) {
+    const worker = this._worker(a);
+    if (a.exiting || a.role === R_KID || a.role === R_DRIVER || a.pair >= 0 ||
+        !worker && (a.moving || !this._canReact(a) || a.cast || a.react) || this._time < a.hearAt) return;
+    a.hearAt = this._time + .68 + .83 * a.seed;
+    const quiet = this._quiet;
+    let x = inc.on ? inc.x : quiet.x, y = inc.on ? inc.y : this._ground(quiet.x, quiet.z, a.y);
+    let z = inc.on ? inc.z : quiet.z, distance = 140, friend = null, colleague = false;
+    for (const h of this.casualties.hurt) {
+      if (!h.on || h.quiet || !h.marked) continue;
+      const d = Math.hypot(a.x - h.px, a.z - h.pz), known = acquainted(h, a);
+      if (d > 140 || !known && (d >= distance || friend)) continue;
+      x = h.px; y = h.y; z = h.pz; distance = d; friend = known ? h : null;
+      colleague = worker && h.over && h.e.role === a.role && d < 36;
+    }
+    if (distance === 140) distance = Math.hypot(a.x - x, a.z - z);
+    if (distance > 140) { a.hearAt += 2; return; }
+    const target = y + (inc.hurt ? .5 : 1.15);
+    // A quiet flag alone tells the crowd to put things down. Until
+    // there is a visible incident, information travels by word of mouth.
+    const visible = inc.on && !this.casualties.solids.blocksFlight(a.x, a.y + 1.48 * a.scale, a.z, x, target, z);
+    const age = inc.hurt ? inc.hurtT : inc.on ? inc.t : quiet.t;
+    // News of another loss is no reason to assume that a companion
+    // currently receiving help has died.
+    const confirmed = friend ? friend.over ? this.casualties.time - friend.cared : -1
+      : inc.hurt > 1 ? this._time - inc.lossAt : -1;
+    const duty = worker && this._onDuty(a);
+    const m = experience(a, this._incidentId, this._time, {
+      age, distance, visible, confirmed, heard: !inc.hurt && inc.on && distance < 85, personal: !!friend || colleague, worker,
+      working: duty, helped: false, serious: !!inc.hurt || quiet.on || inc.grade >= 3,
+      danger: this._stats.fires > 0 && !!this.heatNear(x, z, 22),
+      multiple: this.casualties.response.peak === 3
+    });
+    const phase = m.phase;
+    if (phase === "wait" || duty) return;
+    if (m.raised && (phase === "check" || phase === "ask")) this._listen(a);
+    if (worker) return;
+    a.solemn = 1;
+    if (!m.raised || m.contact && m.contact.end > this._time) return;
+    const free = this._handsFree(a);
+    if (phase === "quiet" || phase === "check" || phase === "still" || phase === "ask" ||
+        !visible && (inc.hurt || phase !== "mouth" && phase !== "freeze" && phase !== "turn")) {
+      this._look(a, L_NONE);
+      a.faceMode = FM_YAW; a.faceYaw = a.yaw;
+      if (phase === "quiet") { a.hearAt += 1.2; return; }
+      if (free) { a.react = A_ARMS_CROSSED; a.reactT = 3.6 + 2.2 * a.seed; }
+      return;
+    }
+    a.faceMode = visible ? FM_LOOK : FM_YAW;
+    if (visible) this._look(a, L_POINT, x, target, z);
+    else { this._look(a, L_NONE); a.faceYaw = a.yaw; }
+    a.reactT = (inc.hurt ? 2.1 : 4.4) + 2.45 * hash2(a.seed, ++a.grief);
+    if (!free) {
+      if (a.propL < 0 && (a.act === A_PHONE_LOW || a.act === A_DRINK) && a.propR >= 0)
+        a.react = A_COVER_MOUTH;
+      return;
+    }
+    if (phase === "down") {
+      this._look(a, L_POINT, a.x + Math.sin(a.yaw), a.y, a.z + Math.cos(a.yaw));
+      a.react = free ? A_ARMS_CROSSED : 0;
+    } else if (phase === "turn") {
+      a.react = A_TURN_AWAY; a.faceMode = FM_YAW;
+      a.faceYaw = Math.atan2(x - a.x, z - a.z) + (a.seed < .5 ? -1.67 : 1.67);
+    } else if (phase === "cry" && free) {
+      a.react = friend && a.stand < 0 && this._verge(a.x, a.z) > 2.4 &&
+        !this.careNear(a.x, a.z, 3.5) && this._roomToKneel(a) ? A_KNEES : A_SOB;
+      a.reactT = 6 + 4 * a.seed;
+    } else if (phase === "mouth" && free) a.react = A_COVER_MOUTH;
+    else if (phase === "tremble" && free) a.react = A_NERVES;
+    else if (phase === "freeze" && free) a.react = m.expressive < .56 ? A_GASP : A_HANDS_HEAD;
+    else if (phase === "watch" && free) a.react = A_ARMS_CROSSED;
   }
 
   /** Nothing in the hands and nobody on the shoulders. */
@@ -8198,7 +8452,9 @@ export class CrowdLife {
           }
         }
         if (a.reply && (a.replyWait -= dt) <= 0) this._join(a);
-        if (this._inc.on && this._inc.grade >= 2 && !a.taken && !a.cast && !a.panicStage && !a.dodge && !attached) this._grieve(a);
+        if (a.experience.contact && (a.dodge || a.panicStage || a.moving || a.taken && !a.experience.contact.released || a.experience.contact.end <= this._time)) forgetContact(a);
+        if ((this._inc.on && this._inc.grade >= 2 || this._quiet.on) && !a.taken &&
+            !a.panicStage && !a.dodge && !attached) this._witness(a, this._inc);
         if (a.gazeWait > 0) a.gazeWait -= dt; else if (a.gazeT > 0) a.gazeT -= dt;
         if (attached) {
           const h = this._actors[a.attachTo];
@@ -8727,7 +8983,8 @@ export class CrowdLife {
       const start = Math.min(1, 0.13 + scene.t / 0.37);
       const stop = a.pathI < a.pathN ? 1 : Math.min(1, 0.08 + (a.moveLen - a.moveD) / 0.32);
       a.moveD += a.speed * dt * start * stop;
-    } else a.moveD += a.panicStage === 4 && !a.dodge ? this._escapeStep(a, dt) : a.speed * dt;
+    } else if (a.dodge) a.moveD += this._dodgeDistance(a, dt);
+    else a.moveD += a.panicStage === 4 ? this._escapeStep(a, dt) : a.speed * dt;
     if (!walk) { a.routeD = -1; a.turnAhead = 0; }
     // A frame may span several waypoints. Spend the remaining distance on
     // the next segment so the gait never sees a false stop at a corner.
@@ -8777,6 +9034,7 @@ export class CrowdLife {
   }
 
   _face(a, dt) {
+    if (a.dodge === 1 && a.dodgeT < a.dodgeWait * .72) return;
     if (a.aside && a.panicStage && a.panicStage <= 5 && a.startle < .14 && !a.moving) {
       a.yaw = wrapPi(a.yaw + wrapPi(a.asideYaw - a.yaw) * (1 - Math.exp(-16 * dt)));
       return;
@@ -8961,7 +9219,11 @@ export class CrowdLife {
     for (let k = 0; k < NPOSE; k++) { tg[k] = 0; osc[k] = 0; }
     let act = a.own ? A_POSE : a.act;
     if (a.dodge && a.railSlot >= 0) act = a.moving ? A_WALK : A_DUCK;
-    else if (a.dodge) act = a.dodge === 1 ? A_LEAP : a.dodge === 2 ? A_RUN : A_HANDS_HEAD;
+    else if (a.dodge) {
+      if (a.dodge === 1) {
+        if (a.dodgeT >= a.dodgeWait * .66) act = A_LEAP;
+      } else act = a.dodge === 2 ? A_RUN : A_HANDS_HEAD;
+    }
     else if (a.panicStage) {
       switch (a.panicStage) {
         case 1:
@@ -8993,7 +9255,7 @@ export class CrowdLife {
       if (lowering < 1 || guardingRider) act = A_DUCK;
     }
     if (a.f_ground && act === A_NAP) act = A_GROUND_SIT;
-    a.speaking = act === A_TALK;
+    a.speaking = act === A_TALK || a.calling === 2;
     a.sip = a.toss = 0;
     const t = a.time;
     const s = a.seed;
@@ -9026,7 +9288,7 @@ export class CrowdLife {
     const thrust = jump || a.hop >= 0 ? celebrate(a, dt, jump) : 0;
     if (jump && a.hop < 0) act = A_CHEER;
     const phone = (act === A_PHONE || act === A_SELFIE || act === A_PHONE_LOW) && a.propR >= 0 &&
-      !a.panicStage && !a.dodge && !a.taken && this._props[a.propR].portrait;
+      !a.panicStage && !a.dodge && (!a.taken || a.calling) && this._props[a.propR].portrait;
     const folded = !friends && standing && act === A_IDLE && s < .25 && !this._vigs[a.vig]?.response;
     if (folded) act = A_ARMS_CROSSED;
     const gesture = greeting || friends && (act === A_CHEER || act === A_IDLE) ||
@@ -9164,6 +9426,15 @@ export class CrowdLife {
       case A_PHONE_LOW:
         tg[RR] = 0.55; tg[RE] = 1.45; tg[RT] = 0.4; tg[HP] = 0.55; tg[LR] = 0.3; tg[LE] = 1.2; tg[LT] = 0.4;
         if (phone) { tg[HY] = a.skinBody < 0 ? -.22 : -.13; tg[HP] = .79; }
+        if (a.calling > 1) {
+          // Speaker mode. Hold the phone below the mouth while the
+          // free arm points out access, listen, look back at the team.
+          const point = a.calling === 2 ? smooth01((a.actT - 2.2) * 1.5) * smooth01((5.1 - a.actT) * 2.2) : 0;
+          tg[RR] = .83; tg[RE] = 1.74; tg[RT] = .34; tg[RA] = .1;
+          tg[LR] = .21 + point * 1.18; tg[LE] = .55 - .34 * point; tg[LA] = .14 + .17 * point;
+          tg[HY] = a.calling === 2 ? .17 : -.15;
+          tg[HP] = a.calling === 2 ? .24 : .46;
+        }
         osc[RT] = 0.04 * Math.sin(t * 6);
         break;
       case A_SELFIE:
@@ -9559,7 +9830,7 @@ export class CrowdLife {
         if (gesture) {
           // Stack the forearms vertically. One sleeve has to pass under
           // the other before the two hands can rest on opposite biceps.
-          stackArms(tg); tg[SB] = -.05;
+          stackArms(tg, a); tg[SB] = -.05;
           if (close) {
             // Crossing both arms here forces the elbows into the glass
             // guard. Rest one arm lower and leave room to raise the other.
@@ -9575,6 +9846,14 @@ export class CrowdLife {
         osc[HY] = 0.12 * Math.sin(t * 0.9 + s * 5);
         break;
       case A_COVER_MOUTH:
+        if (a.propR >= 0 && (a.act === A_DRINK || a.act === A_PHONE_LOW)) {
+          // The empty hand comes up. Keep the drink upright and
+          // the phone down, with no item pushed into the face.
+          tg[LR] = 1.15; tg[LA] = -.22; tg[LE] = 2.17; tg[LT] = .43;
+          tg[RR] = .28; tg[RE] = a.act === A_DRINK ? 1.38 : .68; tg[RT] = .26;
+          tg[SB] = -.05; tg[HP] = .08;
+          break;
+        }
         // One hand or both over the mouth, eyes still on it
         tg[RR] = 1.15; tg[RA] = -0.25; tg[RE] = 2.2; tg[RT] = 0.66; tg[SB] = -0.05; tg[HP] = 0.08;
         if (s < 0.55) { tg[LR] = 1.15; tg[LA] = -0.22; tg[LE] = 2.17; tg[LT] = 0.64; }
@@ -9675,12 +9954,18 @@ export class CrowdLife {
         osc[SB] = 0.02 * Math.sin(t * 1.15 + s * 4);
         rate = 5;
         break;
-      case A_LEAP:
-        // Diving out of the way
-        tg[SB] = 0.72; tg[HP] = -0.2; tg[LR] = 2.1; tg[RR] = 2.0; tg[LA] = 0.25; tg[RA] = 0.3; tg[LE] = 0.35; tg[RE] = 0.4;
-        tg[HL] = 0.95; tg[KL] = 0.7; tg[HR] = -0.55; tg[KR] = 0.55; legsSet = true;
-        rate = 26;
+      case A_LEAP: {
+        // Drop the centre of gravity before the first lateral step.
+        // The moving gait takes over. A real dive has a separate fall.
+        const side = s < .5 ? 1 : -1;
+        tg[SB] = .36; tg[HP] = -.13; tg[SY] = .12 * side;
+        tg[LR] = .51 - .21 * side; tg[RR] = .51 + .21 * side;
+        tg[LA] = .31; tg[RA] = .37; tg[LE] = .93; tg[RE] = 1.08;
+        tg[HL] = .46 + .12 * side; tg[HR] = .46 - .12 * side;
+        tg[KL] = .69 + .12 * side; tg[KR] = .69 - .12 * side;
+        legsSet = true; rate = 16;
         break;
+      }
       case A_TALK: {
         if (a.sale) {
           // Give an order or acknowledge one. The seller stays behind the
@@ -10080,6 +10365,11 @@ export class CrowdLife {
       }
     }
 
+    if (act === A_RUN && a.dodge && !a.own && a.moving) {
+      const push = 1 - smooth01((a.dodgeT - a.dodgeWait) / .52);
+      tg[SB] += .23 * push;
+      tg[HP] -= .11 * push;
+    }
     if (act === A_RUN && a.panicStage === 4 && !a.dodge && !a.own && a.moving) {
       const push = 1 - smooth01(a.fleeAge / 0.72), check = a.fleeLook;
       tg[SB] += 0.21 * push + (s * 19 % 1 - 0.45) * 0.10 * G.run;
@@ -10191,7 +10481,7 @@ export class CrowdLife {
     if (departing && foldStep) {
       // The walking pose may be fading while the arms are already at
       // rest. Give the wrists time to clear each other before turning in.
-      stackArms(tg);
+      stackArms(tg, a);
       osc[SR] -= idleLean;
       const cross = smooth01((lower - .52) / .44);
       tg[LA] = mix(.13, tg[LA], cross);
@@ -10308,6 +10598,10 @@ export class CrowdLife {
       for (let c = LR; c <= RE; c++) a.gestureMemory[NPOSE + 4 + c - LR] = fin[c];
     }
     if (play) discReach(a, play, fin);
+    if (a.experience.event === this._incidentId && !a.taken && (act === A_IDLE || folded) && !this._onDuty(a) &&
+        !a.react && (this._inc.on || this._quiet.on || a.experience.stage === "relief")) {
+      bearing(a, fin, this._time, this._worker(a), folded);
+    }
     if (!a.set) this._limits(fin, act !== A_LIE && Math.abs(fin[RP]) < 0.3, !a.own || isCrew(a.role) && !a.brace && !a.exact);
     if (a.stand >= 0 && a.attachTo < 0) {
       const st = this._stands[a.stand], back = (a.x - st.ox) * st.fx + (a.z - st.oz) * st.fz;
@@ -10458,7 +10752,9 @@ export class CrowdLife {
     if (!fixed && a.gestureWrist >= 0 && act === A_POINT && side && shape === HANDS.OPEN) {
       turn = .51; bend = -.085; thumb = -.10;
     } else if (!fixed && a.gestureWrist >= 0 && act === A_ARMS_CROSSED && shape === HANDS.TUCK) {
-      turn = side ? -.51 : -.617; bend = side ? -.225 : -.294;
+      const easeOff = a.skinBody === 3 ? .55 : a.skinBody === 4 ? .79 : 1;
+      turn = (side ? -.51 : -.617) * easeOff; bend = (side ? -.225 : -.294) * easeOff;
+      if (side && a.skinBody === 3) { turn = -.72; bend = .195; }
     } else if (!fixed && !shape) {
       const G = a.tread, t = a.time, seed = a.seed;
       // The wrist trails the swing of this forearm. When the elbow stops, there is
@@ -10473,6 +10769,14 @@ export class CrowdLife {
       turn += 0.22 * forward - 0.021 * speed + 0.08 * relax;
       bend += 0.022 * speed - 0.09 * forward - 0.085 * relax;
       curl += close; tip += 1.18 * close; thumb += 0.55 * close;
+      const contact = a.experience.contact;
+      if (contact && contact.offeredAt === this._time && sign * contact.offer > 0) {
+        // A loose open palm faces the other person for just the
+        // invitation. The response does not inherit the hand shape.
+        const open = Math.abs(contact.offer);
+        turn = mix(turn, -.99, open); bend = mix(bend, .2, open);
+        curl = mix(curl, .065, open); tip = mix(tip, .095, open); thumb = mix(thumb, -.04, open);
+      }
       if (act === A_TALK && side) {
         const open = smooth01(0.5 + 0.55 * Math.sin(t * 1.9 + seed * 7 + 0.42));
         turn -= 0.88 * open; bend += 0.21 * open;
@@ -11162,7 +11466,7 @@ export class CrowdLife {
       case P_BALLOON: upright = true; oy = -0.03; break;
       case P_CUP: upright = true; oy = -0.07; oz = 0.03; break;
       case P_PHONE:
-        if (src === F_HANDR && !a.taken && p.portrait) {
+        if (src === F_HANDR && (!a.taken || a.calling) && p.portrait) {
           framePhone(a, this._palm.array, tmp);
           p.x = tmp[9]; p.y = tmp[10]; p.z = tmp[11];
           fWrite(tmp, 0, arr, o);
@@ -11384,6 +11688,9 @@ export class CrowdLife {
     r.panicIntensity = intensity;
     r.glad = this.joy; r.gladRadius = GLAD_R; r.gladX = this._clapX; r.gladZ = this._clapZ;
     r.mourn = this._mourn; r.mournRadius = this._mournR; r.mournPos = this._mournAt;
+    r.concernAge = Math.max(this._inc.hurt ? this._inc.hurtT : 0, this._quiet.on ? this._quiet.t : 0);
+    r.lossAge = this._inc.hurt > 1 ? Math.max(0, this._time - this._inc.lossAt) : 0;
+    r.lossX = this._inc.lossX; r.lossZ = this._inc.lossZ;
     r.wavePhase = this._wavePhase;
     r.waveActive = this._waveActive;
     const set = this._amb?.userData?.setCrowdReaction;

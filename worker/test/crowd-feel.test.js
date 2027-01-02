@@ -63,13 +63,30 @@ function driveThrough(R, p, v, { yaw = 0.7, before = 0.8, after = 1.2, each = nu
 }
 
 describe("diving clear", () => {
-  it("whoever sees it late throws himself aside, lands whole, and most get up unhurt", () => {
-    let dived = 0, hurt = 0, struck = 0, clear = 0, up = 0; const kinds = new Set(), P = new Person();
+  it("runs clear on early warning, except when too slow to start", () => {
+    let clear = 0, caught = 0;
     for (let n = 0; n < 60; n++) {
+      const R = rig("gp", 60 + n % 6), p = runUp(R, 30 + n % 12 * 70);
+      camera(R, p); run(R, .1);
+      const a = R.cl._care("FAN", p.x, p.y, p.z, n * 1.7, n * 17 + 1);
+      driveThrough(R, p, 14 + n % 25, { before: 1.6, off: (n % 5 - 2) * .35 });
+      const e = R.C.log.find(q => q.seed === a.seed);
+      if (!e) clear++;
+      else if (!e.dive) caught++;
+    }
+    expect(clear).toBeGreaterThan(50);
+    expect(caught).toBeGreaterThan(0);
+    expect(clear + caught).toBe(60);
+  });
+
+  it("can dive on late warning, land on the slope or still be caught in the air", () => {
+    let dived = 0, hurt = 0, struck = 0, clear = 0, up = 0, secondary = 0, unhurt = 0;
+    const kinds = new Set(), P = new Person();
+    for (let n = 0; n < 180; n++) {
       const R = rig("gp", 60 + n % 6), p = runUp(R, 30 + (n % 12) * 70); camera(R, p); run(R, 0.1);
       const a = R.cl._care("FAN", p.x, p.y, p.z, n * 1.7, n * 17 + 1), all = R.C.log;
       let last = null, jump = 0;
-      driveThrough(R, p, 14 + n % 25, { before: 1.6, off: (n % 5 - 2) * 0.35, each: () => {
+      driveThrough(R, p, 14 + n % 25, { before: .78 + n % 11 * .025, off: (n % 5 - 2) * 0.35, each: () => {
         const h = R.C._of(a); if (!h) { last = null; return; }
         const at = [h.px, h.y + h.lift, h.pz]; if (last) jump = Math.max(jump, Math.hypot(at[0] - last[0], at[1] - last[1], at[2] - last[2])); last = at;
       } });
@@ -80,12 +97,28 @@ describe("diving clear", () => {
       if (e.state > STATE.SHAKEN) { hurt++; kinds.add(e.region); }
       const h = R.C._of(a);
       if (h && h.phase === 2) { readPerson(R.cl, a, P); for (let i = 0; i < P.n; i++) { const c = P.C.subarray(i * 7, i * 7 + 7); expect(Math.min(c[1] - R.ground(c[0], c[2]), c[4] - R.ground(c[3], c[5]))).toBeGreaterThan(-0.12); expect(Math.max(c[1], c[4]) - R.ground(c[0], c[2])).toBeLessThan(0.75); } }
-      if (e.dive === 2) { run(R, 14); if (!R.C._of(a) && a.active && !a.taken) up++; }
+      // Separate what happened on landing from any subsequent
+      // contact. The original event must be intact for replay.
+      if (e.changes?.length) {
+        secondary++;
+        expect(e.changes[0].tick).toBeGreaterThanOrEqual(e.tick);
+        expect(e.changes[0].state).toBeGreaterThan(e.state);
+      } else if (e.dive === 2) {
+        unhurt++;
+        run(R, 14);
+        if (!R.C._of(a) && a.active && !a.taken) up++;
+      }
     }
     console.log(`dived ${dived}, of them hurt ${hurt}, struck ${struck}, ran clear ${clear}, up again ${up}`);
     expect(dived).toBeGreaterThan(12);
     expect(hurt).toBeGreaterThan(0); expect(hurt).toBeLessThan(dived * 0.5);
     expect(up).toBeGreaterThan(5);
+    expect(up).toBe(unhurt);
+    expect(secondary).toBeGreaterThan(0);
+    expect(secondary).toBeLessThan(dived);
+    expect(struck).toBeGreaterThan(0);
+    expect(clear).toBeGreaterThan(struck);
+    expect(kinds.size).toBeGreaterThan(1);
   });
   it("never a child, and nobody where injuries are not shown", () => {
     for (const shown of [true, false]) {
@@ -110,16 +143,39 @@ describe("what goes through them", () => {
       }
     }
   });
-  it("beside somebody who has been killed they weep, sink to their knees and pray, and one feeling gives way to the next", () => {
+  it("distinguishes waiting for news from grieving with people who knew the person", () => {
     const seen = new Set(), per = new Map();
     for (const seed of [5, 6, 7, 8]) {
       const R = rig("gp", seed), p = meadow(R, 40 + seed * 40, 6); camera(R, p, 14); run(R, 0.2);
-      for (let k = 0; k < 14; k++) { const a = k * 0.449; R.cl._care("FAN", p.x + Math.sin(a) * (9 + k % 3 * 2), NaN, p.z + Math.cos(a) * (9 + k % 3 * 2), a + Math.PI, k * 37 + seed); }
-      for (const a of R.cl._actors) if (a.active && a.i >= 70 && !a.taken) a.busy = false;
-      R.C.place(STATE.DEAD, p.x, p.z, { seed: 11, rest: true });
-      run(R, 60, () => { for (const a of R.cl._actors) if (a.active && !a.taken && a.react) { seen.add(a.react); const s = per.get(seed + ":" + a.i) || new Set(); s.add(a.react); per.set(seed + ":" + a.i, s); } });
+      const group = [];
+      for (let k = 0; k < 14; k++) {
+        const a = k * .449, r = 9 + k % 3 * 2;
+        const actor = R.cl._care("FAN", p.x + Math.sin(a) * r, NaN, p.z + Math.cos(a) * r,
+          a + Math.PI, k * 37 + seed);
+        actor.busy = false;
+        if (k < 3) group.push({ actor, seed: actor.seed, gen: actor.gen });
+      }
+      const h = R.C.place(STATE.DEAD, p.x, p.z, { seed: 11, rest: true });
+      h.friends = group;
+      let early = 0, waiting = 0, friend = 0;
+      run(R, 135, () => {
+        for (const a of R.cl._actors) if (a.active && !a.taken && a.react) {
+          if (!h.over) waiting++;
+          if (a.react === 82 || a.react === 83) {
+            if (!h.over || a.experience.news < 0) early++;
+            if (group.some(g => g.actor === a && g.gen === a.gen)) friend++;
+          }
+          seen.add(a.react);
+          const id = seed + ":" + a.i, s = per.get(id) || new Set();
+          s.add(a.react); per.set(id, s);
+        }
+      });
+      expect(h.over).toBe(true);
+      expect(waiting).toBeGreaterThan(0);
+      expect(early).toBe(0);
+      if (friend) seen.add("companion");
     }
-    for (const act of [82, 83, 86]) expect([...seen]).toContain(act); // knees, sobbing, hands folded
+    for (const act of [82, 83, 86, "companion"]) expect([...seen]).toContain(act);
     expect([...seen]).not.toContain(3); // nobody cheers
     expect([...per.values()].filter((s) => s.size > 1).length).toBeGreaterThan(5);
   });

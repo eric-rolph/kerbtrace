@@ -88,10 +88,13 @@ export class Aftermath {
   /** Somebody beside the track has been hurt (casualties.js, onHurt). */
   people(info) {
     if (!this.shown) return;
-    if (info.state >= 3) this.hurtPeople++;
+    // A later assessment updates the same person. Raise the flag
+    // when the injury first crosses the threshold.
+    const serious = info.state >= 3 && !(info.previous >= 3);
+    if (serious) this.hurtPeople++;
     if (info.dead) this.deadPeople++;
     if (info.byPlayer && info.deliberate && info.state >= 3 && !this.out.end) { this.out.end = "people"; this.endT = 0; }
-    if (info.state >= 3) this._stop(RED.people, "People have been hurt beside the track. Take it slowly back to the pits.", 2.2);
+    if (serious) this._stop(RED.people, "People have been hurt beside the track. Take it slowly back to the pits.", 2.2);
   }
 
   /**

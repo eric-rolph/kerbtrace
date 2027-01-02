@@ -103,6 +103,20 @@ describe("the others", () => {
     const a = fresh(true); a.rival(1, { v: 20, nx: 0, nz: -1, yaw: 0 }); expect(a._blow.front).toBeCloseTo(20); expect(a._blow.side).toBeCloseTo(0);
     a.rival(2, { v: 20, nx: 0, nz: -1, yaw: Math.PI / 2 }); expect(a._blow.side).toBeCloseTo(20); expect(a._blow.front).toBeCloseTo(0);
   });
+  it("counts a worsening injury once and accepts the later medical finding", () => {
+    const a = fresh(true);
+    a.people({ state: 2 });
+    expect(a.hurtPeople).toBe(0);
+    a.people({ state: 4, previous: 2 });
+    a.people({ state: 5, previous: 4 });
+    expect(a.hurtPeople).toBe(1);
+    expect(a.deadPeople).toBe(0);
+    a.people({ state: 6, previous: 5, dead: true });
+    expect(a.hurtPeople).toBe(1);
+    expect(a.deadPeople).toBe(1);
+    a.people({ state: 4 });
+    expect(a.hurtPeople).toBe(2);
+  });
   it("says that a race is only slowed down where its rules know no red flag", () => {
     const a = fresh(true), out = []; a.people({ state: 4, byPlayer: false, deliberate: false }); a.stopped = false;
     for (let t = 0; t < 4; t += 1 / 60) { const s = a.frame(1 / 60, { speed: 9 }).say; if (s) out.push(s); }
