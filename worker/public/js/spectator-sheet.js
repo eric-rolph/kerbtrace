@@ -35,7 +35,10 @@ export function drawSheet(d, w, h, rest) {
   const offer = ease((elapsed - (upper ? 4.1 : lower ? 2.65 : 2.43)) / 1.18);
   const lean = offer * ease((finish + .09 - t) / .32);
   P.set(rest);
-  P[SB] = .27 + .49 * lean;
+  // As the fold comes into reach, hinge forward. Follow it back
+  // without pulling on the edge as the arms come closer to the body.
+  const stretch = upper ? ease((.83 - t) / .32) : lower ? ease((.44 - t) / .38) : 0;
+  P[SB] = .27 + (.49 + .33 * stretch) * lean;
   P[HP] = .51 - .19 * lean;
   P[HY] = (upper ? -.47 : .39) * ease((elapsed - .6) / .94) * (1 - offer);
   P[SR] = (upper ? .035 : -.06) * lean;

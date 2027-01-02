@@ -7,6 +7,7 @@ import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
 import { Solids, _test as K } from "../public/js/casualties.js";
 import { gloveContacts } from "../public/js/crew-space.js";
+import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
 
@@ -717,6 +718,53 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("keeps feet clear of a struck fan as a neighbour stands and both teams change places", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 3.4925, 4 * s.stepH, 3 * s.stepD + .87, {});
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const h = C.hurt.find(q => q.on), person = new Person(), helper = new Person();
+    let gap = Infinity, last = 0, next = 0, steps = 0, worst = 0, exit = 0, falseAlarm = false;
+    const up = new Map(), seen = new Set();
+    run(cl, ctx, 120, () => {
+      if (h.age < 3 && cl._wreck.active) falseAlarm = true;
+      if (!h.on || !h.a.posed) return;
+      if (h.over && h.team === 4 && !exit) exit = C.time;
+      if (exit && C.time - exit > 4) return false;
+      const v = readPerson(cl, h.a, person).C;
+      for (const w of C.help) {
+        if (!w.on || !w.a.posed || w.h !== h || !(w.seat || w.rowDuty)) continue;
+        const a = w.a, r = readPerson(cl, a, helper).C;
+        // Include both shins, both knees and the toes at the end of
+        // the swing. The last step past the head used to cut across it.
+        let support = Infinity;
+        for (let i = 70; i < 112; i += 7) {
+          gap = Math.min(gap, segSeg(r, i, v, 0) - r[i+6] - v[6]);
+          support = Math.min(support, Math.min(r[i+1], r[i+4]) - a.y - r[i+6]);
+        }
+        if (w.phase === K.GO && w.k > 0 && w.k < 1) {
+          steps++;
+          worst = Math.max(worst, support);
+          if (exit && !up.has(w.rowDuty)) up.set(w.rowDuty, C.time);
+        }
+        if (w.id !== h.signs.owner || h.signs.last !== C.time) continue;
+        seen.add(w.job);
+        if (w.job === K.AID) last = C.time;
+        if (w.job === K.MEDIC && !next) next = C.time;
+      }
+    }, 1 / 30);
+    expect(seen).toEqual(new Set([K.AID, K.MEDIC]));
+    expect(falseAlarm).toBe(false);
+    expect(gap).toBeGreaterThan(.01);
+    expect(next - last).toBeGreaterThan(0);
+    expect(next - last).toBeLessThan(4.2);
+    expect(up.get("medic") - up.get("head")).toBeGreaterThan(.3);
+    expect(steps).toBeGreaterThan(100);
+    expect(worst).toBeLessThan(.025);
+    cl.reset(); cl.dispose();
+  });
+
   it("keeps a witness with the person until the handover, then carries them up the stairs", () => {
     const { cl, ctx, C, s, patient } = start();
     const h = patient(3, 2.86, 5, 1, false);
@@ -831,9 +879,21 @@ describe("CrowdLife access to occupied tiers", () => {
     const h = patient(3, 2.86, 6, 1);
     const p = new THREE.Vector3(), local = new THREE.Matrix4();
     let gap = Infinity, near = 0, far = 0, width = 0, deviation = 0;
+    let lowered = 0, carried = 0, bar = 0;
     run(cl, ctx, 140, () => {
       if (h.team === 4) return false;
       const foot = h.who[K.BEARER];
+      if (foot?.a.posed && h.bed >= 0 && (!h.row?.setDown || foot.t < 1.44)) {
+        const b = cl._props[h.bed];
+        local.fromArray(cl._propArr[b.kind], b.idx * 16);
+        // Follow the higher of the two poles with the hand that is
+        // carrying it, including the change from walking to kneeling.
+        const side = local.elements[1] > 0 ? 1 : -1;
+        p.set(side * .27, -.02, -1.08).applyMatrix4(local);
+        const f = foot.a.fr, j = side > 0 ? 57 : 69;
+        bar = Math.max(bar, Math.hypot(f[j] - p.x, f[j+1] - p.y, f[j+2] - p.z));
+        if (h.row?.setDown) lowered++; else carried++;
+      }
       if (h.row?.setDown && foot?.t > 2) {
         const b = cl._props[h.bed];
         local.fromArray(cl._propArr[b.kind], b.idx * 16);
@@ -858,6 +918,9 @@ describe("CrowdLife access to occupied tiers", () => {
         deviation = Math.max(deviation, Math.hypot(p.z + (lower ? low : high), Math.abs(p.x) - .149, p.y - .427));
       }
     }, 1 / 30);
+    expect(carried).toBeGreaterThan(90);
+    expect(lowered).toBeGreaterThan(35);
+    expect(bar).toBeLessThan(.03);
     expect(gap).toBeGreaterThan(.28);
     expect(Number.isFinite(gap)).toBe(true);
     expect(near).toBeGreaterThan(36);

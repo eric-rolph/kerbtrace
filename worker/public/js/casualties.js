@@ -342,6 +342,11 @@ export class Casualties {
     for (let k = 0; k < this._nBy; k++) { const a = this._by[k]; if (a.active && !a.taken && a.moving) this.space.body(ID_BY + k, a.x, a.z, 0.3, "walk", a.yaw); }
     for (const h of this.hurt) if (h.on) this._stepHurt(h, dt);
     for (const w of this.help) if (w.on) this._stepHelper(w, dt);
+    // Before final arm placement, after the last step along the row.
+    for (const h of this.hurt) if (h.on && h.row && h.bed >= 0 && h.phase < LOAD) {
+      const w = h.who[BEARER];
+      rowBed(this.crowd, h, w, false, w?.phase === DO);
+    }
   }
   /** What lies on them or under them follows the pose they were given this frame. */
   after(dt) {
@@ -772,7 +777,7 @@ export class Casualties {
     if (!h.marked) { s.count++; h.marked = true; }
     if (state >= s.worst) { s.worst = state; s.x = h.px; s.y = h.y; s.z = h.pz; }
     s.r = 6; s.dead ||= h.over;
-    if (state >= WALKING) C._somebodyHurt(h.px, h.y, h.pz, h.over);
+    if (state >= WALKING) C._somebodyHurt(h.px, h.y, h.pz, h.over, h.stand >= 0);
   }
 
   // While diving, zero extra lift does not mean the body is sliding.
@@ -1219,7 +1224,7 @@ export class Casualties {
     if (h.bed >= 0) {
       const B = h.who[BEARER], k = a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
       if (h.row && h.phase <= LOAD) {
-        rowBed(C, h, B, h.phase === LOAD, B?.phase === DO);
+        if (h.phase === LOAD) rowBed(C, h, B, true, false);
         return;
       }
       if (h.phase >= LOAD && h.phase !== DRAW) { // pushed under from the feet, then it carries them
@@ -1579,7 +1584,7 @@ export class Casualties {
     const working = !h.drv && !h.signs.breathing && first.phase === DO && first.k > .6;
     if (h.row) {
       if (!medic || !medic.a || Math.abs(medic.a.y - first.a.y) > .68 ||
-          Math.hypot(medic.a.x - first.a.x, medic.a.z - first.a.z) > (working ? 1.52 : 2.04)) return;
+          Math.hypot(medic.a.x - first.a.x, medic.a.z - first.a.z) > (working ? 1.02 : 1.75)) return;
       // At a bench only one side is accessible. Leave the last step
       // open until the bystander has risen and moved out of the way.
       // Everyone behind the first clinician on that stair waits too.
@@ -1590,6 +1595,7 @@ export class Casualties {
         w.yieldTo = first;
       }
       this._standBack(first);
+      first.stepUp = working && first.k > .92;
       first.mode = 7;
       return;
     }
@@ -2688,6 +2694,12 @@ export class Casualties {
     // When the replacement works from across the patient, the
     // bystander has room to set a boot down before lifting off the
     // other knee. Clearing a shared kneeling spot still takes priority.
+    if (w.h.row && w.h.over && w.service && w.job === WATCH && !w.h.unsafe && w.k === 1) {
+      // The person at the head clears the way first.
+      const wait = w.rowDuty === "medic" ? .56 : w.rowDuty === "foot" ? .23 : 0;
+      if (w.t < wait) return;
+      w.stepUp = true;
+    }
     const time = w.stepUp ? 1.24 : .9;
     w.k = Math.max(0, w.k - dt / time); a.moving = false;
     const t = (1 - w.k) * time;
@@ -2699,7 +2711,7 @@ export class Casualties {
     if (w.stepUp) {
       const step = ease(t / .3) * (1 - ease((t - .49) / .61));
       w.P[HR] += .8 * step; w.P[KR] += .13 * step;
-      w.P[SB] += .08 * step; w.P[BOB] -= .045 * step;
+      w.P[SB] += .08 * step; w.P[BOB] -= (w.h.row ? .014 : .045) * step;
     }
     if (w.rowDuty === "medic" && w.h.phase === RAISE && w.h.bagAt >= 0) {
       // Find the same handle before standing, then transfer the prop
@@ -2855,12 +2867,12 @@ export class Casualties {
   /** On the knees beside them. `e` is how far down they are. */
   _kneeling(w, h, T, e, dt) {
     const a = w.a, P = w.P, b = h.a, k = b.scale, job = w.job;
-    P.set(KNEEL);
+    P.set(h.row ? SUPPORT : KNEEL);
     const sitting = h.phase === SIT || h.phase === SITS_UP, lx = Math.cos(a.yaw), lz = -Math.sin(a.yaw), hs = Math.sin(h.yaw), hc = Math.cos(h.yaw);
     const headLeft = lx * -hs + lz * -hc > 0 ? 1 : -1, own = Math.sign((a.x - h.px) * hc - (a.z - h.pz) * hs) || 1; // which of my hands is nearer to their head; on which side of them I am
     P[HY] = headLeft * 0.35;
     if (h.over && h.row && h.team === 2 && (job === MEDIC || job === MEDIC2 || job === BEARER)) {
-      drawSheet(this, w, h, KNEEL);
+      drawSheet(this, w, h, SUPPORT);
       return;
     }
     if (h.over && h.cover > 0.2 && h.phase === LIE && h.team !== 6) { // under the sheet
@@ -2920,6 +2932,7 @@ export class Casualties {
         // Sit back a little while the other pair of shoulders is
         // moving over the chest. Keep both hands at the ears.
         P.set(HEELS); P[SB] = h.signs?.breathing === false ? .59 : .71;
+        if (h.row) P[BOB] = .055;
         P[HP] = .58; P[HY] = .036 * Math.sin(T * .44);
         const f = b.fr;
         for (let hand = 1; hand >= -1; hand -= 2) {

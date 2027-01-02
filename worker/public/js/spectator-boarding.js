@@ -38,6 +38,16 @@ function hold(w, side, x, y, z, weight, twist = .76) {
   if (weight > 0) armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, x, y, z, twist, true);
 }
 
+// One person carries the empty folded stretcher by the top rail.
+// Read the same transform that draws the litter, including its tilt
+// and the patient's scale. Let go only once its lower rail has landed.
+export function foldedGrip(w, m, j, side, weight) {
+  if (weight <= 0) return;
+  const at = i => m[j+i+12] - side * .27 * m[j+i] - .02 * m[j+i+4] - 1.08 * m[j+i+8];
+  hold(w, -side, at(0), at(1), at(2), weight, .38);
+  w.a.hands = side > 0 ? rightOnly : leftOnly;
+}
+
 // Foot placement and gait can both move the shoulder after the work
 // pose was chosen. Use the final torso of this frame for both hands.
 export function reachRails(a, torso) {

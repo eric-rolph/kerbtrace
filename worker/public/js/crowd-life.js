@@ -1367,6 +1367,7 @@ class Incident {
     this.hurtT = 0;
     this.hurt = 0;            // 1 somebody else is hurt, 2 somebody has died (lasts until the restart)
     this.awayT = 0;           // the car has been driving again for this long
+    this.inStand = false;     // a casualty report alone does not put a car among the seats
     this.wreck = false;       // rescue crews are dealing with it: wait for their word
     this.heldBarrier = false;
     this.ok = false;          // the driver is all right
@@ -3332,7 +3333,12 @@ export class CrowdLife {
     }
     if (sitting) {
       const p = a.pose;
-      p[HL] = p[HR] = 1.45; p[KL] = p[KR] = 1.5; p[SB] = .12;
+      // A neighbour has drawn their feet under the seat to stand.
+      // Extending the shins here can put a boot across the head.
+      const up = volunteer && !volunteer.calling;
+      p[HL] = p[HR] = up ? 1.08 : 1.45;
+      p[KL] = p[KR] = up ? 1.92 : 1.5;
+      p[SB] = up ? .53 : .12;
       p[LR] = p[RR] = .55; p[LE] = p[RE] = .8;
     }
     return a;
@@ -3361,9 +3367,12 @@ export class CrowdLife {
   }
   isStaff(a) { return a.role === R_VENDOR || a.role === R_SECURITY; }
   /** A bad accident with people in it: silence all round, nobody films, and everybody within reach has seen it. */
-  _somebodyHurt(x, y, z, dead) {
+  _somebodyHurt(x, y, z, dead, inStand = false) {
     const inc = this._inc, far = (inc.x - x) * (inc.x - x) + (inc.z - z) * (inc.z - z) > 60 * 60, was = inc.hurt;
-    if (!inc.on || far && !was) this._openIncident(3, x, y, z, false);
+    if (!inc.on || far && !was) {
+      this._openIncident(3, x, y, z, false);
+      inc.inStand = inStand;
+    }
     if (!was) { inc.lossAt = -1; inc.hurtT = 0; }
     if (dead && was < 2) { inc.lossAt = this._time; inc.lossX = x; inc.lossZ = z; }
     inc.hurt = Math.max(was, dead ? 2 : 1); inc.grade = 3; inc.ok = false;
@@ -5169,7 +5178,7 @@ export class CrowdLife {
     // The worst thing they see is the one they care about
     const inc = this._inc;
     const far = (inc.x - px) * (inc.x - px) + (inc.z - pz) * (inc.z - pz) > 60 * 60;
-    if (!inc.on || g > inc.grade || far || inc.ok || (inc.heldBarrier && !d.heldBarrier)) {
+    if (!inc.on || inc.inStand || g > inc.grade || far || inc.ok || (inc.heldBarrier && !d.heldBarrier)) {
       this._openIncident(g, px, py, pz, !!d.byPlayer, !!d.heldBarrier);
     }
     this._stopFun(px, pz, g === 3 ? 90 : 120);
@@ -5315,6 +5324,7 @@ export class CrowdLife {
     if (!inc.on ? !this._quiet.on : !inc.hurt && (inc.t > 20 || Math.hypot(x - inc.x, z - inc.z) > 55)) this._incidentId++;
     inc.on = true;
     inc.grade = grade;
+    inc.inStand = false;
     inc.heldBarrier = heldBarrier;
     inc.x = x; inc.y = y; inc.z = z;
     inc.t = 0;
@@ -5332,7 +5342,7 @@ export class CrowdLife {
     if (!d || !d.pos || !(d.level >= 2)) return;
     const inc = this._inc;
     const far = (inc.x - d.pos.x) * (inc.x - d.pos.x) + (inc.z - d.pos.z) * (inc.z - d.pos.z) > 60 * 60;
-    if (!inc.on || far || inc.ok) {
+    if (!inc.on || inc.inStand || far || inc.ok) {
       const y = Number.isFinite(d.pos.y) ? d.pos.y : this._ground(d.pos.x, d.pos.z, 0);
       this._signal(d.pos.x, y, d.pos.z, 265, 10, -1);
       this._openIncident(2, d.pos.x, y, d.pos.z, !!d.byPlayer, !!d.heldBarrier);
@@ -5825,7 +5835,7 @@ export class CrowdLife {
     const inc = this._inc, wreck = this._wreck;
     // A catch calls for attention without an evacuation on the spectator
     // side. Real fires, loose pieces and moving cars still get checked.
-    wreck.active = inc.on && !inc.ok && !inc.heldBarrier && (inc.wreck || inc.t < 3);
+    wreck.active = inc.on && !inc.ok && !inc.heldBarrier && (inc.wreck || !inc.inStand && inc.t < 3);
     if (wreck.active) {
       if (Math.hypot(wreck.x - inc.x, wreck.z - inc.z) > 4) wreck.gap = 0;
       wreck.x = inc.x; wreck.y = inc.y; wreck.z = inc.z;
