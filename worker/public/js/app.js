@@ -6725,10 +6725,8 @@ function orderStop(box) {
 
 // Online the key for a stop names the next tyres. Everybody stops when he likes, the crew only needs to know on what.
 function chooseOnlineTyres() {
-  const r = online?.race;
-  if (!r?.choosesTyres || r.phase !== "live" || !r.world?.pits || r.world.out[r.seat]) return;
-  r.tyres.next = { S: "M", M: "H", H: "S" }[r.tyres.next];
-  setStatus("Next stop: " + BOX_COMP_NAMES[r.tyres.next].toLowerCase());
+  const letter = online?.nextTyres();
+  if (letter) setStatus("Next stop: " + BOX_COMP_NAMES[letter].toLowerCase());
 }
 function handlePitAction(action) {
   if (action === "pitRequest" && started && online?.race) return chooseOnlineTyres();

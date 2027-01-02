@@ -3116,6 +3116,7 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 #onlinePlace { color:var(--accent) }
 #onlineRetire { font:700 15px "Titillium Web",sans-serif; padding:8px 12px; border-left:var(--rule) }
 #onlineRetire:hover { background:var(--red) }
+#onlineNext { font:600 13px var(--mono); padding:8px 10px; border-left:var(--rule); white-space:nowrap }
 #onlineRoom .netChoice { color:#fff; padding:10px 0 8px; font-size:18px }
 #onlineRoom .netDiscovery { display:flex }
 #onlineFiles { margin-top:14px; padding-top:10px; border-top:var(--rule) }
@@ -3239,7 +3240,13 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
   #grid header nav { flex:1; gap:0; justify-content:space-around }
   #grid header nav button { padding-inline:3px; font-size:14px; min-width:44px }
 }
-@media (max-width:780px) { #onlineHud { top:auto; bottom:max(6px,env(safe-area-inset-bottom)); font-size:12px; gap:6px } }
+@media (max-width:780px) {
+  #onlineHud { top:auto; bottom:max(6px,env(safe-area-inset-bottom)); font-size:12px; gap:6px }
+  /* The pedals are down there on a touch screen: the strip goes under the clock and the map. */
+  body.touch-pad #onlineHud { bottom:auto; top:calc(max(8px,env(safe-area-inset-top)) + 156px) }
+  #onlineNext { font-size:12px; padding:6px }
+}
+@media (max-width:780px) and (orientation:landscape) { body.touch-pad #onlineHud { top:max(8px,env(safe-area-inset-top)) } }
 @media (max-width:450px) { #grid header nav { gap:0 } #grid header nav button { font-size:14px; padding:0 2px } #onlineRoom { padding:16px } }
 /* On a phone held upright the strategy page needs the place of the map and of the messages */
 @media (max-width:759px) and (orientation:portrait) {
