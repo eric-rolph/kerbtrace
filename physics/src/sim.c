@@ -1058,6 +1058,12 @@ static void sExportState( void )
 // belongs to the first car; another one only gets clean tyres.
 static void sResetRoadState( Sim* sim )
 {
+	if ( g_track.road.water != NULL )
+	{
+		// Here the wetness is no condition of the session: it follows the water
+		// under the car, and starts from nothing as after a load.
+		sim->vehicle.wetness = 0.0f;
+	}
 	if ( sim->road->car != NULL )
 	{
 		road_car_reset( sim->road->car );
