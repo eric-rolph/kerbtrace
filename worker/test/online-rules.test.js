@@ -68,7 +68,7 @@ describe("the rules of a room", () => {
     expect(R.roomName(rules("sport", 3))).toBe("Sport");
     expect(R.roomName(rules("sport", 3, { damage: "light" }))).toBe("Sport, 1 change");
     expect(R.roomLines(rules("sport", 10, { damage: "light" })).map((x) => x.slice(1).join("|"))).toEqual([
-      "Length|10 laps|false", "Tyre wear|For the distance|false", "Damage|Light|true", "Grid|Mixed|false", "Pit stops|Free|false", "Driving help|Your own|false"]);
+      "Length|10 laps|false", "Tyre wear|Scaled|false", "Damage|Light|true", "Grid|Mixed|false", "Pit stops|Free|false", "Driving help|Your own|false"]);
     // A race without room for a stop, and a circuit without tyre life, do not show the rule at all
     expect(R.roomLines(rules("gp", 3), { life: false }).map((x) => x[0])).toEqual(["laps", "damage", "order", "help"]);
     expect([1, 3, 4, 7, 10].map((laps) => R.stopsOf(rules("gp", laps, { pits: "stop3" })))).toEqual([0, 0, 1, 2, 3]);
