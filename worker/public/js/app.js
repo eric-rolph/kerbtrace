@@ -4605,9 +4605,14 @@ function onAIRaceFinished(standings, red = false) {
       cdEl.classList.remove("checkered", "launch", "go");
       cdEl.style.display = "none";
     }
+    const startSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
+    // A vacancy leaves the painted box empty. The starting rank counts
+    // only cars that took the start, including for places gained.
+    const box = aiRace.playerGridSlot + 1;
+    const gridNote = aiRace.absent.length && box > startSlot ? `You started P${startSlot} from box ${box}.` : "";
     showMenu(solemn ? "Race stopped" : !out && !shortfall && myPos > 1 && myPos <= 3 ? `On the podium, P${myPos}` : headline,
       thrownOut ? ruling : out ? "Your car did not reach the flag." : red ? `The race was stopped. This is the order at that moment${ruling ? ", with the time added" : ""}. ${ruling}`.trim()
-        : [shortfall, ruling || (penSec && !myRow.served ? `With ${penSec} seconds of penalties.` : ""), myRow?.served].filter(Boolean).join(" "));
+        : [shortfall, ruling || (penSec && !myRow.served ? `The penalty added ${penSec} s.` : ""), myRow?.served, gridNote].filter(Boolean).join(" "));
     if (launchRaceBtnEl) {
       launchRaceBtnEl.hidden = !counted;
       if (counted) launchRaceBtnEl.textContent = "Back to the championship";
@@ -4620,7 +4625,6 @@ function onAIRaceFinished(standings, red = false) {
     }
     $("again").textContent = "Race again";
 
-    const startSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
     // The driver reached the flag. Keep that finish and the distance
     // driven, without granting a podium or places gained in the order.
     const result = careerRaceResult(myRow, startSlot);

@@ -241,6 +241,19 @@ describe("Race control", () => {
     expect(m.v).toBeLessThan(16);
   });
 
+  it("holds a wet launch straight but leaves room for a slowing car before the handover", () => {
+    const { m } = prepare("short", 1);
+    const p = m.you, behind = m.rows[2];
+    p.d = p.target - .8;
+    p.speed = behind.v = 3.5;
+    p.v = 2.4;
+    expect(m.joining).toBe(true);
+    expect(m._protect(behind, behind.d, behind.lat, .01, 4)).toBe(behind.lat);
+    m.front += 12;
+    expect(m.joining).toBe(true);
+    expect(m._protect(behind, behind.d, behind.lat, .01, 4)).not.toBe(behind.lat);
+  });
+
   it("keeps the outside partner clear until the return to the row is complete", () => {
     const { m } = prepare("short", 4);
     const outside = m.rows[4], inside = m.rows[5];
