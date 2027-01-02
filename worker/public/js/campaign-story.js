@@ -89,6 +89,37 @@ export const TEXT = {
   unsaid: { from: "Race engineer", kind: "rival", title: (a) => `${a.who}, asked about you`, text: [
     (a) => `A reporter asked ${a.who} about ${a.at}. The answer was that you have never said a word about it. It was not clear if that was praise.`,
     (a) => `${a.who} still talks about ${a.at}. You do not. The stewards have noticed the difference.`], on: (c) => rep(c, 1) },
+  // The rival of the season (campaign-rival.js)
+  rivalNamed: { from: "Press office", kind: "rival", title: (a) => `You and ${a.who}`, d: "quiet", text: [
+    (a) => `The papers have put two faces on one page: yours and ${a.who}. ${a.own} points against ${a.pts}. They will count every race from now on. They asked for a sentence.`,
+    (a) => `Somebody in the press room has drawn up a list with two columns. One says your name, the other ${a.who}. I have to tell them something by noon.`,
+    (a) => `Every question today was about ${a.who}. Where you brake, where ${a.who} brakes. They want it to be a story. What do we give them?`],
+    choices: [["praise", "Say something kind", (c, a) => { mood(c, a.id, -0.6); later(c, 2, "rivalSaid", { ...a, kind: 1 }); }], ["needle", "Say you are quicker", (c, a) => { mood(c, a.id, 0.7); rep(c, 1.5); later(c, 2, "rivalSaid", { ...a, kind: 0 }); }], ["quiet", "Say nothing", (c, a) => { stand(c, 1); mood(c, a.id, -0.1); }]] },
+  rivalSaid: { from: "Press office", kind: "rival", title: (a) => `${a.who} read it`, text: [
+    (a) => (a.kind ? `${a.who} was asked about your kind words and had some ready in return. The page looked almost empty without a quarrel.` : `They read your sentence out to ${a.who}. The answer was a smile, and then the visor went down. I would leave some room.`),
+    (a) => (a.kind ? `A note came over from the other garage. No text, only a drawing of two cars side by side. I think ${a.who} means it well.` : `Your sentence hangs in the other garage, printed large. The crew of ${a.who} walks past it every morning.`)] },
+  rivalUp: { from: "Race engineer", kind: "rival", title: (a) => `${a.w} to ${a.l}`, text: [
+    (a) => `Three in a row ahead of ${a.who}. Their engineer asked me how our brakes are doing. I said warm.`,
+    (a) => `${a.who} has looked at the back of your car for three races now. We should keep it clean.`] },
+  rivalDown: { from: "Race engineer", kind: "rival", title: (a) => `${a.w} to ${a.l}`, text: [
+    (a) => `Three in a row behind ${a.who}. I laid both laps on top of each other. It is not the straights. Come and see me before ${a.next}.`,
+    (a) => `${a.who} was ahead again. I have watched it from every camera. There is time in the slow bends, and nobody has to know where we found it.`] },
+  rivalLast: { from: "Race engineer", kind: "rival", title: () => "The last one", d: "race", text: [
+    (a) => `One race left, and against ${a.who} it says ${a.w} to ${a.l}. Both garages have a list with bets. How do we go into ${a.next}?`,
+    (a) => `${a.w} to ${a.l} against ${a.who}, and only ${a.next} to come. The crew wants to know if this is about them too.`],
+    choices: [["duel", "This one is for us", (c, a) => { mood(c, a.id, 0.4); c.promises.push({ k: "rival", id: a.id, at: c.abs, who: a.who }); }], ["race", "We drive our race", (c, a) => { mood(c, a.id, -0.3); stand(c, 2); }]] },
+  rivalWon: { from: "Chief mechanic", kind: "rival", title: () => "The bets", text: [
+    (a) => `You said it was for us, and you stayed ahead of ${a.who}. Somebody has framed the list. The other garage paid in cake.`,
+    (a) => `Ahead of ${a.who} when it counted. Nobody here went home before midnight.`], on: (c) => { mine(c).pit += 3; stand(c, 5); } },
+  rivalLost: { from: "Chief mechanic", kind: "rival", title: () => "The bets", text: [
+    (a) => `${a.who} was ahead. We baked the cake ourselves and carried it over. They cut it into two halves and sent one back.`,
+    (a) => `The bet went to the garage of ${a.who}. They took the money and left us the list. It hangs in the workshop, for next year.`], on: (c) => { stand(c, -1); } },
+  rivalEnd: { from: "Press office", kind: "rival", title: (a) => `${a.w} to ${a.l}, the end`, text: [
+    (a) => (a.w > a.l ? `The last page of the season shows you ahead of ${a.who}, ${a.w} to ${a.l}. They asked for a picture of you both. You are allowed to smile.` : a.w < a.l ? `The last page of the season goes to ${a.who}, ${a.l} to ${a.w}. They kept a small corner for you and called it unfinished.` : `${a.w} each. The paper printed the page with an empty line under your names and that of ${a.who}. To be continued, it says.`),
+    (a) => (a.w > a.l ? `${a.w} to ${a.l}. A parcel came from ${a.who}: a brake disc, worn to the limit, signed. I think that is a compliment.` : a.w < a.l ? `${a.l} to ${a.w} for ${a.who}. A parcel came: a brake disc, hardly worn, signed. I think that is a joke.` : `${a.w} to ${a.l} against ${a.who}. Both garages claim they won. Nobody wants to count again.`)] },
+  rivalHome: { from: "Press office", kind: "rival", title: (a) => `${a.who} moves in`, text: [
+    (a) => `All last season you were counted against ${a.who}. From today you share a garage. The seats are four metres apart. I measured it, somebody is going to ask.`,
+    (a) => `${a.who} has the locker next to yours now. Last year it was ${a.w} to ${a.l}. The crew has taken the list off the wall, for the peace.`] },
   hospital: { from: "Team doctor", kind: "rival", title: (a) => `${a.who} is in hospital`, d: "note", text: [
     (a) => `${a.who} will miss ${a.n === 1 ? "a race" : `${a.n} races`} after ${a.at}. You two touched, so people will look at what you do now. Visiting hours end at eight.`,
     (a) => `Nothing that will not heal, they say, but ${a.who} is out for ${a.n === 1 ? "one race" : `${a.n} races`}. You were part of it in ${a.at}. Will you go?`],
@@ -269,6 +300,8 @@ export function tell(c, x, name) {
     if (p.k === "order") {
       const broke = home && x.mate?.place && x.place < x.mate.place && x.mate.place - x.place <= 3 && p.id === x.mate.id;
       say(c, broke ? "orderBroken" : "orderKept", { ...someone, id: p.id, who: p.who });
+    } else if (p.k === "rival") {
+      say(c, home && (!(x.places[p.id] > 0) || x.place < x.places[p.id]) ? "rivalWon" : "rivalLost", { at, who: p.who });
     } else {
       const ahead = p.id && home && (!(x.places[p.id] > 0) || x.place < x.places[p.id]);
       const kept = p.goal === "beat" ? ahead : p.goal === "clean" ? home && !Object.keys(x.contacts).length : home && x.place <= p.place;

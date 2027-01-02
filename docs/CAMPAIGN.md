@@ -86,13 +86,15 @@ Ageing and learning, rookies from a junior list, retirements, teams that are sol
 | Twelve permanent circuits, two of every character (`tools/championship_circuits.mjs`) | with the championship |
 | Seasons, both tables, engines and gearboxes, penalties, injuries, contracts, team mate, messages with decisions, transfers (`campaign.js`) | with the championship |
 | The page between the races (`championship-page.js`) | with the championship |
+| A rival for the season with a score, decisions and a last race that counts (`campaign-rival.js`) | with the championship |
+| A paper after every round, "The Kerb" (`campaign-paper.js`), with photographs of the player's own race (`race-photos.js`) | with the championship |
 
 ## What comes after it, in this order
 
 1. **Rivals on the full physics.** Several cars on one road in the kernel, a driver with hands and feet for each of them, mistakes that come from wanting too much. Everything the championship tells about a driver then shows in how he drives.
 2. **Practice with a purpose.** Programmes of the team that find a setup and teach the tyres, and a little less to do for those who skip them.
 3. **The car you develop.** What a team builds changes drag, downforce, power and reliability of the player's car on the physics. Ranked laps keep the standard car.
-4. **Moments instead of reports.** The pictures of a message come from the replay of what it is about: the contact, the pass, the first point.
+4. **Moments instead of reports.** Begun: the paper shows the contact, the pass and the finish of the race that was driven. Still open: pictures in the messages themselves.
 5. **The garage.** The people who write the messages stand in it. Nothing there is needed to go racing.
 6. **Two careers in one championship.** A friend takes the second seat, online.
 

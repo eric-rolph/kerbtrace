@@ -3,7 +3,7 @@
 //
 // The state is plain data. Every function takes one and gives the next, the old one stays as it was. The parts:
 // campaign-people.js who drives, campaign-teams.js the cars, campaign-race.js one round, campaign-market.js contracts,
-// campaign-story.js messages.
+// campaign-story.js messages, campaign-rival.js the one driver everybody compares you with, campaign-paper.js the paper.
 
 import { ENTRY_STATES } from "./entries.js";
 import { byPoints, FASTEST_LAP_POINT, fastestFinisher, POINTS } from "./season.js";
@@ -14,6 +14,8 @@ import { announce, AREAS, byCar, carPace, develop, firstTeams, winter } from "./
 import { calendar, circuitOf, event, expectedPlace, paceAt, playerPace, seats, wearOf, workOut } from "./campaign-race.js";
 import { callers, goalFor, goalText, market, sign } from "./campaign-market.js";
 import { answer, choicesOf, say, show, tell, TEXT } from "./campaign-story.js";
+import { duelOf, measure, overWinter } from "./campaign-rival.js";
+import { noteFor } from "./campaign-paper.js";
 
 export { calendar, event, expectedPlace, workOut };
 export const ROUNDS = Object.freeze([6, 12, 24]);
@@ -238,6 +240,8 @@ function settle(c, ev, { rows, events = [], grid = null }, skipped = false) {
   for (const h of hurt) h.sub = sub(h.id);
   tell(c, { at: circuit.name, next, place: mine?.place ?? 0, state: mine?.state ?? "", why: mine?.why ?? "", due, contacts, places: Object.fromEntries([...by].map(([id, x]) => [id, x.place])), hurt: hurt.filter((h) => h.id !== PLAYER), banned,
     table, mate: mate && { id: ev.mateId, place: mate.place, out: !mate.place }, goalDone: goalDone(c) }, (id) => nameOf(c, id));
+  measure(c, { at: circuit.name, next, state: mine?.state ?? "", place: mine?.place ?? 0, places: Object.fromEntries([...by].map(([id, x]) => [id, x.place])), table });
+  c.res.at(-1).x = noteFor(c, { due, contacts, why: mine?.why ?? "", penalty: events.find((e) => e.type === "penalty")?.n ?? 0, out: list.filter((x) => x.state === "retired").map((x) => [x.id, x.why]) });
   const points = pointsOf(c, PLAYER), stop = banned.find((b) => b.id === PLAYER);
   if (c.round < c.rounds) {
     if (stop) say(c, "ban", { n: stop.n, next, sub: sub(PLAYER) ? nameOf(c, sub(PLAYER)) : "" });
@@ -277,6 +281,9 @@ export function standings(c) {
   const order = (map) => [...map.values()].map((x, i) => ({ ...x, i })).sort((a, b) => byPoints(a, b) || a.i - b.i).map(({ i: _i, ...x }, k) => ({ ...x, pos: k + 1 }));
   return { drivers: order(drivers), teams: order(teams) };
 }
+
+/** The rival of the season, or null. */
+export const duel = (c) => duelOf(c, standings(c).drivers);
 
 /** What the player can see of the own affairs: contract, parts, penalty points, standing. */
 export function affairs(c) {
@@ -333,6 +340,7 @@ export function nextSeason(before) {
   for (const g of news.gone.slice(0, 2)) say(c, "farewell", { who: g.name, age: g.age });
   if (news.moves.length) say(c, "moves", { list: news.moves.slice(0, 4).map((m) => `${m.name} ${m.fresh ? "arrives at" : "goes to"} ${teamName(m.team)}.`).join(" ") });
   if (news.how === "fallback") say(c, "fallback", { team: teamName(me.team) });
+  overWinter(c);
   say(c, news.moved ? "welcome" : "goalNew", { team: teamName(me.team), goal: goalText(me.goal, c.rounds) });
   prepare(c);
   if (c.away.player) { const sub = c.next.out.find((o) => o.id === PLAYER)?.sub; say(c, "ban", { n: BAN_AT[c.rounds], next: circuitOf(c).name, sub: sub ? nameOf(c, sub) : "" }); }

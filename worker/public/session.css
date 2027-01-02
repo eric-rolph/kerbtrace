@@ -2845,7 +2845,7 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
   nav { gap:0 }
   nav button { font-size:14px; padding:0 3px }
   #options button, #options:has(#btnSurface:not([hidden])) button { padding-inline:1px!important }
-  #options span { font-size:11px; letter-spacing:0 }
+  #options span { font-size:12px; letter-spacing:-.02em }
   #options b { font-size:13px }
   #briefing { padding-inline:9px }
   #today { gap:10px }
@@ -3020,19 +3020,19 @@ body.ai-race-mode #paintRow { flex-wrap:nowrap; width:min(520px,46vw) } body.ai-
   body:not(.ai-race-active) #dockTC:has(#delta:not(:empty)) { --slot:47px }
   #timing, body.ai-race-active #timing, #orderBox { width:150px }
   #timing { padding:5px 9px 6px }
-  .lapTop { font-size:11px; line-height:1.2 }
+  .lapTop { font-size:12px; line-height:1.15 }
   #lapTime, body.ai-race-active #lapTime { font-size:21px }
-  #sectorTimes { height:13px; margin-top:3px; font:700 10px/13px var(--mono) }
+  #sectorTimes { height:14px; margin-top:3px; font:700 12px/14px var(--mono); letter-spacing:-.06em }
   #sectorTimes:not(:has(span:not(:empty))) { display:none }
-  #nextLine, #onlineInterval { margin-top:3px; font-size:10.5px; white-space:normal }
+  #nextLine, #onlineInterval { margin-top:3px; font-size:12px; white-space:normal }
   body:not(.ai-race-active) :is(#comparison:has(#delta:not(:empty)),#cornerCue), #comparison:has(#deltaLabel:not(:empty)) { min-width:0 }
   #comparison:has(#delta:not(:empty)), #comparison:has(#deltaLabel:not(:empty)) { padding:2px 12px 4px }
   #delta { font-size:20px } #deltaBar { width:112px; height:4px; margin:1px auto 2px }
-  #deltaLabel { font-size:10px; line-height:1.2; letter-spacing:.02em } #deltaPred { display:none }
+  #deltaLabel { font-size:12px; line-height:1.2; letter-spacing:.02em } #deltaPred { display:none }
   #cornerCue { min-width:0; gap:12px; padding:3px 11px 3px 9px }
   #dockTC > #cornerCue { margin-top:4px }
   #cornerCue svg { width:20px; height:20px } #cornerCue b { font-size:14px } #cornerCue #cueDistance { font-size:16px }
-  #cornerCue #cueSpeed, #cornerCue #cueAction, #cornerCue.brakeNow #cueAction { font-size:11px; margin-top:1px }
+  #cornerCue #cueSpeed, #cornerCue #cueAction, #cornerCue.brakeNow #cueAction { font-size:12px; margin-top:1px }
   #hint { padding:5px 6px 5px 12px; gap:10px } #hint p { font-size:14px } #offTrack { padding:4px 12px; font-size:14px }
   #howDrive, #howDrive.big { bottom:57% } #howDrive.big .keyLine { font-size:16px }
   .racing #status { left:max(10px,env(safe-area-inset-left)); top:calc(112px*var(--hud,1)); bottom:auto; transform:none; max-width:30vw; padding:5px 10px; font-size:13px; line-height:1.3; text-align:left }
