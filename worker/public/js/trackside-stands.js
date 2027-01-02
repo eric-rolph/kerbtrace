@@ -7,6 +7,8 @@ import { fenceMaterial } from "./trackside-steel.js";
 import { boardDents, circuitClock } from "./trackside-signs.js";
 import { tracksideTexture } from "./trackside-tex.js";
 import { paintPlates } from "./trackside-things.js";
+import { designOf, hashOf, venueFrame, STEP_D, STEP_H } from "./stand-cover.js";
+export { designOf };
 
 const VENUE_CELL = 190; // metres: one merged mesh per material and map square
 const LIGHT_CELL = 570; // for kinds with so few triangles that a draw call costs more than drawing them all
@@ -367,37 +369,11 @@ if (vHurt.x > 0.02) {
 }
 
 /** World frame of a stand, bank or rail area (x along its front, z away from the road). */
-function venueFrame(def) {
-  const l = Math.hypot(def.sh[0], def.sh[2]) || 1;
-  const f = [(def.sh[0] * def.out) / l, (def.sh[2] * def.out) / l];
-  return { o: def.base, r: [f[1], -f[0]], f };
-}
-
-const STEP_H = 0.49, STEP_D = 1.06; // the crowd sits by these
 // A finish is the alpha of the vertex colour: bare zinc, paint, or dark glass
 const ZINC = { metal: 1 }, PAINT = { metal: 0 }, GLASS = { metal: 0.25 };
 const PLANK = 0xf2f3f2, TREAD = 0xd9dbda, SHEET = 0xb4b8b8, PALE = 0xd3d4d0, WHITE = 0xffffff, PANE = 0x2b3338, FRAME = 0x565c60;
 /** Colours of roof edges and rear sheets. Most stands are plain. */
 const TRIMS = [0xc9ccca, 0x32597d, 0xc9ccca, 0x8f3a2e, 0x4b5155, 0x3a6450];
-const hashOf = (a, b = 0) => { const x = Math.sin(a * 12.9898 + b * 78.233 + 4.1) * 43758.5453; return x - Math.floor(x); };
-
-/**
- * What a stand is built like follows from its size and place:
- * hall     concrete, a glazed club behind the top row, floors with windows at the back, a deep flat roof
- * frame    steel rakers on columns, open underneath, a sheet roof on tapered beams
- * canvas   the same frame, low sides, a white fabric roof over arches
- * scaffold a temporary stand of tubes and decks, tarpaulins at the back, no more roof than it needs
- * timber   a few rows of planks without a roof
- */
-export function designOf(sd, city = false) {
-  if (sd.isMain) return "hall";
-  if (sd.roof === false) return "timber";
-  const pick = hashOf((sd.id >> 1) + sd.tiers, Math.round(sd.base[0]) % 7);
-  if (city) return pick < 0.55 ? "scaffold" : pick < 0.8 ? "canvas" : "frame";
-  if (sd.kind !== "terrace") return sd.L > 40 || pick < 0.5 ? "frame" : "canvas";
-  return pick < 0.45 ? "scaffold" : pick < 0.86 ? "frame" : "canvas";
-}
-
 /** Everything of a stand but its front panels. s = { sd, L, tiers, depth, topY, skirt, segs, ground, trim, venueName }. */
 function drawStand(vb, fr, s, design) {
   const { L, tiers, depth, topY, skirt, segs } = s, solid = design === "hall", wood = design === "timber";

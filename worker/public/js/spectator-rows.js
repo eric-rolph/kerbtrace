@@ -1,0 +1,272 @@
+// Access from a stand's upper concourse. The floor used by the public
+// teams by the fence is several metres below the higher rows. Use the
+// same treads, landings and half steps as the people in these seats.
+
+import { stairWalk } from "./aisle-walk.js";
+
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const along = (s, x, z) => (x - s.ox) * s.rx + (z - s.oz) * s.rz;
+const depth = (s, x, z) => (x - s.ox) * s.fx + (z - s.oz) * s.fz;
+const tier = (s, y) => clamp(Math.round((y - s.oy) / s.stepH) - 1, 0, s.tiers - 1);
+const floor = (s, i) => s.oy + (i + 1) * s.stepH;
+const landing = (s, i) => i * s.stepD + .34;
+
+function aisle(s, x, sign = 0) {
+  let best = NaN, cost = Infinity;
+  for (const a of s.aisleXs) {
+    const score = Math.abs(a - x) + (sign * (a - x) < -.15 ? s.L : 0);
+    if (score < cost) { cost = score; best = a; }
+  }
+  return best;
+}
+
+// Keep the landing between the front edge and the seat backs. At
+// an end seat the hard end wall stops the fall. Apply the small
+// correction during the fall, never when the carriers take the weight.
+export function landInRow(C, h, x, z, time) {
+  const s = C._stands[h.stand], i = tier(s, h.y);
+  const u = along(s, x, z), end = Math.max(0, s.L / 2 - .42 - h.a.scale * 1.47);
+  const du = clamp(u, -end, end) - u;
+  const dv = clamp(landing(s, i) - depth(s, x, z), -.5, .5);
+  h.adjX = (s.rx * du + s.fx * dv) / time;
+  h.adjZ = (s.rz * du + s.fz * dv) / time;
+}
+
+// Fix the working row once the fall has ended. Keep the choice through
+// the handover, including the turn when the leading end changes level.
+export function rowPlan(C, h) {
+  if (h.row) return h.row;
+  const s = C._stands[h.stand];
+  if (!s?.aisleXs?.length) return null;
+  const i = tier(s, h.y), x = along(s, h.px, h.pz);
+  const feet = Math.sin(h.yaw) * s.rx + Math.cos(h.yaw) * s.rz > 0 ? 1 : -1;
+  const turn = s.tiers - i > 3 ? 1 : -1;
+  const head = aisle(s, x, -feet), foot = aisle(s, x, feet);
+  // Start with the head uphill where two approaches are available.
+  const to = turn > 0 ? head : foot;
+  const exit = to < x ? -1 : 1;
+  const ud = C._amb?.userData, system = ud?.crowdSystem;
+  const close = system?.reserveRow?.(s, {
+    floor: floor(s, i), focus: h,
+    split: along(s, h.e?.x ?? h.px, h.e?.z ?? h.pz),
+    lo: Math.min(head - .86, foot - .86, x - 2.35),
+    hi: Math.max(head + .86, foot + .86, x + 2.35),
+  });
+  const release = system?.reserveRow && ud.raceDayWorld?.stairs?.reserve(s, { i, head, foot }, system);
+  return h.row = { s, i, x, feet, to, exit, turn, head, foot,
+    release() { close?.(); release?.(); },
+  };
+}
+
+export function rowTeam(d, h, medic, second, bearer) {
+  const C = d.crowd, row = rowPlan(C, h);
+  if (!row) return false;
+  const { s, head, foot } = row, top = s.tiers - 1;
+  const at = [], p = {};
+  for (const job of [medic, second, bearer]) {
+    const x = job === bearer ? foot : head;
+    // Beyond the outer aisle everyone comes from one side. Send
+    // the person who must go furthest first, then the lead medic.
+    const oneSide = foot === head;
+    const far = (foot - row.x) * row.feet > 0 ? second : bearer;
+    const rank = oneSide ? job === far ? 0 : job === medic ? 1 : 2 : job === second ? 1 : 0;
+    const first = Math.sign(row.x - x) * .315;
+    const lane = oneSide ? (rank === 2 ? 0 : rank ? -first : first)
+      : job === second ? -first : job === medic ? first : 0;
+    // Start the two people using the same stair on opposite sides of
+    // the landing. The bag goes first, with room to start down.
+    const z = top * s.stepD + (oneSide ? (rank === 2 ? .78 : .24) : job === medic ? .21 : .54);
+    C._standPt(h.stand, x + lane, (top + 1) * s.stepH, z, p);
+    const a = C._care(job === bearer ? "MARSHAL" : "MEDIC", p.x, p.y, p.z,
+      Math.atan2(-s.fx, -s.fz), 931 + h.slot * 37 + job);
+    if (a) {
+      a.stand = h.stand;
+      const w = d._record(h, job, a, true);
+      if (w) {
+        at.push(w);
+        w.rowWait = rank * (oneSide ? 2.49 : 1.83);
+        if (job === medic) { C._handProp(a, d.props.BAG, false); w.bag = a.propR; }
+        continue;
+      }
+      C._giveBack(a, true);
+    }
+    break;
+  }
+  if (at.length === 3) h.bed = C._allocProp(d.kitKind, -1, 0, d.kits.STRETCHER);
+  if (h.bed < 0) {
+    for (const w of at) d._drop(w, true);
+    return false;
+  }
+  h.team = 1; h.cared = 0;
+  return true;
+}
+
+export function rowSpot(w, who, raise) {
+  const h = w.h, r = h.row, { s, i, x, feet } = r, k = h.a.scale;
+  const limit = s.L / 2 - .33;
+  let walk, work, z = landing(s, i);
+  if (who === "head") {
+    walk = x - feet * 1.42 * k;
+    work = x - feet * (raise ? 1.42 : 1.21) * k;
+  } else if (who === "foot") {
+    walk = x + feet * (raise ? 1.29 : 1.56) * k;
+    work = x + feet * (raise ? 1.29 : 1.39) * k;
+  } else if (who === "medic") {
+    walk = work = x - feet * .37 * k;
+    z += .265;
+  } else {
+    const side = Math.sign(along(s, w.a.x, w.a.z) - x) || -feet;
+    walk = work = x + side * (who === "watch" ? 2.52 + w.u : 1.65) * k;
+    if (who === "watch" && h.team && !h.over) {
+      if (w.service) {
+        // Step back to the bench until both carriers have passed.
+        walk = work = along(s, w.a.x, w.a.z);
+        z += .56;
+      } else walk = work = x - r.exit * (1.99 + .72 * w.u);
+    }
+  }
+  walk = clamp(walk, -limit, limit); work = clamp(work, -limit, limit);
+  const put = (a, b, u) => {
+    w[a] = s.ox + s.rx * u + s.fx * z;
+    w[b] = s.oz + s.rz * u + s.fz * z;
+  };
+  put("gx", "gz", walk); put("kx", "kz", work);
+  w.rowFloor = i;
+  w.gyaw = raise && (who === "foot" || who === "head") ? Math.atan2(r.exit * r.turn * s.rx, r.exit * r.turn * s.rz)
+    : Math.atan2(h.px - w.kx, h.pz - w.kz);
+}
+
+export function leadFromRow(C, h) {
+  const r = rowPlan(C, h);
+  if (!r) return false;
+  const p = C._aislePt(h.stand, r.to, r.s.tiers - 1, 0, {});
+  h.ex = p.x; h.ez = p.z; h.rowFloor = r.s.tiers - 1;
+  return true;
+}
+
+// Only a change of level uses an aisle. Reach the landing first,
+// descend on the actual steps, then turn and walk down the footwell.
+// Start each separate leg at zero progress so stairWalk can own it.
+export function walkRow(d, w, dt) {
+  const a = w.a, C = d.crowd, s = C._stands[a.stand];
+  if (w.rowWait > 0) {
+    w.rowWait -= dt; a.moving = false; return false;
+  }
+  let route = w.route;
+  if (!route || route.x !== w.gx || route.z !== w.gz || route.i !== w.rowFloor) {
+    const i = tier(s, a.y), end = w.rowFloor ?? i;
+    const start = along(s, a.x, a.z), x = along(s, w.gx, w.gz);
+    const lane = aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x);
+    const points = [];
+    if (i !== end) {
+      const side = clamp(start - lane, -.28, .28);
+      const at = lane + (Math.abs(start - lane) < .38 ? side : 0);
+      const here = depth(s, a.x, a.z) - i * s.stepD;
+      if (Math.abs(start - at) > .02 || here < .18 || here > .58)
+        points.push(C._standPt(a.stand, at, (i + 1) * s.stepH, landing(s, i), {}));
+      points.push(C._standPt(a.stand, at, (end + 1) * s.stepH, landing(s, end), {}));
+    }
+    points.push({ x: w.gx, y: floor(s, end), z: w.gz });
+    route = w.route = { x: w.gx, z: w.gz, i: w.rowFloor, points, n: 0 };
+    a.moving = false; a.f_delay = 0;
+  }
+  while (!a.moving && route.n < route.points.length) {
+    const p = route.points[route.n++];
+    const stairs = Math.abs(p.y - a.y) > .10;
+    C._moveTo(a, p.x, p.y, p.z, Math.min(stairs ? 1.02 : 1.32, w.v));
+  }
+  if (a.moving) {
+    const target = Math.atan2(a.tx - a.x, a.tz - a.z);
+    const angle = wrap(target - a.yaw);
+    a.yaw = wrap(a.yaw + clamp(angle, -3.9 * dt, 3.9 * dt));
+    if (Math.abs(angle) < .86) C._move(a, dt);
+  }
+  d.space.body(w.id, a.x, a.z, .31);
+  const done = !a.moving && route.n >= route.points.length;
+  if (done) { w.route = null; a.tread.flight = null; }
+  return done;
+}
+
+// The carriers have a fixed distance between them in three dimensions.
+// In the turn, one climbs a step while the other still moves along the
+// row. Start close to the top by turning down and backing into position,
+// so no one has to step through the wall beside the exit.
+function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+function flight(a, r, from) {
+  const { s, to } = r, top = s.tiers - 1;
+  return stairWalk({
+    stand: a.stand, speed: .77, scale: a.scale, seed: a.seed, tread: a.tread,
+    sx: s.ox + to * s.rx + landing(s, from) * s.fx,
+    sy: floor(s, from), sz: s.oz + to * s.rz + landing(s, from) * s.fz,
+    tx: s.ox + to * s.rx + landing(s, top) * s.fx,
+    ty: floor(s, top), tz: s.oz + to * s.rz + landing(s, top) * s.fz,
+  }, s);
+}
+
+function carrier(d, w, r, x, z, y, yaw, path, dt) {
+  const s = r.s, a = w.a;
+  const px = s.ox + x * s.rx + z * s.fx, pz = s.oz + x * s.rz + z * s.fz;
+  a.speed = Math.hypot(px - a.x, pz - a.z) / Math.max(.0001, dt);
+  a.moving = a.speed > .03;
+  a.x = px; a.y = y; a.z = pz;
+  a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -3 * dt, 3 * dt));
+  const g = a.tread;
+  if (path && Math.abs(x - r.to) < .06 && z <= path.d1 && z >= path.d0) {
+    g.flight = path;
+    const u = clamp((z - path.d0) / s.stepD * 2, 0, path.n);
+    path.step = u + .5 * clamp(2 * u, 0, 1) + .5 * clamp(1 + 2 * (u - path.n), 0, 1);
+  } else g.flight = null;
+  // Gait samples this actor's local floor along the current segment.
+  a.moveLen = 0;
+  d.space.body(w.id, a.x, a.z, .31);
+  d.space.rank(w.id, 7);
+}
+
+export function carryRow(d, h, head, foot, dt) {
+  const r = h.row, { s, i, to, exit, turn } = r, k = h.a.scale;
+  const lead = h.back ? head : foot, tail = h.back ? foot : head;
+  const length = 2.71 * k, slope = s.stepH / s.stepD;
+  const run = length / Math.hypot(1, slope);
+  const start = landing(s, i), end = landing(s, s.tiers - 1);
+  if (!r.carry) {
+    const x = along(s, lead.a.x, lead.a.z);
+    const from = turn < 0 ? Math.max(0, i - 3) : i;
+    r.carry = { x, time: .8 + Math.abs(x - to) / .96, first: flight(lead.a, r, from),
+      last: flight(tail.a, r, from) };
+  }
+  const b = r.carry;
+  const corner = 2 + length / .58;
+  const t = h.t - b.time, bend = Math.PI * .5 * ease(t / corner);
+  const after = Math.max(0, t - corner), advance = .71 * after * ease(after / 1.1);
+  const across = b.x + (to - b.x) * ease(h.t / b.time);
+  const z = start + advance, high = end + .64;
+  const fz = z + turn * run * Math.sin(bend);
+  const fx = across, tx = fx - exit * length * Math.cos(bend);
+  const fy = z => floor(s, i) + (Math.min(end, z) - start) * slope;
+  // When one end reaches the level concourse, the other can still be
+  // lower on the stair. Allow the front operator to walk on under cover.
+  const behind = Math.min(fz, z);
+  const rise = fy(behind + run) - fy(behind);
+  const extra = after ? Math.sqrt(Math.max(0, length * length - rise * rise)) - run : 0;
+  const frontZ = fz + (turn > 0 ? extra : 0), backZ = z + (turn < 0 ? extra : 0);
+  const acrossYaw = Math.atan2(exit * turn * s.rx, exit * turn * s.rz), up = Math.atan2(s.fx, s.fz);
+  const angle = wrap(up - acrossYaw);
+  const facing = acrossYaw + angle * ease(t / corner);
+  const first = facing + clamp(wrap(up - facing), -.28, .28) * ease((t + .41) / 1.65);
+  carrier(d, lead, r, fx, frontZ, fy(frontZ), first, t > 0 ? b.first : null, dt);
+  carrier(d, tail, r, tx, backZ, fy(backZ), facing, t > 0 ? b.last : null, dt);
+  const M = head.a, B = foot.a;
+  const dx = B.x - M.x, dz = B.z - M.z;
+  h.yaw = Math.atan2(dx, dz);
+  h.pitch = Math.atan2(M.y - B.y, Math.hypot(dx, dz));
+  h.px = M.x + dx * (1.42 / 2.71);
+  h.pz = M.z + dz * (1.42 / 2.71);
+  // Lift above the end of the rail before passing over it, then lower
+  // the grips for the climb once the stretcher is inside the rails.
+  const lift = ease((t + 1.4) / 2.25) * (1 - ease((t - corner + .62) / 1.51));
+  r.lift = lift;
+  h.lift = .8; h.roll = 0;
+  h.y = .5 * (M.y + B.y + .918 * (M.scale + B.scale)) - .92 * k * Math.sin(h.pitch) - h.lift + .49 * lift;
+  return behind > high;
+}

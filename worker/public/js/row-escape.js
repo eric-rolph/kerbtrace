@@ -1,6 +1,8 @@
 // A gap follows an errant car, sometimes by several metres between
 // pictures. A person keeps the side they chose, takes a step and brakes.
 // Work only on the affected venues. No per-seat clock on an ordinary lap.
+import { notice } from "./stand-witness.js";
+
 export const ROW_SLOTS = 8192;
 export const STEP_WIDTH = 256;
 const STRIDE = 8;
@@ -15,6 +17,7 @@ export class RowEscape {
     this.counts = [];
     this.active = 0;
     this.pages = new Map();
+    this.routes = new Map();
     this.neighbours = new WeakMap();
   }
 
@@ -37,20 +40,88 @@ export class RowEscape {
   }
 
   reset() {
-    this.pages.clear(); this.neighbours = new WeakMap();
+    this.routes.clear(); this.pages.clear(); this.neighbours = new WeakMap();
     this.active = 0;
+  }
+
+  shift(v, i) {
+    return this.pages.get(v)?.data[i * STRIDE] || 0;
+  }
+
+  // Keep all other positions and clocks when a body is promoted to
+  // the foreground, but do not make a neighbour wait for an empty seat.
+  occupancy(v) {
+    this.neighbours.delete(v);
+    const page = this.pages.get(v);
+    if (page) {
+      const next = this._page(v);
+      next.data = page.data;
+      next.look = page.look;
+      this.pages.set(v, next);
+      this.neighbours.set(v, next);
+    }
+  }
+
+  // A team needs a continuous path to the aisle on one tier. Rebuild
+  // only when a route opens or closes. An active car can still take
+  // priority, and a second patient can share part of the same passage.
+  reserve(v, path, on) {
+    const before = this.routes.get(v) || [];
+    if (before.includes(path) === on) return;
+    const routes = on ? before.concat(path) : before.filter(r => r !== path);
+    if (routes.length) this.routes.set(v, routes);
+    else this.routes.delete(v);
+  }
+
+  _space(v, page, routes) {
+    const { order, gaps } = page, r = v.array, size = this.size;
+    const offset = new Float32Array(v.count);
+    for (let i = 0; i < order.length;) {
+      let end = i + 1;
+      while (end < order.length && gaps[end] !== Infinity) end++;
+      const y = r[order[i] * size + 1];
+      const paths = routes.filter(q => Math.abs(q.floor - y) < .08).sort((a, b) => a.lo - b.lo);
+      for (let p = 0; p < paths.length; p++) {
+        // Join adjacent sections, but do not empty a whole tier just
+        // because two people yield on different stairs.
+        const lo = paths[p].lo;
+        let split = paths[p].split;
+        let hi = paths[p].hi;
+        while (p + 1 < paths.length && paths[p + 1].lo < hi + .54) {
+          hi = Math.max(hi, paths[++p].hi);
+          split ??= paths[p].split;
+        }
+        // Move away from the fallen person, never across them. Use the room
+        // left after the neighbouring shoulders and a little space.
+        let j = i;
+        while (j < end && r[order[j] * size + 13] < (split ?? .5 * (lo + hi))) j++;
+        let move = j > i ? lo - r[order[j - 1] * size + 13] : 0;
+        for (let l = j - 1; l >= i && move < 0; --l) {
+          offset[order[l]] = Math.min(offset[order[l]], move);
+          move += Math.max(0, gaps[l] - .047);
+        }
+        move = j < end ? hi - r[order[j] * size + 13] : 0;
+        for (let l = j; l < end && move > 0; ++l) {
+          offset[order[l]] = Math.max(offset[order[l]], move);
+          if (l + 1 < end) move -= Math.max(0, gaps[l + 1] - .047);
+        }
+      }
+      i = end;
+    }
+    return offset;
   }
 
   update(venues, circles, dt) {
     const alarm = circles.some(s => s.w > .004 && s.z > .1);
-    if (!alarm && !this.active) return;
+    if (!alarm && !this.active && !this.routes.size) return;
     const counts = this.counts;
     let n = counts.length;
     for (const v of venues) {
+      const routes = this.routes.get(v);
       let page = this.pages.get(v);
       if (!page) {
-        if (!alarm || !v.count || !circles.some(s => s.w > .004 &&
-            (s.x - v.x) ** 2 + (s.y - v.z) ** 2 <= (v.r + 3.4 * s.z + 1) ** 2)) continue;
+        if (!v.count || !routes && (!alarm || !circles.some(s => s.w > .004 &&
+            (s.x - v.x) ** 2 + (s.y - v.z) ** 2 <= (v.r + 3.4 * s.z + 1) ** 2))) continue;
         // A gap can remain close to the venue without reaching a
         // single seat. Sort only once, including on such a near miss.
         page = this.neighbours.get(v);
@@ -60,10 +131,17 @@ export class RowEscape {
         }
         this.pages.set(v, page);
       }
-      if (!this._move(v, page, circles, dt)) { this.pages.delete(v); continue; }
+      if (page.routes !== routes) {
+        page.routes = routes;
+        const calls = routes?.filter(q => q.focus);
+        page.calls = calls?.length ? calls : null;
+        page.path = routes ? this._space(v, page, routes) : null;
+      }
+      const moving = this._move(v, page, circles, dt);
+      if (!notice(v, page, dt, this.flags, this.size, STRIDE) && !moving) { this.pages.delete(v); continue; }
       // A section may span two draw batches. Size for the full range
       // of seat numbers even when only one batch is moving.
-      for (const b of page.blocks) n += counts[b] || 0;
+      for (const b of page.blocks) n += (counts[b] || 0) * (page.look ? 2 : 1);
     }
     this.active = this.pages.size;
     if (!this.active) return;
@@ -78,9 +156,9 @@ export class RowEscape {
       tex.image = { data: new Float32Array(STEP_WIDTH * height * 4), width: STEP_WIDTH, height };
     }
     const data = tex.image.data;
-    data.fill(0, 0, counts.length * 4);
+    data.fill(0, 0, n * 4);
     let next = counts.length;
-    for (const [v, { data: a }] of this.pages) {
+    for (const [v, { data: a, look }] of this.pages) {
       for (let i = 0, o = 0, k = 0; i < v.count; i++, o += this.size, k += STRIDE) {
         const key = -v.array[o + 14], block = Math.floor(key) - 1;
         const slot = (key - Math.floor(key)) * ROW_SLOTS;
@@ -88,6 +166,15 @@ export class RowEscape {
         if (!data[4 * block]) {
           data[4 * block] = next;
           next += counts[block];
+        }
+        // The second header component addresses an optional page for
+        // nearby witnesses. Blocks shared by two venues only reserve once.
+        if (look) {
+          const h = 4 * block + 1;
+          if (!data[h]) { data[h] = next; next += counts[block]; }
+          const at = 4 * (data[h] + slot - 1), j = 4 * i;
+          data[at] = look[j]; data[at + 1] = look[j + 1];
+          data[at + 2] = look[j + 2]; data[at + 3] = look[j + 3];
         }
         const p = 4 * (data[4 * block] + slot - 1);
         data[p] = a[k]; data[p + 1] = a[k + 1];
@@ -130,7 +217,7 @@ export class RowEscape {
     return { order, gaps, blocks, array: r, count: v.count, data: new Float32Array(STRIDE * v.count) };
   }
 
-  _move(v, { order, gaps, data: a }, circles, dt) {
+  _move(v, { order, gaps, data: a, path }, circles, dt) {
     const F = this.flags, r = v.array;
     const rx = -Math.cos(v.v.yaw), rz = Math.sin(v.v.yaw);
     let any = false;
@@ -156,7 +243,8 @@ export class RowEscape {
         if (d <= Math.abs(wanted)) continue;
         wanted = along < 0 ? -d : d;
       }
-      if (!wanted && !age && !pos) continue;
+      const lane = path && path[i];
+      if (!lane && !wanted && !age && !pos) continue;
       const delay = .14 + .18 * fract(seed * 57.31) + (fl & 1 ? 0 : .08);
       age += dt;
       if (wanted) {
@@ -165,15 +253,17 @@ export class RowEscape {
         if (!goal) goal = pos ? Math.sign(pos) * Math.abs(wanted) : wanted;
         else if (Math.abs(wanted) > Math.abs(goal)) goal = Math.sign(goal) * Math.abs(wanted);
         stay = .68 + .47 * fract(seed * 31.73);
+      } else if (lane) {
+        goal = lane; stay = .74;
       } else {
         stay = Math.max(0, stay - dt);
         if (!stay) goal = 0;
       }
-      const limit = goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
+      const limit = lane && !wanted ? 1.17 : goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
       const step = limit * clamp(age - delay, 0, dt);
       const next = a[k + 6];
       a[k + 7] = next + clamp(goal - next, -step, step);
-      const guard = age > .68 * delay && stay && Math.abs(pos) < .34 ? 1 : 0;
+      const guard = age > .68 * delay && stay && (!lane || wanted) && Math.abs(pos) < .34 ? 1 : 0;
       brace += clamp(guard - brace, -3.1 * dt, 6.4 * dt);
       a[k + 2] = goal; a[k + 3] = age; a[k + 4] = stay; a[k + 5] = brace;
     }

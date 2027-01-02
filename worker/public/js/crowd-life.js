@@ -3223,7 +3223,7 @@ export class CrowdLife {
   /** A predicted centre line alone is no reason to jump through a fence.
    * The same low section of the body tests cover for an actual strike. */
   _shielded(c, x, z) {
-    return this.casualties.solids.blocksFlight(c.x, c.y + 0.1, c.z, x, c.y + 0.1, z);
+    return this.casualties.solids.blocksCar(c.x, c.y + 0.1, c.z, x, c.y + 0.1, z);
   }
 
   /** Is somebody standing there about to be, or being, driven over at this very moment? */
@@ -3293,6 +3293,45 @@ export class CrowdLife {
     this._variant = variant; this._noHelmet = r === R_MEDIC;
     this._enter(a, r, x, y, z, yaw, null);
     this._rs = rs; this._variant = -1; this._noHelmet = false;
+    return a;
+  }
+  /** Continue the person in this seat, with the same height and
+   * clothing, in the jointed cast. Keep the empty seat in the stand. */
+  _fromSeat(si, seat, x, y, z, sitting) {
+    const st = this._stands[si], system = this._amb?.userData?.crowdSystem;
+    if (!st || !system?.takeSeat) return null;
+    const a = this._care("FAN", x, y, z, st.trackYaw, 701 + si * 8192 + seat);
+    if (!a) return null;
+    const q = system.takeSeat(st, seat);
+    if (!q) { this._freeActor(a); return null; }
+    a.stand = si; a.scale = q.scale; a.seed = q.seed;
+    if (a.capProp >= 0) { this._freeProp(this._props[a.capProp]); a.capProp = -1; }
+    // Same packed colour conversion as cUnpack in the seat shader.
+    const pal = new Float32Array(15);
+    q.colours.forEach((c, k) => {
+      for (let n = 0; n < 3; ++n) pal[k * 3 + n] = ((c >> (16 - n * 8) & 255) / 255) ** 2;
+    });
+    const i = a.mi;
+    this._setColor(this._body[M_TORSO], i, pal, 0);
+    this._setColor(this._body[M_PELVIS], i, pal, 2);
+    this._setColor(this._body[M_HEAD], i, pal, 3);
+    this._setColor(this._body[M_HAIR], i, pal, 4);
+    this._setTrim(M_TORSO, i, pal, 1, 0);
+    this._setTrim(M_PELVIS, i, pal, 1, 0);
+    this._setTrim(M_HEAD, i, this._palMisc, 4, +q.glasses);
+    for (let j = i * 2; j < i * 2 + 2; ++j) {
+      this._setColor(this._body[M_UARM], j, pal, 0);
+      this._setColor(this._body[M_FARM], j, pal, q.sleeves ? 0 : 3);
+      this._setColor(this._body[M_THIGH], j, pal, 2);
+      this._setColor(this._body[M_SHIN], j, pal, q.shorts ? 3 : 2);
+      this._setTrim(M_UARM, j, pal, 1, 0);
+      this._setTrim(M_FARM, j, pal, 3, 0);
+    }
+    if (sitting) {
+      const p = a.pose;
+      p[HL] = p[HR] = 1.45; p[KL] = p[KR] = 1.5; p[SB] = .12;
+      p[LR] = p[RR] = .55; p[LE] = p[RE] = .8;
+    }
     return a;
   }
   /** The number of the overalls nearest to a colour; numbers below 8 are taken as they are. */
@@ -4899,7 +4938,7 @@ export class CrowdLife {
     const t = (x * p.vx + z * p.vz) / h2;
     if (t < .14 || t > .76 || d2 > 14 * 14 || (x - p.vx * t) ** 2 + (z - p.vz * t) ** 2 > (r + .9) ** 2) return;
     const y = this._partHeight(p, a.y, t);
-    if (y < a.y || y > a.y + 2.45 * a.scale || this.casualties.solids.blocksFlight(p.x, p.y, p.z, a.x, y, a.z)) return;
+    if (y < a.y || y > a.y + 2.45 * a.scale || this.casualties.solids.blocksFlight(p.x, p.y, p.z, a.x, y, a.z, p.r || .25)) return;
     const front = -(x * Math.sin(a.yaw) + z * Math.cos(a.yaw)) / Math.sqrt(d2);
     if (front < -.22) return;
     const busy = a.act === A_PHONE || a.act === A_SELFIE || a.act === A_TALK;
@@ -4961,9 +5000,9 @@ export class CrowdLife {
         const y = this._partHeight(p, floor, t);
         if (y < floor + .3) break;
         if (y > floor + 2.2) continue;
-        if (solids.blocksFlight(p.x, p.y, p.z, x, y, z) ||
-            solids.blocksFlight(p.x, p.y, p.z, x - b.rx * r, y, z - b.rz * r) ||
-            solids.blocksFlight(p.x, p.y, p.z, x + b.rx * r, y, z + b.rz * r)) break;
+        if (solids.blocksFlight(p.x, p.y, p.z, x, y, z, p.r || .25) ||
+            solids.blocksFlight(p.x, p.y, p.z, x - b.rx * r, y, z - b.rz * r, p.r || .25) ||
+            solids.blocksFlight(p.x, p.y, p.z, x + b.rx * r, y, z + b.rz * r, p.r || .25)) break;
         first = t;
         out.x = x; out.y = floor; out.z = z; out.r = r;
         out.ux = p.vx / speed; out.uz = p.vz / speed;

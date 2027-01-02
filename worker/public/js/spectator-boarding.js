@@ -88,8 +88,11 @@ export function carryGrip(w, h, head, weight) {
     w.P[HP] += .35 * ease((.88 - d) / .72);
   }
   freeRails(w);
+  // Slide in along the two side rails as they come up to shoulder
+  // height in a stand. Keep enough room to bend the elbows.
+  const at = 1.20 - .15 * (h.row?.lift || 0);
   for (let side = 1; side >= -1; side -= 2)
-    rail(w, h, side, (head ? -1.20 : 1.20) * h.a.scale, face * side, weight);
+    rail(w, h, side, (head ? -at : at) * h.a.scale, face * side, weight);
 }
 
 export function startBoarding(h) {
