@@ -164,6 +164,18 @@ export function fieldTrim(car) {
         if (distance >= FAR) mesh.geometry.setDrawRange(count, mesh.geometry.index.count - count);
         else mesh.geometry.setDrawRange(0, count);
       }
+      if (mesh.visible) {
+        // The first mirror or wet pass can register the reflection layer
+        // while the copies are in use. Carry those bits back to each
+        // original and never submit the lamps twice in the same picture.
+        for (let i = 0; i < parts.length; i++) {
+          const layers = parts[i].layers;
+          if (!layers.mask) continue;
+          masks[i] |= layers.mask;
+          mesh.layers.mask |= layers.mask;
+          layers.mask = 0;
+        }
+      }
       if (far === mesh.visible) return;
       mesh.visible = far;
       mesh.layers.mask = 0;

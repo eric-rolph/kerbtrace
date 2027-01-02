@@ -92,9 +92,24 @@ export class RivalWheels {
     this.cars = [];
     this.sets = [];
     scene.add(this.group);
-    // three calls this once every object has its place and before it looks at what to draw
+    // A mirror has its own lens and can see a different pack. Its 128
+    // lines cannot resolve the fine weave at the same range as 1080.
+    // Keep a generous margin for close cars, even on small screens.
+    this.mirrorClip = new THREE.Frustum();
+    this.viewProjection = new THREE.Matrix4();
+    this.tyreBound = new THREE.Sphere(new THREE.Vector3(), .5);
     const before = scene.onBeforeRender;
-    scene.onBeforeRender = (...args) => { before.apply(scene, args); this.thinOut(args[2]); this.sync(); };
+    scene.onBeforeRender = (renderer, world, camera, ...rest) => {
+      before.call(scene, renderer, world, camera, ...rest);
+      const mirror = scene.userData.apexMirrorPass && camera?.isPerspectiveCamera;
+      const height = mirror && renderer?.getRenderTarget?.()?.height;
+      this.thinOut(camera, height > 0 ? THREE.MathUtils.clamp(1080 / height, 1, 6) : 1);
+      // Only mirrors may omit tyres beyond the glass. The normal pass
+      // also needs off-screen wheels for the sun's shadow map.
+      if (mirror) this.mirrorClip.setFromProjectionMatrix(
+        this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      this.sync(mirror ? this.mirrorClip : null);
+    };
   }
 
   /** Takes over the drawing of this car's wheels. */
@@ -151,9 +166,9 @@ export class RivalWheels {
   }
 
   /** Leaves the finest parts out of cars that are far away for this camera. Called before every picture, mirrors as well. */
-  thinOut(camera) {
+  thinOut(camera, scale = 1) {
     if (!camera?.isPerspectiveCamera) return;
-    const eye = camera.matrixWorld.elements, lens = Math.tan(camera.fov * Math.PI / 360) / (0.4663 * camera.zoom);
+    const eye = camera.matrixWorld.elements, lens = scale * Math.tan(camera.fov * Math.PI / 360) / (0.4663 * camera.zoom);
     this.links.begin();
     for (const c of this.cars) {
       if (!c.car.visible || !c.car.parent) continue;
@@ -164,6 +179,10 @@ export class RivalWheels {
       const thin = distance > FINE_M;
       for (const f of c.fine) {
         if (!f.hidden) f.mask = f.mesh.layers.mask;
+        else if (f.mesh.layers.mask) {
+          f.mask |= f.mesh.layers.mask;
+          f.mesh.layers.mask = 0;
+        }
         const hide = thin || (c.trim?.mesh.visible && this.links.copy(f.mesh, f.set, f.mask));
         if (!!hide === f.hidden) continue;
         f.hidden = !!hide;
@@ -174,7 +193,7 @@ export class RivalWheels {
   }
 
   /** Places and states of all wheels that are to be seen now. */
-  sync() {
+  sync(clip = null) {
     for (const s of this.sets) if (s) {
       s.first = null;
       s.poses = s.changed = 0;
@@ -184,10 +203,14 @@ export class RivalWheels {
       if (!car.visible || !car.parent) continue;
       for (const w of wheels) {
         if (!w.holder.visible || !w.holder.parent?.visible) continue;
+        const at = w.holder.matrixWorld.elements;
+        if (clip) {
+          this.tyreBound.center.set(at[12], at[13], at[14]);
+          if (!clip.intersectsSphere(this.tyreBound)) continue;
+        }
         w.batch = (w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0) + (distant && w.distant ? 4 : 0);
         const s = this.sets[w.batch], tyres = s.meshes[0];
         if (tyres.count >= this.capacity) continue;
-        const at = w.holder.matrixWorld.elements;
         if (!s.first) { s.first = w; s.reach.center.set(at[12], at[13], at[14]); s.reach.radius = 0.45; }
         else {
           const c = s.reach.center, d = Math.hypot(at[12] - c.x, at[13] - c.y, at[14] - c.z);

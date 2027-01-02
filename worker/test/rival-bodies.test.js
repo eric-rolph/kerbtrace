@@ -274,6 +274,64 @@ describe("Team cars through a changing lens", () => {
     expect(cars[1].getObjectByName("AR-01 / brake duct FR").layers.mask).not.toBe(0);
   });
 
+  it("draws just the tyres in each mirror, then restores every caster and close detail", () => {
+    const { scene, cars, fleet, draw } = field();
+    const camera = new PerspectiveCamera(34, 2, .15, 2000);
+    const mirror = { getRenderTarget: () => ({ height: 128 }) };
+    const first = fleet.cars[0].trim;
+    const counts = () => fleet.sets.map(s => s.meshes[0].count);
+    const look = (z, yaw = 0) => {
+      camera.position.set(0, .7, z);
+      camera.rotation.y = yaw;
+      camera.updateMatrixWorld();
+      scene.userData.apexMirrorPass = true;
+      scene.updateMatrixWorld(true);
+      scene.onBeforeRender(mirror, scene, camera);
+      scene.userData.apexMirrorPass = false;
+    };
+    cars[1].position.set(0, 0, 35);
+    draw(12);
+    expect(counts()).toEqual([4,0,4,0,0,0,0,0]);
+    expect(first.mesh.visible).toBe(false);
+    look(12);
+    expect(first.mesh.visible).toBe(true);
+    expect(counts()).toEqual([0,0,0,0,2,0,2,0]);
+    look(6);
+    expect(first.mesh.visible).toBe(false);
+    expect(counts()).toEqual([2,0,2,0,0,0,0,0]);
+    look(6, Math.PI);
+    expect(counts()).toEqual([0,0,0,0,2,0,2,0]);
+    const pose = new Matrix4();
+    fleet.sets[4].meshes[0].getMatrixAt(0, pose);
+    expect(pose.elements[14]).toBeGreaterThan(30);
+    look(6, Math.PI / 2);
+    expect(counts()).toEqual([0,0,0,0,0,0,0,0]);
+    draw(12);
+    expect(counts()).toEqual([4,0,4,0,0,0,0,0]);
+    expect(first.mesh.visible).toBe(false);
+  });
+
+  it("learns the reflection layer on a hidden lamp without drawing it twice or losing it on zoom", () => {
+    const { fleet, draw } = field();
+    const { mesh, parts } = fleet.cars[0].trim;
+    const lamp = parts.find(p => p.name === "AR-01 / brake");
+    const off = parts.find(p => p.userData.skipReflection);
+    draw(80);
+    expect(mesh.visible).toBe(true);
+    lamp.layers.enable(28);
+    draw(80);
+    expect(mesh.layers.isEnabled(28)).toBe(true);
+    expect(lamp.layers.mask).toBe(0);
+    draw(5);
+    expect(mesh.visible).toBe(false);
+    expect(lamp.layers.isEnabled(28)).toBe(true);
+    expect(lamp.layers.isEnabled(0)).toBe(true);
+    expect(off.layers.isEnabled(28)).toBe(false);
+    draw(80);
+    expect(mesh.layers.isEnabled(28)).toBe(true);
+    expect(lamp.layers.mask).toBe(0);
+  });
+
   it("uploads stationary changes even when only one surface value or one spoke changes", () => {
     const { fleet, draw } = field();
     const wheel = fleet.cars[0].wheels.find(w => !w.state.rear());
