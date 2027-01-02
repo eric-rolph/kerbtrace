@@ -257,7 +257,13 @@ export class Casualties {
     const C = this.crowd;
     this.response.reset(); this._burning = 0;
     for (const h of this.hurt) h.clear();
-    for (const w of this.help) w.clear();
+    for (const w of this.help) {
+      if (w.on) {
+        releaseHands(w); clearSupport(w);
+        lowerPanel(this, w); endCall(this, w);
+      }
+      w.clear();
+    }
     for (const f of this.frozen) f.a = null;
     this.n = 0; this.nHelp = 0; this.time = 0; this.tick = 0; this.first = 0; this._plan = 0; this._paths = 0; this.teams = 0; this.teamAt = 0; this._callAt = 0; this._calm = 99; this._aim = 0; this._lastHit = -99; this._hits = 0;
     this._sent[0] = this._sent[1] = null; this._partHits.fill(0); this._partSerial.fill(NaN);

@@ -4538,6 +4538,10 @@ export class CrowdLife {
 
   _freeActor(a) {
     if (!a) return;
+    // A reset can interrupt care between two poses. Don't keep a hand
+    // grip, a phone call or another person's companions in the pool.
+    a.hands = a.returnTo = null;
+    a.calling = 0;
     if (a.propR >= 0) this._freeProp(this._props[a.propR]);
     if (a.propL >= 0) this._freeProp(this._props[a.propL]);
     if (a.capProp >= 0) this._freeProp(this._props[a.capProp]);
