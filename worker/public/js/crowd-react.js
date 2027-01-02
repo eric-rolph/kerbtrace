@@ -22,35 +22,30 @@ export function finishReaction(audio, pos, place) {
   audio.triggerCrowdCheer(place === 1 ? "victory" : podium ? "beat_ghost" : "finish", level, 0, pos);
 }
 
-// Each section greets a leader once per lap. A pass between adjacent
-// stands, or a driver reversing past the same stand, is still one visit.
-export class LeaderStands {
+// The moving swell and claps are continuous. Use the short, recognisable
+// recordings only on the leading edge of an ovation. Nearby seats can
+// still cheer throughout a pass, without replaying a clip for each row.
+export class StandAccents {
   constructor() {
-    this.seen = new Set();
+    this.last = [];
     this.reset();
   }
   reset() {
-    this.seen.clear();
+    this.last.length = 0;
     this.next = 0;
-    this.lap = 0;
   }
   flag(now) {
-    this.seen.clear();
-    this.lap = -1;
-    this.next = now + 6;
+    this.reset();
+    this.next = now + 6; // the finish recording is six seconds long
   }
-  visit(stand, proximity, now, lap, victory) {
-    if (stand < 0 || proximity < .65 || !Number.isFinite(now)) return false;
-    const phase = victory ? -1 : lap;
-    if (this.lap !== phase) {
-      this.seen.clear();
-      this.lap = phase;
-    }
-    if (this.seen.has(stand)) return false;
-    // A nearby section that saw the same pass does not wait in a queue.
-    this.seen.add(stand);
-    if (now < this.next) return false;
-    this.next = now + (victory ? 4.5 : 9);
+  visit(zone, now, victory) {
+    if (!(zone >= 0) || !Number.isFinite(now)) return false;
+    const previous = this.last[zone] ?? -Infinity;
+    this.last[zone] = now;
+    if (now < this.next || now - previous < 5) return false;
+    // Vary the spacing. Each stand has its own timing, and the slow
+    // lap of honour has room to hear more of the individual voices.
+    this.next = now + (victory ? 1.9 : 2.4) + .18 * ((zone * 7) % 5);
     return true;
   }
 }

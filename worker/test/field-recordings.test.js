@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { finishReaction, lapReaction, LeaderStands } from "../public/js/crowd-react.js";
+import { finishReaction, lapReaction, StandAccents } from "../public/js/crowd-react.js";
 import { keepSolemn } from "../public/js/aftermath-audio.js";
 import { FIELD } from "../public/js/field-catalog.js";
 import { EngineAudio } from "../public/js/audio.js";
@@ -41,15 +41,16 @@ function stage({ rate = 48000, compact = false, mono = false, race = true, full 
   const f = a.trackside;
   f.full = full; f.race = race;
   // The simulated decoder reports the actual resampled allocation.
-  const sampleRate = Math.min(rate, compact ? 32000 : 44100);
-  const decoder = {
+  const atRate = sampleRate => ({
     sampleRate,
     decodeAudioData: async ({ key }) => ({
       key, sampleRate, numberOfChannels: 2, duration: FIELD[key].frames / 48000,
       length: Math.round(FIELD[key].frames * sampleRate / 48000),
     }),
-  };
-  f.options = { compact, decoder, get: get ?? (async url => {
+  });
+  const decoder = atRate(Math.min(rate, compact ? 32000 : 44100));
+  const audienceDecoder = atRate(Math.min(rate, compact ? 24000 : 32000));
+  f.options = { compact, decoder, audienceDecoder, get: get ?? (async url => {
     const key = url.match(/^\/field\/(\w+)\.mp3$/)[1];
     fetched.push(key);
     return { ok: true, arrayBuffer: async () => ({ key, byteLength: FIELD[key].bytes }) };
@@ -78,23 +79,120 @@ function stage({ rate = 48000, compact = false, mono = false, race = true, full 
 }
 
 describe("field bank coverage", () => {
-  it("greets the leader once per section and allows distinct sections on the victory lap", () => {
-    const stands = new LeaderStands();
-    expect(stands.visit(-1, 1, 10, 2, false)).toBe(false);
-    expect(stands.visit(8, .64, 10, 2, false)).toBe(false);
-    expect(stands.visit(8, .68, 10, 2, false)).toBe(true);
-    expect(stands.visit(9, .9, 12, 2, false)).toBe(false);
-    expect(stands.visit(8, .9, 21, 2, false)).toBe(false);
-    expect(stands.visit(9, .9, 22, 2, false)).toBe(false);
-    expect(stands.visit(12, .8, 23, 2, false)).toBe(true);
-    expect(stands.visit(8, .9, 90, 3, false)).toBe(true);
+  it("leaves room for the flag and keeps one recording per passing group", () => {
+    const stands = new StandAccents();
+    expect(stands.visit(-1, 10, false)).toBe(false);
+    expect(stands.visit(8, 10, false)).toBe(true);
+    expect(stands.visit(9, 11, false)).toBe(false);
+    expect(stands.visit(8, 13, false)).toBe(false);
+    expect(stands.visit(9, 14, false)).toBe(false);
+    expect(stands.visit(12, 14, false)).toBe(true);
+    expect(stands.visit(8, 90, false)).toBe(true);
     stands.flag(175);
-    expect(stands.visit(8, .9, 176, 3, true)).toBe(false);
-    expect(stands.visit(9, .9, 181.1, 3, true)).toBe(true);
-    expect(stands.visit(10, .9, 184, 3, true)).toBe(false);
-    expect(stands.visit(11, .9, 185.7, 3, true)).toBe(true);
+    expect(stands.visit(8, 176, true)).toBe(false);
+    expect(stands.visit(9, 181.1, true)).toBe(true);
+    expect(stands.visit(10, 182, true)).toBe(false);
+    expect(stands.visit(11, 184, true)).toBe(true);
     stands.reset();
-    expect(stands.visit(8, .9, 10, 1, false)).toBe(true);
+    expect(stands.visit(8, 10, false)).toBe(true);
+  });
+
+  it("lets the long cheer finish as the next stand joins, then silences both for a warning", async () => {
+    const { a, f, warm, played } = stage();
+    a.scene = "drive";
+    await warm();
+    const pass = { x: 19, y: 1, z: 0, zone: 0, honour: .8 };
+    f.event("salute", pass);
+    const wave = played.find(v => v.id === "s_terrace_wave");
+    expect(wave).toBeDefined();
+    for (const v of played) if (v.salute && v !== wave) v.source.onended();
+    a.ctx.currentTime += 3.4;
+    f.event("salute", pass);
+    expect(wave.source.stop).not.toHaveBeenCalled();
+    expect(wave.end - a.ctx.currentTime).toBeGreaterThan(1.8);
+    expect(played.filter(v => v.on && v.salute)).toHaveLength(2);
+    f.alarm();
+    expect(wave.source.stop).toHaveBeenCalledOnce();
+    expect(played.some(v => v.on && v.salute)).toBe(false);
+  });
+
+  it("holds back the second group at a broadcast mic and lets a warning cancel it before it starts", async () => {
+    const { a, f, warm, played } = stage();
+    a.scene = "drive";
+    await warm();
+    f.camera = "tv";
+    f.event("salute", { x: 19, y: 1, z: 0, zone: 0, charge: 0 });
+    const groups = played.filter(v => v.on && v.salute);
+    expect(groups).toHaveLength(2);
+    const [front, back] = groups;
+    expect(back.id).not.toBe(front.id);
+    expect(back.arrival - front.arrival).toBeGreaterThan(.7);
+    expect(back.arrival - front.arrival).toBeLessThan(1.4);
+    expect(back.strength).toBeLessThan(front.strength);
+    a.ctx.currentTime = front.arrival + .4;
+    f.alarm();
+    expect(back.source.stop).toHaveBeenCalledOnce();
+    expect(groups.every(v => !v.on)).toBe(true);
+  });
+
+  it("spaces distinctive whistles, gives the back rows a different take and protects alarms", async () => {
+    const { a, f, warm, played } = stage();
+    a.scene = "drive";
+    await warm();
+    let whistle = -Infinity;
+    const heard = new Set();
+    for (let i = 0; i < 32; i++) {
+      a.ctx.currentTime += 3.3;
+      f.event("salute", { x: 19, y: 1, z: 0, zone: 0, charge: i % 2, honour: i % 5 ? 0 : 1 });
+      const active = played.filter(v => v.on && v.salute);
+      expect(active.length).toBeGreaterThan(0);
+      expect(active.length).toBeLessThanOrEqual(2);
+      expect(new Set(active.map(v => v.id)).size).toBe(active.length);
+      for (const v of active) {
+        if (v.id === "s_cheer_3" || v.id === "s_p1_2" || v.id === "s_ovation_2") {
+          expect(a.ctx.currentTime - whistle).toBeGreaterThanOrEqual(21);
+          whistle = a.ctx.currentTime;
+        }
+        heard.add(v.id);
+        if (i < 31) v.source.onended();
+      }
+    }
+    expect(heard.size).toBeGreaterThanOrEqual(5);
+    expect(heard.has("s_terrace_wave")).toBe(true);
+    f.alarm();
+    expect(played.some(v => v.on && v.salute)).toBe(false);
+  });
+
+  it("builds a welcome where the fans stood up and tapers the edges of both recordings", async () => {
+    const { a, f, warm, played } = stage();
+    a.setCrowdZones({ stands: [stand(12), stand(-28)] });
+    a.scene = "drive";
+    await warm();
+    const ids = new Set();
+    for (let i = 0; i < 5; i++) {
+      a.ctx.currentTime += 4;
+      f.event("salute", { x: -28, y: 1, z: 9, zone: 1 });
+      const voices = played.filter(v => v.on && v.salute);
+      expect(voices.length).toBeGreaterThan(0);
+      expect(voices.length).toBeLessThanOrEqual(2);
+      ids.add(voices[0].id);
+      if (voices.length > 1) {
+        expect(voices[1].id).not.toBe(voices[0].id);
+        expect(voices[1].arrival - voices[0].arrival).toBeGreaterThan(.10);
+        expect(voices[1].z).not.toBe(voices[0].z);
+      }
+      for (const v of voices) {
+        expect(v.x).toBeLessThan(-27);
+        expect(v.level.gain.value).toBe(0);
+        expect(v.end - v.arrival).toBeGreaterThan(1);
+        f.place(v, v.arrival + v.attack);
+        expect(v.level.gain.value).toBeGreaterThan(0);
+        f.place(v, v.end - .004);
+        expect(v.level.gain.value).toBeLessThan(.002);
+        v.source.onended();
+      }
+    }
+    expect(ids.size).toBe(5);
   });
 
   it("stops a celebration at a serious incident without erasing panic or hush", async () => {
@@ -227,6 +325,18 @@ describe("field bank coverage", () => {
     frame([{ ...rival(4), rpm: 4500 }], .5);
     frame([{ ...rival(4), throttle: 0 }], .5);
     for (const wet of [false, true, false, true]) { frame(null, 2); fly(wet); }
+    expect(f.banks.cache.get("power").buffer.sampleRate).toBe(44100);
+    expect(f.banks.cache.get("terrace").buffer.sampleRate).toBe(32000);
+    // Vary who is passing and whether the people who answer are in
+    // a covered stand or a small group out on the grass.
+    const primary = f.places[0];
+    const large = primary.size;
+    for (let i = 0; i < 12; i++) {
+      frame(null, 36);
+      primary.size = i === 2 || i === 3 ? 32 : large;
+      f.event("salute", { x: 19, y: 1, z: 0, zone: 0, charge: i % 2, honour: i === 0 ? 1 : 0 });
+    }
+    primary.size = large;
     expect(new Set(played.map(v => v.id))).toEqual(ids);
     for (const v of played) {
       const [t, start, length] = v.source.start.mock.calls[0];

@@ -5,6 +5,18 @@ import { RecordedRivals } from "./recorded-rivals.js";
 
 const APPLAUSE = ["s_ovation_1", "s_ovation_2"];
 const CHEER = ["s_cheer_1", "s_cheer_3"];
+// Each pass brings a few identifiable voices out of the continuous
+// crowd. The fence favours small groups and the covered stand carries
+// a longer answer. Save the sustained roar for an exceptional drive.
+const STANDS = ["s_terrace_roof", "s_cheer_1", "s_record_1", "s_ovation_2", "s_terrace_bank", "s_terrace_rail", "s_cheer_3", "s_p1_2", "s_terrace_wave"];
+const ROWS = ["s_terrace_wave", "s_terrace_roof", "s_cheer_1", "s_ovation_2", "s_record_1"];
+const AUDIENCE = new Set(["turnstiles", "react", "applause", "ovation", "terrace"]);
+const whistle = id => id === "s_cheer_3" || id === "s_p1_2";
+// One of the applause takes also contains a recognisable whistle.
+// Count the reply as well as the first row across successive stands.
+const distinctCall = id => whistle(id) || id === "s_ovation_2";
+const smallGroup = id => id === "s_terrace_rail" || id === "s_terrace_bank";
+const ease = x => { const k = clamp(x); return k*k*(3 - 2*k); };
 const RESPONSES = {
   start: CHEER, overtake: CHEER, lead: ["s_p1_2"], sector: APPLAUSE, pb: APPLAUSE,
   salute: CHEER, victory: APPLAUSE, finish: APPLAUSE, beat_ghost: CHEER, record: ["s_record_1"],
@@ -22,7 +34,7 @@ const FAN = {
 };
 const WORDS = new Set(["launch", "post", "booth", "support"]);
 const CARS = new Set(["power", "rush", "spray"]);
-const ORDER = ["power", "ovation", "react", "applause", "post", "launch", "rush", "spray", "booth", "turnstiles", "support"];
+const ORDER = ["power", "ovation", "react", "applause", "post", "launch", "rush", "spray", "booth", "turnstiles", "support", "terrace"];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const valid = p => p && Number.isFinite(p.x + p.y + p.z);
 
@@ -56,6 +68,8 @@ export class TracksideRecordings {
     this.places = this.posts = [];
     this.shots = [];
     this.last = new Map();
+    this.recent = [];
+    this.whistleAt = -Infinity;
     this.next = new Map();
     this.here = {};
     this.near = {};
@@ -106,11 +120,22 @@ export class TracksideRecordings {
       try { decoder = new OfflineAudioContext(2, 1, rate); } catch { /* budget at the device rate */ }
     }
     if (!decoder?.decodeAudioData || !(decoder.sampleRate > 0)) decoder = ctx;
-    this.banks = new RecordingBanks(ctx, "/field/", FIELD, { ...this.options, decoder, parallel: 1, limit });
+    // Keep the motors and intercom at their full rates. The outdoor
+    // crowd passes a low-pass filter at 10.4 kHz or below. Decoding that
+    // material separately leaves room for four more responses without
+    // evicting a fly-by bank when the weather changes.
+    let audienceDecoder = this.options?.audienceDecoder;
+    const voices = this.compact ? 24000 : 32000;
+    if (!audienceDecoder && decoder.sampleRate > voices) {
+      try { audienceDecoder = new OfflineAudioContext(2, 1, voices); } catch { /* use the general decoder */ }
+    }
+    if (!audienceDecoder?.decodeAudioData || !(audienceDecoder.sampleRate > 0)) audienceDecoder = decoder;
+    const decoderFor = key => AUDIENCE.has(key) ? audienceDecoder : decoder;
+    this.banks = new RecordingBanks(ctx, "/field/", FIELD, { ...this.options, decoder, decoderFor, parallel: 1, limit });
     this.allowed = new Set();
     let free = limit;
     for (const key of ORDER) {
-      const size = Math.ceil((FIELD[key].frames / 48000 + .005) * decoder.sampleRate) * 8;
+      const size = Math.ceil((FIELD[key].frames / 48000 + .005) * decoderFor(key).sampleRate) * 8;
       if (size > free) continue;
       this.allowed.add(key);
       free -= size;
@@ -213,7 +238,10 @@ export class TracksideRecordings {
     if (elapsed >= 1) this.warm("react", 4);
     if (a.quality < 2) this.warm("turnstiles", 3);
     if (elapsed >= 1.4) this.warm("applause", 2);
-    if (racing && a.scene === "drive") this.warm("ovation", 1);
+    if (racing && a.scene === "drive") {
+      this.warm("ovation", 1);
+      if (!this.compact && a.quality < 2) this.warm("terrace", 0);
+    }
     if (this.spoken) {
       if (racing && this.hasPA) this.warm("booth", 2);
       if (elapsed >= 1.8) this.warm("support", 1);
@@ -225,6 +253,39 @@ export class TracksideRecordings {
     const clip = this.banks.clip(ids[i]);
     if (clip) this.next.set(ids, (i + 1) % ids.length);
     return clip;
+  }
+
+  response(section, pos, t, echo = false) {
+    const big = section.pa && section.size >= 80;
+    const win = pos.honour > .06, charge = pos.charge > .15;
+    let best, high = -Infinity;
+    for (const id of echo ? ROWS : STANDS) {
+      const take = this.banks.clip(id);
+      if (!take) continue;
+      const gap = t - (this.last.get(id) ?? -Infinity);
+      if (echo && gap < 8) continue;
+      const long = id === "s_terrace_wave", small = smallGroup(id);
+      if (long && (!big || !win)) continue;
+      if (distinctCall(id) && t - this.whistleAt < 21) continue;
+      // Leave the nearest three calls and any trailing responses behind.
+      // With a cold bank the least recently heard call can still answer.
+      let score = 1.3 * Math.random() - (gap < 9 ? 2 : 0) - (gap < 4 ? 5 : 0);
+      const recent = this.recent.indexOf(id);
+      if (recent >= 0) score -= 9 - recent;
+      if (long) score += 3;
+      if (small) score += big ? (charge ? -.15 : -.76) : 1.42;
+      if (big && id === "s_terrace_roof") score += charge ? 1.18 : .36;
+      if (whistle(id)) score -= .48;
+      // With a fixed mic a lone call can identify a whole repeat.
+      // Let it emerge from the back rows instead of opening every cut.
+      if (this.camera === "tv" && !echo && id === "s_ovation_2") score -= .92;
+      if (score > high) { high = score; best = take; }
+    }
+    if (best && !echo) {
+      this.recent.unshift(best.id);
+      if (this.recent.length > 4) this.recent.pop();
+    }
+    return best;
   }
 
   play(cut, car, options) {
@@ -285,10 +346,18 @@ export class TracksideRecordings {
     if ((win || salute) && !this.race) return;
     if (win && this.shots.some(v => v.on && v.win)) return;
     if (RESPONSES[kind] && (danger || win ? t >= this.panicAfter : t >= this.reactAt)) {
-      const stand = closestPlace(this.places, ear, pos, false, 110, p);
+      // The rising seats already identify the actual place. A smaller
+      // bank by the microphone must not steal another stand's response.
+      const section = salute && this.places[pos.zone];
+      const stand = section || closestPlace(this.places, ear, pos, false, 110, p);
+      if (section) {
+        p.x = pos.x + section.fx * section.back;
+        p.y = section.y;
+        p.z = pos.z + section.fz * section.back;
+      }
       if (stand) {
         const clip = win ? this.banks.clip("s_ovation_win") ?? this.pick(APPLAUSE) ?? this.pick(CHEER)
-          : a.events?.crowd(kind) ?? this.pick(RESPONSES[kind]);
+          : section ? this.response(section, pos, t) : a.events?.crowd(kind) ?? this.pick(RESPONSES[kind]);
         if (clip) {
           const strength = clamp(amount, .15, 1.2) * clamp(Math.sqrt(stand.size / 80), .31, 1);
           if (win) {
@@ -296,6 +365,36 @@ export class TracksideRecordings {
           }
           const range = win ? 86 : salute ? 68 : 54;
           this.shot(clip, p, t, strength / (1 + (distance(p, pos) / range) ** 2), false, false, danger, 0, win, salute);
+          // A close cry, then the back rows. Use two different long
+          // recordings. The short attacks for individual overtakes would
+          // sound like tyre strikes repeated at every passing stand.
+          // An earlier stand can still be heard. Let its people finish
+          // instead of stealing that voice for a second layer here.
+          if (section && section.size >= 42 && !this.compact && !a.quality &&
+              !this.shots.some((v, i) => i < this.shots.length - 1 && v.on && !v.words)) {
+            const winLap = pos.honour > .06;
+            const trackMic = this.camera === "tv";
+            const single = smallGroup(clip.id), follow = trackMic || winLap || single || pos.charge > .15;
+            const behind = follow || Math.random() < .54 ? this.response(section, pos, t, true) : null;
+            if (behind) {
+              // Hear the next row further along the stand. Keep the
+              // second voice behind the first, including at the ends.
+              const drift = (pos.x - section.x) * section.rx + (pos.z - section.z) * section.rz;
+              const span = Math.min(section.half, 9 + 15 * Math.random());
+              const shift = clamp(drift + (drift > 0 ? -span : span), -section.half, section.half);
+              const other = this.near;
+              other.x = section.x + shift * section.rx + (section.back + 3) * section.fx;
+              other.y = section.y + 1.4;
+              other.z = section.z + shift * section.rz + (section.back + 3) * section.fz;
+              // A stationary broadcast mic hears the far side join
+              // after the engine passes. In a moving car that same
+              // response is already receding behind the driver.
+              const lag = trackMic ? .71 + .26 * span / 24 + .24 * Math.random()
+                : (winLap ? .38 : .22) + (.16 + .46 * span / 24) * Math.random();
+              const reply = trackMic ? .81 : single ? .69 : winLap ? .52 : .39;
+              this.shot(behind, other, t, reply * strength, false, false, false, lag, false, true);
+            }
+          }
           // A second section can join a big reaction a few beats later.
           // Give it another take, and leave room for the PA or one person.
           if (!win && !salute && strength > .8 && !this.compact && !a.quality && RESPONSES[kind].length > 1) {
@@ -337,20 +436,39 @@ export class TracksideRecordings {
 
   shot(clip, p, t, strength, words, pa, danger, lag = 0, win = false, salute = false) {
     const d = distance(p, this.audio._pose);
-    const delay = lag + d / 343 + (danger ? .06 : .12 + Math.random() * .15);
-    const rate = words ? 1 : .956 + .088 * Math.random();
+    const delay = lag + d / 343 + (salute ? .02 + Math.random() * .045 : danger ? .06 : .12 + Math.random() * .15);
+    const rate = words ? 1 : salute ? .913 + .154 * Math.random() : .956 + .088 * Math.random();
+    if (salute || distinctCall(clip.id)) {
+      this.last.set(clip.id, t);
+      if (distinctCall(clip.id)) this.whistleAt = t;
+    }
     // One sentence and at most two short responses. A serious alarm
     // supersedes any celebration, including a delayed one.
     let responses = 0;
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const old = this.shots[i];
       if (!old.on || !words && !old.words && ++responses >= 2) {
-        old.stop(t);
+        // Two simultaneous responses is the limit. When an event
+        // supersedes both, leave a short tail under the new attack.
+        old.stop(t, !danger && old.salute ? .098 : .008);
         this.shots.splice(i, 1);
       }
     }
-    const v = this.play(clip, false, { delay, rate, highpass: pa ? 460 : words ? 145 : 110, stereo: win || salute });
+    // At speed the surround blocks upper harmonics. Leave the fader
+    // alone and give nearby voices a little room above the exhaust.
+    const presence = salute && inside(this.camera) ? { hz: 1840, q: .88, db: 2.65 } : null;
+    const v = this.play(clip, false, { delay, rate, highpass: pa ? 460 : words ? 145 : 110, stereo: win || salute, presence });
     Object.assign(v, { x: p.x, y: p.y, z: p.z, words, pa, danger, strength, win, salute });
+    if (salute || win) {
+      // The voice starts after propagation. Schedule the shape against
+      // its audible duration, independent of the pan and distance ramps.
+      v.arrival = t + delay;
+      v.end = v.arrival + clip.duration / rate;
+      const take = clip.id.startsWith("s_terrace_");
+      v.attack = win ? .18 : take ? .12 + .20 * Math.random() : .26 + Math.random() * .22;
+      v.release = win ? 1.15 : Math.min(take ? 1.08 : .77, .46 * clip.duration / rate);
+      v.body = take ? (smallGroup(clip.id) ? 1.28 : 1.78) : whistle(clip.id) ? .76 : 1;
+    }
     this.shots.push(v);
     this.place(v, t);
   }
@@ -359,9 +477,9 @@ export class TracksideRecordings {
     const ear = this.audio._pose, d = distance(v, ear), cockpit = inside(this.camera);
     // The whole grandstand is louder and carries further than one group.
     // The source stays at the stand as the car pulls away.
-    const far = v.win ? 235 : v.pa ? 145 : v.words ? 62 : 125;
+    const far = v.win ? 235 : v.salute ? 165 : v.pa ? 145 : v.words ? 62 : 125;
     if (d > far) { v.stop(t); return; }
-    const ref = v.win ? 55 : v.salute ? 40 : v.pa ? 39 : v.words ? 21 : 25;
+    const ref = v.win ? 55 : v.salute ? 48 : v.pa ? 39 : v.words ? 21 : 25;
     // A whole section radiates along the straight. Let its applause fall
     // off more slowly than a point source, with a smooth exit at the end.
     const drop = Math.min(1, ref / Math.max(1, d));
@@ -376,7 +494,10 @@ export class TracksideRecordings {
       const vel = this.listenerVelocity;
       const speed = vel ? Math.hypot(vel.x, vel.y, vel.z) : 0;
       const pass = clamp(((Number.isFinite(speed) ? speed : 0) - 10) / 30);
-      scale = v.win ? 2.1 + .8 * pass : 1.5 + .8 * pass;
+      scale = v.win ? 2.1 + .8 * pass : 1.10 + .72 * pass;
+      scale *= ease((t - v.arrival) / v.attack) * ease((v.end - t) / v.release);
+      scale *= v.body;
+      if (v.salute && cockpit) scale *= 1.26;
       pan *= .72 + .28 * clamp(d / 100);
     }
     const level = v.strength * gain * (cockpit ? .55 : 1) * scale;
@@ -407,7 +528,7 @@ export class TracksideRecordings {
     }
     this.bed.stand = stand;
     const d = distance(ear, p);
-    const gain = .43 * clamp(Math.sqrt(stand.size / 95), .31, 1) * clamp(21 / Math.max(1, d)) *
+    const gain = .49 * clamp(Math.sqrt(stand.size / 95), .31, 1) * clamp(21 / Math.max(1, d)) *
       clamp((85 - d) / 25) * (inside(this.camera) ? .43 : 1) * (1 - .96 * a._crowdMood.hush);
     this.bed.place(t, gain, side(ear, p.x, p.y, p.z, d), (inside(this.camera) ? 3250 : 9600) / (1 + d / 60), 0, .065);
   }

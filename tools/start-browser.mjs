@@ -25,7 +25,9 @@ function inspectWheels() {
     if (item && item.car.visible && item.car.parent) for (const w of item.wheels) {
       if (!w.holder.visible || !w.holder.parent.visible) continue;
       expected++;
-      const k = (w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0);
+      const axle = (w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0);
+      const k = w.batch ?? axle;
+      if (k !== axle && k !== axle + 4) throw Error("Wrong axle or compound");
       const batch = batches[k], mesh = fleet.sets[k].meshes[0];
       const data = mesh.instanceMatrix.array, pose = w.tire.matrixWorld.elements;
       if (!batch.drawn || !pose.every(Number.isFinite)) continue;
@@ -38,7 +40,8 @@ function inspectWheels() {
     }
     return { slot:c.gridSlot + 1, driver:c.code, expected, drawn };
   });
-  return { total: field.reduce((count, car) => count + car.drawn, 0),
+  const submitted = batches.reduce((n, batch) => n + (batch.drawn ? batch.count : 0), 0);
+  return { submitted, total: field.reduce((count, car) => count + car.drawn, 0),
     field: field.length, missing: field.filter(c => c.drawn !== 4 || c.expected !== 4) };
 }
 
@@ -204,6 +207,7 @@ try {
         assert.deepEqual(result.missing, [], "incomplete wheels in the field");
         assert.equal(result.field, first.size - 1, "missing cars");
         assert.equal(result.total, 4 * result.field);
+        assert.equal(result.submitted, result.total, "duplicate or stale tyre");
         return result.total;
       };
       if (mode !== "standing") {

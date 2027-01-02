@@ -2,7 +2,7 @@
 // Alternate the direction of escape by row. A contact means any sampled
 // forearm or finger vertex fell inside 88% of the shirt ellipse in that
 // frame. This is a deep-overlap proxy, not a full mesh collision test.
-export async function checkGestures(gl, probe, source, lod = 0, fit = false, guests = false, seated = false) {
+export async function checkGestures(gl, probe, source, lod = 0, fit = false, guests = false, seated = false, bank = false) {
   const { VERTEX, JOINTS, readPeople } = await import("/js/people-near.js");
   const model = readPeople(await (await fetch("/people.bin")).arrayBuffer());
   const cols = seated ? 36 : 16, n = cols * 7, points = 3 * JOINTS.length;
@@ -13,8 +13,8 @@ export async function checkGestures(gl, probe, source, lod = 0, fit = false, gue
     // at the ends of rows, including people outside the fitting set.
     const wheels = guests ? !child && i % 13 === 0 : i % 41 === 0 || (fit && !child && i % 15 === 0);
     const posture = seated ? (i % 2 || body === 6 ? 32 : 0) : (i % 3 === 0 ? 1 : 0);
-    const flags = 4 | posture | (slight ? 262144 : 0) | (child ? 512 : 0)
-      | (body === 5 ? 16 : 0) | (wheels && !seated ? 8192 : 0);
+    const flags = 4 | (bank ? 2 : posture) | (slight ? 262144 : 0) | (child ? 512 : 0)
+      | (body === 5 ? 16 : 0) | (wheels && !seated && !bank ? 8192 : 0);
     const seed = (i * 0.618033989 + (guests ? 0.73519 : 0.1357)) % 1, girth = body === 3 ? 0.25 : body === 4 ? 0.09 : child ? 0.02 : 0;
     return { seed, flags, scale: child ? 0.74 : 0.96 + 0.08 * seed, body, girth: girth + (seated ? ((i * .4781) % 1 - .5) * .096 : 0),
       x: (Math.floor(i / cols) % 2 ? -0.65 : 0.65) * (0.5 + i % cols), z: -0.9 - 0.57 * Math.floor(i / cols) };
@@ -304,7 +304,7 @@ export async function checkGestures(gl, probe, source, lod = 0, fit = false, gue
   let feet = 0, self = 0, neighbour = 0, worst = 1, total = 0, behind = 0;
   let shoulder = 0, staggered = 0, minGrip = 1, maxGrip = 0, upperArmError = 0;
   const perBody = Array(7).fill(0), perStage = {}, nextByStage = {};
-  for (let frame = -10; frame <= 126; frame++) {
+  for (let frame = -10; !bank && frame <= 126; frame++) {
     const t = frame / 30, panic = t >= 0;
     const stage = frame < -5 ? "idle" : frame < 0 ? "news" : frame < 27 ? "flinch" : frame < 87 ? "run" : "settle";
     pose.activate();
@@ -464,6 +464,7 @@ export async function checkGestures(gl, probe, source, lod = 0, fit = false, gue
     claps.people++;
   }
   claps.distinct = beats.size;
+  if (bank) return { claps, cheering };
   for (const t of types) t.vertices = t.armSamples;
   skin.activate();
   setSkin();
