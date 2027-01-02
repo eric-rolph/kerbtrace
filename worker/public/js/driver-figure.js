@@ -2218,28 +2218,7 @@ export class DriverFigure {
     size(B.hairB, bare && this.hairB && !hide ? 1 : 0);
     size(B.head, hide ? 0 : 1);
     size(B.hans, 1);
-    for (let i = 0; i < NB; i++) {
-      const q = b.rot[i],
-        p = b.pos[i],
-        s = b.size[i],
-        x = q[0],
-        y = q[1],
-        z = q[2],
-        w = q[3],
-        e = this.bones[i].matrixWorld.elements;
-      e[0] = (1 - 2 * (y * y + z * z)) * s[0];
-      e[1] = 2 * (x * y + z * w) * s[0];
-      e[2] = 2 * (x * z - y * w) * s[0];
-      e[4] = 2 * (x * y - z * w) * s[1];
-      e[5] = (1 - 2 * (x * x + z * z)) * s[1];
-      e[6] = 2 * (y * z + x * w) * s[1];
-      e[8] = 2 * (x * z + y * w) * s[2];
-      e[9] = 2 * (y * z - x * w) * s[2];
-      e[10] = (1 - 2 * (x * x + y * y)) * s[2];
-      e[12] = p[0];
-      e[13] = p[1];
-      e[14] = p[2];
-    }
+    for (let i = 0; i < NB; i++) this._joint(b, i);
     const u = this.u, h = clamp(m.hood.v, 0, 1);
     this.portraitBare = !hide && h === 0 && (!H.on || H.f !== AT.HEAD);
     showPortrait(this);
@@ -2247,6 +2226,44 @@ export class DriverFigure {
     u.uBelts.value = clamp(m.belts.v, 0, 1);
     u.uBare.value.set(m.bare[0], m.bare[1]);
     u.uEye.value.set(m.gazeX, m.gazeY, clamp(m.blink, 0, 1));
-    this.mesh.boundingSphere.center.set(b.pelvis[0], b.pelvis[1], b.pelvis[2]);
+    this._around(m);
+  }
+  /** One of his things once more, where somebody else's hand has taken it since he was posed: else it would trail a picture behind that hand. */
+  again(m, name) {
+    const o = m.props[name], b = m.body, i = B[name];
+    copy(b.pos[i], o.wp);
+    copy(b.rot[i], o.wq);
+    this._joint(b, i);
+    this._around(m);
+  }
+  /** Round him, and round what somebody carries away from him: that is drawn with him, and has to be there when he is out of the picture. */
+  _around(m) {
+    const P = m.props, h = m.body.pelvis, s = this.mesh.boundingSphere;
+    let r = 1.6;
+    for (const o of [P.wheel, P.headrest]) if (o.on) r = Math.max(r, Math.hypot(o.wp[0] - h[0], o.wp[1] - h[1], o.wp[2] - h[2]) + 0.4);
+    s.center.set(h[0], h[1], h[2]);
+    s.radius = r;
+  }
+  _joint(b, i) {
+    const q = b.rot[i],
+      p = b.pos[i],
+      s = b.size[i],
+      x = q[0],
+      y = q[1],
+      z = q[2],
+      w = q[3],
+      e = this.bones[i].matrixWorld.elements;
+    e[0] = (1 - 2 * (y * y + z * z)) * s[0];
+    e[1] = 2 * (x * y + z * w) * s[0];
+    e[2] = 2 * (x * z - y * w) * s[0];
+    e[4] = 2 * (x * y - z * w) * s[1];
+    e[5] = (1 - 2 * (x * x + z * z)) * s[1];
+    e[6] = 2 * (y * z + x * w) * s[1];
+    e[8] = 2 * (x * z + y * w) * s[2];
+    e[9] = 2 * (y * z - x * w) * s[2];
+    e[10] = (1 - 2 * (x * x + y * y)) * s[2];
+    e[12] = p[0];
+    e[13] = p[1];
+    e[14] = p[2];
   }
 }

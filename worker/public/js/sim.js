@@ -14,6 +14,7 @@ export const COMPOUND = { SOFT: 0, MEDIUM: 1, HARD: 2, INTERMEDIATE: 3, RAIN: 4 
  *  tyre is the medium, whose grip in the wet was made for it. */
 export const compoundOf = (letter, sim) => ({ S: 0, M: 1, H: 2, ...(sim?.features?.() & 128 ? { I: 3, W: 4 } : {}) })[letter] ?? 1;
 export const TICK_RATE = 400;
+const DT = 1 / TICK_RATE;
 export const DT_MS = 2.5; // dyadic (2^1 + 2^-1) — accumulator subtraction is exact
 
 export const COLLIDER_KIND = {
@@ -298,6 +299,11 @@ export class Sim {
       const wh = s.wheels[w];
       const wp = wh.pos;
       wp[0] = dv.getFloat32(o, true); wp[1] = dv.getFloat32(o + 4, true); wp[2] = dv.getFloat32(o + 8, true);
+      // The kernel writes the hubs before it moves the body on by this tick: at 250 km/h they would be drawn 17 cm behind the car.
+      const av = s.angVel, x = wp[0] - p[0], y = wp[1] - p[1], z = wp[2] - p[2];
+      if (av && s.tick && x * x + y * y + z * z < 9) {
+        wp[0] = Math.fround(wp[0] + (v[0] + av[1] * z - av[2] * y) * DT); wp[1] = Math.fround(wp[1] + (v[1] + av[2] * x - av[0] * z) * DT); wp[2] = Math.fround(wp[2] + (v[2] + av[0] * y - av[1] * x) * DT); // as recordings keep them
+      }
       wh.spin = dv.getFloat32(o + 12, true);
       wh.steer = dv.getFloat32(o + 16, true);
       wh.compression = dv.getFloat32(o + 20, true);

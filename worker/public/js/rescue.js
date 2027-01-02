@@ -2468,13 +2468,13 @@ void main() {
     this.cast.castProp?.(c.h, name || null);
   }
   _act(c, name) {
-    if ((name === "ARMS_CROSSED" || name === "HIPS" || name === "THUMBS_UP") && (c.prop === "BAG" || c.prop === "EXTINGUISHER")) name = "IDLE"; // not with something heavy in one hand
+    if ((name === "ARMS_CROSSED" || name === "HIPS" || name === "THUMBS_UP") && (c.prop === "BAG" || c.prop === "EXTINGUISHER" || this.litter.holds(c))) name = "IDLE"; // not with something heavy in one hand
     if (c.hold === 2 || c.act === name) return;
     c.hold = -1;
     this.cast.castAct(c.h, name);
     if (c.act === "SWEEP") this.cast.castProp?.(c.h, c.prop || null); // the broom was handed over
     c.act = name;
-    if (name === "IDLE" && (c.prop === "EXTINGUISHER" || c.prop === "BAG" || c.phase === C_BACK && this.space.thing(c.px, c.pz, 0.5) < 0.5)) { // nobody folds the arms round one of those, or with an elbow at a door
+    if (name === "IDLE" && (c.prop === "EXTINGUISHER" || c.prop === "BAG" || this.litter.holds(c) || c.phase === C_BACK && this.space.thing(c.px, c.pz, 0.5) < 0.5)) { // nobody folds the arms round one of those, or with an elbow at a door
       const P = c.P; P.fill(0); P[0] = 0.02; P[1] = 0.05; P[4] = (c.id % 3 - 1) * 0.08; P[5] = 0.04 * (c.id % 2); P[6] = 0.06; P[7] = 0.22 + 0.08 * (c.id % 3); P[9] = c.phase === C_BACK && c.prop === "BAG" ? .25 : .10; P[10] = 0.12;
       this.cast.castPose?.(c.h, P, 0.35);
     }
@@ -2794,9 +2794,9 @@ void main() {
   /** Something heavy in the hand hangs still at their side; where it is narrow they hold it before them with both arms. */
   _burden(c, dt) {
     if (c.hold > 0 || c.act !== "IDLE" && c.act !== "LOAD") return;
-    const load = c.prop === "BAG" || c.prop === "EXTINGUISHER", tightBy = c.now > 0 && (this.space.beside < 0.6 || this.plan.hit(c.px, c.pz, 0.6) !== 0), past = this._passing(c, dt), by = (c.nearBy = tightBy || past ? 0.7 : Math.max(0, (c.nearBy || 0) - dt)) > 0; // and a moment longer: not in and out with every post they pass
+    const thing = this.litter.holds(c), load = thing || c.prop === "BAG" || c.prop === "EXTINGUISHER", tightBy = c.now > 0 && (this.space.beside < 0.6 || this.plan.hit(c.px, c.pz, 0.6) !== 0), past = this._passing(c, dt), by = (c.nearBy = tightBy || past ? 0.7 : Math.max(0, (c.nearBy || 0) - dt)) > 0; // and a moment longer: not in and out with every post they pass
     if (!load && !by) { if (c.act === "LOAD") this._act(c, "IDLE"); return; }
-    if (load && !((c.swap -= dt) > 0)) { // beside them if there is room for it
+    if (load && !thing && !((c.swap -= dt) > 0)) { // beside them if there is room for it
       const S = this.space, s = Math.sin(c.yaw), k = Math.cos(c.yaw), f = S.burden(c.px, c.pz, c.yaw, true), h = S.burden(c.px, c.pz, c.yaw, false);
       if ((c.front ? !c.tight && this._gapAt(c.px - k * 0.36, c.pz + s * 0.36, 0.32) || f < 0.01 && h > 0.03 : (c.tight || h < 0.01) && f > 0.03) && this._gapAt(c.px + (s - k) * 0.28, c.pz + (k + s) * 0.28, 0.15)) { c.front = !c.front; c.swap = 0.6; c.moves = 0.5; }
     }
@@ -2815,12 +2815,12 @@ void main() {
         P[7] = P[10] = .24;
       } else if (c.tuckT > 0) tuckArm(P, c.tuck, this._elbowBeside(c));
     }
-    else if (c.front) { P[0] = 0.05; P[5] = P[8] = 0.40; P[6] = -0.45; P[9] = -0.55; P[7] = P[10] = 1.35; }
+    else if (c.front && !thing) { P[0] = 0.05; P[5] = P[8] = 0.40; P[6] = -0.45; P[9] = -0.55; P[7] = P[10] = 1.35; }
     else { // from a walk to a run and back without a jump: how much of each
       // Keep the inside face of the case clear of the moving thigh.
       const bag = c.phase === C_BACK && c.prop === "BAG" && c.veh.kind === "medicalCar";
       P[0] = 0.2 * r; P[1] = 0.05 * (1 - r); P[8] = 0.05 * r;
-      P[9] = bag ? mix(.308, .26, r) : mix(.10, .16, r); P[10] = mix(.12, .55, r);
+      P[9] = bag ? mix(.308, .26, r) : thing ? .24 : mix(.10, .16, r); P[10] = mix(.12, .55, r);
       if (O) { P[5] = g * (O[13] + O[5]); P[6] = g * (O[14] + 0.5 * O[6]); P[7] = mix(0.3, O[15] + O[7], g); P[18] = g * (O[16] + O[8]); }
       else { P[5] = g * mix(-0.32 * s, 0.2 - 0.75 * s, r); P[7] = mix(0.3, 1.3, r) - 0.18 * r * g * s; }
       if (c.tuckT > 0 && c.tuck > 0) { P[5] = 0; P[6] = -0.10; P[7] = 0.12; P[18] = 0; } // the right hand holds the load: no turn with it, the free arm hangs close and still

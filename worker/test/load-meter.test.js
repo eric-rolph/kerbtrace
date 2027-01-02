@@ -197,7 +197,7 @@ describe("the name on the loading screen", () => {
   });
   it("needs no typeface, moves without the page's help and stays small", () => {
     expect(html).toContain('<path id="kerbtrace" d="M');
-    const from = css.indexOf(".loading #splash, .unveiling #splash"), part = css.slice(from, css.indexOf("@media (max-width:1180px)", from));
+    const from = css.indexOf(".loading #splash, .veiled #splash"), part = css.slice(from, css.indexOf("@media (max-width:1180px)", from));
     for (const [, body] of part.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^}]*\})+) *\}/g)) for (const [, name] of body.matchAll(/[{;] *([a-z-]+):/g)) expect(["opacity", "transform"]).toContain(name);
     const files = [...new Set([...(part + html).matchAll(/media\/load-[\w]+\.webp/g)].map((m) => m[0]))];
     expect(files).toHaveLength(5);

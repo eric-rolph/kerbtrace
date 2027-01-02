@@ -237,6 +237,20 @@ class LoadMeter {
     this._light(Math.min(5, 1 + Math.floor(this.covered * 5)));
     this._run([[from], [this.covered]], ms);
   }
+  /** Something else has to be put in its place first: the picture that was about to open stays shut until release(). False if it was not. */
+  hold() {
+    const { classList } = document.body;
+    if (!classList.contains("unveiling")) return false;
+    clearTimeout(this.unveil);
+    classList.remove("unveiling");
+    classList.add("veiled");
+    return true;
+  }
+  async release() {
+    await drawn(); // the first picture of the new place
+    document.body.classList.add("loading"); document.body.classList.remove("veiled");
+    this.reveal();
+  }
   /** Lights out: the loading picture tears open along the slant of the name, and the game is behind it. Nothing waits for this. */
   reveal() {
     const body = document.body, still = matchMedia("(prefers-reduced-motion: reduce)").matches;

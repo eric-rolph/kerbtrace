@@ -108,8 +108,8 @@ export function onTheWay(S, k, later) {
   if (!later) {
     S.clearRoad(v); v.doors.fill(0); v.doorT.fill(0);
     const a = S.who("m1"), b = S.who("m2"), e = S.who("m3"), after = () => S.local([v.x, v.y + 1.0, v.z], S._af ??= [0, 0, 0]); // these stay behind: their places are those of the road, not of the car
-    const x = d * 1.55; a.at(x, back - 0.1, -d * 0.6).pose("STAND", 0).look(after); b.at(d * 2.4, back - 1.3, -d * 0.3).pose("STAND", 0).look(after); S.helmetIn(b); e.at(-d * 1.5, back - 1.7, d * 0.2).pose("HIPS", 0).look(after);
-    a.hand(d > 0 ? R : L, S.put(d * 0.97, 1.02, back + 0.5), 0, "FLAT"); S.do(0.45, () => a.letGo(0.5)); S.do(0.7, () => a.walk(0.8, [outward(S, d, 2.0, back - 0.5)], -d * 0.7, true)); // two fingers on the wing: go
+    const x = d * 1.30; a.at(x, back - 0.50, -d * 0.75).pose("STAND", 0).look(after); b.at(d * 2.4, back - 1.3, -d * 0.3).pose("STAND", 0).look(after); S.helmetIn(b); e.at(-d * 1.5, back - 1.7, d * 0.2).pose("HIPS", 0).look(after);
+    a.hand(d > 0 ? R : L, S.put(d * 0.84, 1.02, back - 0.07), 0, "FLAT"); S.do(0.45, () => a.letGo(0.5)); S.do(0.7, () => a.walk(0.8, [outward(S, d, 2.0, back - 0.5)], -d * 0.7, true)); // two fingers on the corner of the tail: go
     S.do(0.8, () => { v.calm = true; S.depart(v); });
     const at = () => { const p = after(), u = clamp((S.t - 1.0) / 1.8, 0, 1), q = 0.35 + 0.62 * u; return [mix(d * 0.3, p[0], q), mix(1.02, p[1], u), mix(-0.8, p[2], q)]; };
     S.every((t, dt) => ridesIn(S, v, dt));

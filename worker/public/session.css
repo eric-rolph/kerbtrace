@@ -2679,7 +2679,8 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
 /* Loading: pictures of the race, and the name of the game painted by a car that drives along its kerb.
    Everything moves by transform and opacity alone, so it goes on while the page itself is busy. No blending and no
    filters, and the shade is part of each picture: without a graphics card every layer of this costs loading time. */
-.loading #splash, .unveiling #splash { --word:min(90vw,150vh); display:block; position:fixed; inset:0; z-index:20; overflow:hidden; background:#070b13; contain:strict }
+.veiled #status { display:none }
+.loading #splash, .veiled #splash, .unveiling #splash { --word:min(90vw,150vh); display:block; position:fixed; inset:0; z-index:20; overflow:hidden; background:#070b13; contain:strict }
 #splash .shots, #splash .shots i { position:absolute; inset:0 }
 #splash .shots { --shade:linear-gradient(0deg,#060a12f5,#060a12b8 36%,#060a1230 64%,#060a1200 78%),linear-gradient(180deg,#060a12a6,#060a1200 32%) }
 #splash .shots i { background-position:center; background-size:cover; opacity:0; animation:loadCut 12.8s step-end infinite, loadPan 12.8s linear infinite }

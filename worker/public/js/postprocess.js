@@ -7,6 +7,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { WORLD_ATMO } from "./lighting.js";
 import { SPRAY_LAYER } from "./wake-spray.js";
+import { HUB_F as HUB_Z, HUB_X } from "./car-size.js";
 
 const FULLSCREEN_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -391,6 +392,9 @@ uniform float uNightLamp;
 uniform float uLowSun;
 uniform float uCockpit;
 uniform float uStillPhase;
+uniform int uCars;
+uniform mat4 uCarInv[4];
+uniform vec3 uCarRoad[4];
 varying vec2 vUv;
 ${IGN_GLSL}
 
@@ -444,6 +448,16 @@ void main() {
   float nearHero = (1.0 - smoothstep(6.2, 9.5, z)) * smoothstep(minBodyZ, minBodyZ + 0.55, z);
   float nonFlatRoad = 1.0 - smoothstep(0.82, 0.94, worldN.y);
   float topCarAllow = (1.0 - smoothstep(2.8, 4.8, z)) * 0.55;
+  // What lies flat is lacquer only on a car. The road close to the lens is none: the nose stood in it as a coloured smudge
+  if (topCarAllow > 0.0 && worldN.y > 0.82) {
+    vec4 world = uCameraMatrixWorld * vec4(viewPos, 1.0);
+    bool lacquer = false;
+    for (int i = 0; i < uCars; ++i) {
+      vec3 on = (uCarInv[i] * world).xyz;
+      if (abs(on.x) < 1.2 && abs(on.z) < 2.6 && on.y < 1.25 && on.y > 0.05 + dot(uCarRoad[i], vec3(1.0, on.xz))) lacquer = true;
+    }
+    if (!lacquer) topCarAllow = 0.0;
+  }
   vec3 srcCol = max(textureLod(uScene, uv, 0.0).rgb, vec3(0.0));
   float srcLum = dot(srcCol, vec3(0.2126, 0.7152, 0.0722));
   float bodyMask = nearHero * max(nonFlatRoad, topCarAllow)
@@ -1052,6 +1066,18 @@ const STREAK_GLSL = /* glsl */ `
 float drawnStreak(float alpha) { return smoothstep(2.0, 5.0, alpha); }
 `;
 
+// Is this place on the car, or is it the road under it? `on` in the car's axes, `road` its height there and its two slopes.
+// A tyre reaches down to the road: near its contact the limit follows the round of the tread, or its foot streams away with the asphalt.
+// Before the wing and behind the tail the road may rise above the plane under the wheels: it must not pass for the car.
+const ON_CAR_GLSL = /* glsl */ `
+bool onCar(vec3 on, vec3 road) {
+  if (abs(on.x) > 1.2 || on.z < -2.4 || on.z > 2.5 || on.y > 1.25) return false;
+  float high = on.y - dot(road, vec3(1.0, on.xz)), along = abs(abs(on.z) - ${HUB_Z.toFixed(2)});
+  bool tread = along < 0.3 && abs(abs(on.x) - ${HUB_X.toFixed(2)}) < 0.25;
+  return high > (tread ? min(0.035, 0.007 + 0.9 * along * along) : 0.035 + 0.012 * max(abs(on.z) - ${HUB_Z.toFixed(2)}, 0.0));
+}
+`;
+
 // 1. The finished light of the scene with its distance, and the way each place goes over the picture.
 const MOVE_FRAG = /* glsl */ `
 layout(location = 0) out highp vec4 oLight; // colour, distance
@@ -1075,7 +1101,7 @@ uniform vec3 uCarRoad[4]; // height of the road in the car's axes, its slope to 
 varying vec2 vUv;
 ${HAZE_GLSL}
 ${LENS_GLSL}
-${BOUNCE_GLSL}${STREAK_GLSL}
+${BOUNCE_GLSL}${STREAK_GLSL}${ON_CAR_GLSL}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy) * 2, size = textureSize(uDepth, 0), last = size - 1, at = p;
   float dist[4], raw = 1.0, z = 1e9;
@@ -1123,9 +1149,7 @@ void main() {
   for (int i = 0; i < uCars; ++i) {
     vec3 off = world.xyz - uCarAt[i];
     if (dot(off, off) > 13.0) continue;
-    vec3 on = (uCarInv[i] * world).xyz;
-    // Before the wing and behind the tail the road may rise above the plane under the wheels: it must not pass for the car
-    if (abs(on.x) < 1.2 && on.z > -2.4 && on.z < 2.5 && on.y < 1.25 && on.y > 0.035 + 0.012 * max(abs(on.z) - 1.3, 0.0) + dot(uCarRoad[i], vec3(1.0, on.xz))) was = uCarWas[i] * world;
+    if (onCar((uCarInv[i] * world).xyz, uCarRoad[i])) was = uCarWas[i] * world;
   }
   vec4 before = uPrevViewProj * was;
   vec2 way = before.w > 0.05 ? (uv - (before.xy / before.w * 0.5 + 0.5)) * vec2(size) * 0.5 * uShutter.x : vec2(0.0);
@@ -2725,6 +2749,7 @@ export class PostProcessPipeline {
     this._moveMat = pass(MOVE_FRAG, { ...this._lensInMat.uniforms, uSSR: cu.uSSR, uSsrStrength: cu.uSsrStrength, uFar: cu.uFar, uNear: cu.uNear,
       uViewProjInv: { value: this._viewProjInv }, uPrevViewProj: { value: this._prevViewProj }, uShutter: { value: new THREE.Vector2() },
       uCars: { value: 0 }, uCarAt: four(THREE.Vector3), uCarInv: four(THREE.Matrix4), uCarWas: four(THREE.Matrix4), uCarRoad: four(THREE.Vector3) }, THREE.GLSL3);
+    for (const k of ["uCars", "uCarInv", "uCarRoad"]) this._ssrMat.uniforms[k] = this._moveMat.uniforms[k];
     this._reachMat = pass(REACH_FRAG, { uWay: { value: null }, uTiles: { value: new THREE.Vector2() }, uAround: { value: false } });
     this._smearMat = pass(SMEAR_FRAG, { uLight: { value: null }, uWay: { value: null }, uReach: { value: null }, uPairs: { value: 8 } });
 
@@ -3571,6 +3596,7 @@ export class PostProcessPipeline {
       dU.uTexelSize.value.set(1 / this._mip4.width, 1 / this._mip4.height);
       this._runFullscreenPass(this._downMat, this._mip5);
 
+      this._followCars(resetMotion, cockpitFlag); // the reflections ask for the cars too
       // 2b. Half-Res Hybrid Screen-Space Reflections (reuses _sceneRT, depth & fresh _mip1/_mip2/_mip3)
       if (!this._ssrWarmed || activeSsrSteps > 0) {
         const rU = this._ssrMat.uniforms;
@@ -3761,7 +3787,6 @@ export class PostProcessPipeline {
       cU.uResolution.value.set(Math.max(1, dbW), Math.max(1, dbH));
       cU.uLens.value.set(focusDistance, aperture);
       if (!this._lensWarmed || aperture > 0.01) this._blurLens(aperture, activeQTier);
-      this._followCars(resetMotion, cockpitFlag);
       const open = resetMotion ? 0 : shutter * shutterScale * (panning ? 1 : THREE.MathUtils.smoothstep(speedNorm, 0.22, 0.85));
       cU.uMotionOn.value = open > 0.001 ? 1 : 0;
       if (!this._smearWarmed || open > 0.001) this._smearMotion(open, activeQTier);
