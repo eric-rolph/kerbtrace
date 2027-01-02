@@ -2,7 +2,7 @@
 // Plays the public game as a visitor would and fails when something is broken: it loads, one lap can be finished, and a
 // race is still running after six minutes. Runs every day (.github/workflows/live-check.yml) and before a release.
 //
-//   node tools/live_check.mjs [--url https://...] [--out folder] [--channel chrome] [--race-seconds 375] [--only load|lap|race|grid] [--gpu]
+//   node tools/live_check.mjs [--url https://...] [--out folder] [--channel chrome] [--race-seconds 375] [--only load|lap|race|grid] [--gpu] [--car roadster|falken|...]
 //
 // It only reads. Every request that is not a GET, and every connection to the referee, is stopped inside the browser,
 // so no lap, no name and no race request ever reaches the site.
@@ -18,7 +18,7 @@ import { chromium } from "playwright";
 const { values: options } = parseArgs({ options: {
   url: { type: "string", default: process.env.WORKER_URL || "https://sttr-referee.ericrolph.workers.dev" },
   out: { type: "string", default: join(tmpdir(), "apex-live-check") }, channel: { type: "string" }, only: { type: "string", default: "" },
-  "race-seconds": { type: "string", default: "375" }, gpu: { type: "boolean" },
+  "race-seconds": { type: "string", default: "375" }, gpu: { type: "boolean" }, car: { type: "string" },
 } });
 const LOAD_MS = 180_000, LAP_TRIES = 3, RACE_TRIES = 2, LAP_SECONDS = 290, STILL_MS = 20_000, BEFORE_MS = 300_000; // BEFORE: a qualifying lap and the way to the start, as most rules have them
 const wait = (ms) => new Promise((next) => setTimeout(next, ms));
@@ -97,7 +97,7 @@ async function open(browser, faults) {
   await context.routeWebSocket(/.*/, (socket) => { counted.stopped++; void socket.close(); });
   await page.addInitScript(plugInPad);
   const started = Date.now();
-  await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
+  await page.goto(options.car ? `${options.url}?car=${options.car}` : options.url, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
   while (!await page.evaluate(() => Boolean(window.__sttr) && !document.body.classList.contains("loading"))) {
     if (faults.length) throw new Error(`the game did not start: ${faults[0]}`);
     if (Date.now() - started > LOAD_MS) throw new Error(`the game was still loading after ${LOAD_MS / 1000} s: ${await page.evaluate(() => document.querySelector("#statusText")?.textContent)}`);

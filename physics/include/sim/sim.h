@@ -65,6 +65,9 @@ extern "C" {
 #define SIM_CTL_RECOVERY 6u		   // -3..3 how hard the motor holds the car back off the throttle (SIM_FEATURE_CAR2)
 #define SIM_CTL_DEPLOY 7u		   // -2..2 how much of the deployment map is asked for (SIM_FEATURE_CAR2)
 #define SIM_CTL_COUNT 8u
+// Only for cars with these aids (the GT class). 0 is the stock step 7 of 12, +5 the step that helps most, -7 off.
+#define SIM_CTL_ABS 8u
+#define SIM_CTL_TC 9u
 
 // ---------------------------------------------------------------------------
 // SimStateV1 (CONTRACTS §1.2) — packed little-endian, fixed offsets, 200 bytes
@@ -430,6 +433,15 @@ sim_ptr_t sim_drs_zone_ptr( void );
 // or the zone ends.
 float sim_drs_open( void );
 
+// Which car the chosen one is: 0 the single-seater, 1 the roadster (SIM_CAR_* in
+// vehicle.h, docs/CLASSES.md). Before the first tick; the car then stands on the
+// grid as after sim_reset(). Returns 1 on success.
+int32_t sim_set_car( uint32_t model );
+// Lets the chosen car roll ahead at `speed` (m/s, 0 to 120) from where it stands: body, wheels, gear and engine
+// together, as a formation lap hands it over. After sim_set_grid_pose, before its next step. Returns the gear, 0 if refused.
+int32_t sim_set_rolling( float speed );
+uint32_t sim_car( void );
+
 // ABI 1.10: signed setup detents. Only before the first tick, after reset/grid placement.
 // Returns 1 on success, 0 for invalid settings or a car already under way.
 int32_t sim_set_setup( int32_t wing, int32_t bias, int32_t gearing );
@@ -692,6 +704,9 @@ uint32_t sim_car_hash_hi( void );
 
 // Where a control stands now (SIM_CTL_*). Output only.
 int32_t sim_control( uint32_t which );
+// Smallest torque fraction applied this tick by ABS (channels 0..3 in wheel
+// order) and traction control (4). Idle, unsupported or invalid returns 1.
+float sim_aid( uint32_t channel );
 
 // Native-test helper (not a wasm export): direct state access.
 const SimStateV1* sim_state( void );

@@ -3,6 +3,7 @@
 
 import { get } from "./loader.js";
 import { carYear, useCar } from "./car-data.js";
+import { isCarModel } from "./car-classes.js";
 import { FIELDS3, isSetup3 } from "./car-setup.js";
 
 export const STATUS = { RUNNING: 0x1, LAP_COMPLETE: 0x2, OFF_TRACK: 0x4, LAP_INVALID: 0x8, LIMITS: 0x10, ERROR: 0x80000000 };
@@ -112,6 +113,7 @@ export class Sim {
 
   constructor(exports) {
     this.e = exports;
+    this.carModel = 0;
     // Two persistent snapshot buffers for state() — the app holds exactly a
     // prev/curr pair, so alternating between two reusable objects avoids
     // rebuilding the whole object graph 400×/s without ever aliasing the
@@ -173,7 +175,7 @@ export class Sim {
     };
   }
 
-  loadTrack(trackBytes, wet = false) {
+  loadTrack(trackBytes, wet = false, carModel = 0) {
     if (trackBytes.length > 0 && trackBytes.length > this._trackCap) {
       const ptr = this.e.sim_alloc(trackBytes.length);
       if (!ptr) throw new Error("track buffer alloc failed");
@@ -185,6 +187,9 @@ export class Sim {
     }
     this.cars = []; // the kernel takes them apart with the old circuit
     if (this.e.sim_load_track(this._trackPtr, trackBytes.length) !== 0) throw new Error("track load failed");
+    // A reused kernel can still have the previous model selected. Return
+    // to the single-seater unless this session explicitly chooses another.
+    if (carModel !== 0 || this.carModel || this.e.sim_car?.()) this.setCar(carModel);
     useCar(carYear(this.features())); // rivals, guide lap and driving help reckon with the car of this circuit
     if (wet && !this.e.sim_set_wetness) throw new Error("Wet sessions require the latest practice physics");
     this.wet = wet;
@@ -219,8 +224,22 @@ export class Sim {
 
   reset() { this.e.sim_reset(); }
 
+  /** Select the vehicle on the grid, before positioning it or applying setup.
+   * Old recordings can still use the single-seater on an older kernel. */
+  setCar(model) {
+    if (!isCarModel(model)) throw new RangeError("Unknown car");
+    if (this.e.sim_set_car) {
+      if (!this.e.sim_set_car(model) || this.e.sim_car() !== model)
+        throw new Error("Car unavailable outside the grid or in this physics build");
+    } else if (model !== 0) throw new Error("This car needs newer physics");
+    this.carModel = model;
+    return true;
+  }
+
   /** Setup is a grid operation. Refuse to silently replay a different car. */
   setSetup(setup) {
+    if (this.carModel && (isSetup3(setup) || setup.wing !== 0 || setup.bias !== 0 || setup.gearing !== 0))
+      throw new RangeError("This car has a fixed setup");
     if (isSetup3(setup)) {
       // LAPLOG 3: twelve signed bytes, in the order of the log (CONTRACTS section 3).
       if (!this.e.sim_set_setup3) throw new Error("This setup needs the next physics kernel");
@@ -260,6 +279,8 @@ export class Sim {
   tireLeak(wheel, rate) { return !!this.e.sim_tire_leak?.(wheel >>> 0, rate); }
   /** Where a live control stands now (CONTROL in car-setup.js), in steps from stock. */
   control(which) { return this.e.sim_control?.(which) ?? 0; }
+  /** Torque retained this tick at the four brake corners, then traction at the crank. */
+  aid(channel) { return this.carModel >= 2 ? this.e.sim_aid?.(channel) ?? 1 : 1; }
 
   step(steer, throttle, brake, flags) {
     return this.e.sim_step(steer, throttle, brake, flags) >>> 0;
@@ -275,11 +296,12 @@ export class Sim {
     }
     const dv = this._view;
     this._stateFlip ^= 1;
-    return Sim.readFrame(dv, this._stateBufs[this._stateFlip]);
+    return Sim.readFrame(dv, this._stateBufs[this._stateFlip], this.carModel);
   }
 
   /** Decode a recorded snapshot without mutating a live WASM instance. */
-  static readFrame(dv, s) {
+  static readFrame(dv, s, carModel = 0) {
+    s.carModel = carModel;
     s.tick = dv.getUint32(0, true);
     const p = s.pos;
     p[0] = dv.getFloat32(4, true); p[1] = dv.getFloat32(8, true); p[2] = dv.getFloat32(12, true);
@@ -439,6 +461,10 @@ export class Sim {
   setCompound(c) {
     // A session that is wet from start to end, on a circuit with water, has rain tyres only: the one for its road.
     if (this.wet && this.features?.() & 128) c = this.weather(7) > 1.25 ? COMPOUND.RAIN : COMPOUND.INTERMEDIATE;
+    if (this.carModel) {
+      const wetSet = c === COMPOUND.RAIN || c === COMPOUND.INTERMEDIATE;
+      c = wetSet && (this.features() & 128) ? COMPOUND.RAIN : COMPOUND.MEDIUM;
+    }
     this.e.sim_set_compound?.(c >>> 0);
   }
 
@@ -727,6 +753,13 @@ export class SimCar extends Sim {
     to.setUint16(2, Math.max(0, Math.min(65535, throttle)), true);
     to.setUint16(4, Math.max(0, Math.min(65535, brake)), true);
     to.setUint16(6, flags, true);
+  }
+
+  // A rival joining the road at speed needs the correct gear and spinning
+  // wheels. The player gets to rolling speed by driving the formation lap.
+  setRolling(speed) {
+    if (!this.carModel || !this.number || !Number.isFinite(speed) || speed <= 0 || speed > 120) return 0;
+    return this.e.sim_set_rolling?.(speed) ?? 0;
   }
 
   /** STATUS bits of its last step. */

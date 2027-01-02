@@ -1,5 +1,8 @@
 // What a driver has done, kept on this device only. A circuit lives three days; this remembers it.
 // One compact JSON value: arrays instead of names, so that 200 circuits stay far below 40 KB.
+import { CARS, isCarModel } from "./car-classes.js";
+import { carInEvent, carSuffix } from "./lap-car.js";
+
 export const CAREER_KEY = "sttr-career-v1";
 export const CAREER_MAX = 200;
 const MEDALS = [null, "bronze", "silver", "gold"];
@@ -14,6 +17,14 @@ const unsaved = "New progress is only in this tab. Keep it open and reopen Drive
 // Keep old, unversioned keys readable. A different car starts a separate row
 // even if the same track stays live across a physics update.
 const recordKey = (track, sim) => track && sim ? `${track}-${sim}` : track;
+const recordModel = build => Number(/-c([1-9]\d*)$/.exec(build)?.[1] ?? 0);
+function recordName(name, saved, current) {
+  const model = recordModel(saved), active = recordModel(current);
+  const older = current && saved.replace(/-c\d+$/, "") !== current.replace(/-c\d+$/, "");
+  if (model && isCarModel(model)) name += " · " + CARS[model].name;
+  if (!model && active && !older) name += " · " + CARS[0].name;
+  return older ? name + " · Earlier car" : name;
+}
 
 // A red flag sets finished on every running car. Only the final crossing
 // sets finishTimeMs, including for a lapped driver on the cooldown lap.
@@ -79,6 +90,7 @@ export const LICENCES = Object.freeze([
 
 export class Career {
   sim = ""; // set once the page knows which kernel it loaded
+  get carModel() { return recordModel(this.sim); }
   /** @param {{getItem:Function,setItem:Function}|null} storage usually localStorage */
   constructor(storage, now = Date.now) {
     this.storage = storage;
@@ -259,7 +271,7 @@ export class Career {
 
   circuits() {
     return this.data.c.map((r) => ({ id: r[0].slice(0, 16), sim: r[0].slice(17),
-      name: (r[1] || "Circuit") + (this.sim && this.sim !== r[0].slice(17) ? " · Earlier car" : ""),
+      name: recordName(r[1] || "Circuit", r[0].slice(17), this.sim),
       at: r[2] * DAY, ms: r[3] || null, medal: MEDALS[r[4]] ?? null,
       rank: r[5] || null, laps: r[6], turns: r[7], authorMs: r[8] || null, outline: r[9], lengthM: r[10],
       pace: r[3] && r[8] ? r[3] / r[8] : null }))
@@ -315,7 +327,13 @@ export class Career {
     try {
       for (let i = 0; i < this.storage.length; i++) {
         const key = this.storage.key(i);
-        const id = /^sttr-best-([0-9a-f]{16}(?:-[0-9a-f]{16})?)(?!.*-wet$)/.exec(key)?.[1];
+        if (!key.startsWith("sttr-best-") || /-(wet|changing)$/.test(key)) continue;
+        const event = key.slice("sttr-best-".length);
+        const model = carInEvent(event);
+        // Old, unversioned records can only belong to the original car.
+        if (model === null && /-w\d+-c/.test(event)) continue;
+        const id = model === null ? /^[0-9a-f]{16}(?:-[0-9a-f]{16})?/.exec(event)?.[0]
+          : event.slice(0, 33) + carSuffix(model);
         const ticks = id && Number(/^\{"lapTicks":(\d+)/.exec(this.storage.getItem(key).slice(0, 40))?.[1]);
         if (ticks > 4000) found.set(id, Math.min(found.get(id) ?? Infinity, Math.round(ticks * 2.5)));
       }

@@ -1,6 +1,8 @@
 import * as THREE from "../vendor/three.module.js";
 import { ROW_SOFT, WORLD_ATMO, lampsNear } from "./lighting.js";
 import { HUB_F, HUB_R, HUB_X, ROAD_Y } from "./car-size.js";
+import { classShape } from "./class-car-shell.js";
+import { carOf } from "./car-classes.js";
 import { turnTitle } from "./corner-names.js";
 
 // The vehicle origin in the simulation is a chassis datum. The shell is built
@@ -12,9 +14,11 @@ export const SHELL_Y = -0.54;
 // populate these values, or its state will be a tick ahead of the log.
 export function gridState(sim) {
   const state = sim.state();
+  const shape = classShape(carOf(state.carModel ?? sim.carModel));
   const orientation = new THREE.Quaternion(...state.quat);
   for (const [i, wheel] of state.wheels.entries()) {
-    const hub = new THREE.Vector3(i % 2 ? 0.84 : -0.84, -0.56, i < 2 ? 1.30 : -1.30);
+    const hub = shape ? shape.hubs[i].clone() : new THREE.Vector3(i % 2 ? 0.84 : -0.84, -0.56, i < 2 ? 1.30 : -1.30);
+    if (shape) hub.y += state.tick === 0 ? -.60 : shape.shellY;
     hub.applyQuaternion(orientation).add(new THREE.Vector3(...state.pos)).toArray(wheel.pos);
   }
   return state;
@@ -45,12 +49,28 @@ const silhouette = [
   [.22,.94,-.5], [.38,-.17,HUB_R-.42],
 ];
 const chassisToView = new THREE.Matrix4(), edge = new THREE.Vector3();
-function frameShowroom(camera,car,range,narrow) {
+// Coupés need room at the roof and the rear wing, the roadster at its
+// cage. Cache the outline so an orbit costs the same for every entry.
+const classOutlines = new WeakMap();
+function showroomOutline(spec) {
+  if (!spec) return silhouette;
+  if (classOutlines.has(spec)) return classOutlines.get(spec);
+  const x = spec.W / 2, y = spec.H - .31, z = spec.L / 2;
+  const points = [
+    [x, -.35, z], [x, .3, z], [x, -.35, -z], [x, .44, -z],
+    [x + .1, .59, .52], [x * .73, y, .35], [x * .8, y, -.93],
+    [x, spec.L > 4 ? y : .44, -z - .08],
+  ];
+  classOutlines.set(spec, points);
+  return points;
+}
+
+function frameShowroom(camera,car,range,narrow,space) {
   camera.updateMatrixWorld();
   car.updateWorldMatrix(true,false);
   chassisToView.multiplyMatrices(camera.matrixWorldInverse,car.matrixWorld);
   let left=Infinity, right=-Infinity, bottom=Infinity, top=-Infinity;
-  for (const [x,y,z] of silhouette) {
+  for (const [x,y,z] of showroomOutline(car.userData?.spec)) {
     for (let s=-1;s<=1;s+=2) {
       edge.set(x*s,y,z).applyMatrix4(chassisToView);
       const scale = -range/edge.z;
@@ -61,16 +81,20 @@ function frameShowroom(camera,car,range,narrow) {
     }
   }
   const aspect = innerWidth / innerHeight;
-  const width = narrow ? Math.max(5.65,(right-left)/.89,(top-bottom)*aspect/.34)
+  const x = Math.min(.62, (space?.left ?? 0) / innerWidth);
+  const y = Math.min(.74, (space?.bottom ?? 0) / innerHeight);
+  const width = x || y
+    ? Math.max(4.8,(right-left)/(.90*(1-x)),(top-bottom)*aspect/(.82*(1-y)))
+    : narrow ? Math.max(5.65,(right-left)/.89,(top-bottom)*aspect/.34)
     : Math.max(7.05,aspect*3.45,(right-left)/.625,(top-bottom)*aspect/.545);
-  const cx = (narrow ? .5 : .644) - (right+left)*.5/width;
-  const cy = (narrow ? .554 : .474) + (top+bottom)*.5*aspect/width;
+  const cx = (x || y ? .5 + x*.5 : narrow ? .5 : .644) - (right+left)*.5/width;
+  const cy = (x || y ? .5 - y*.5 : narrow ? .554 : .474) + (top+bottom)*.5*aspect/width;
   camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(width/(2*aspect*range)));
   camera.setViewOffset(innerWidth,innerHeight,(.5-cx)*innerWidth,(.5-cy)*innerHeight,innerWidth,innerHeight);
   return camera.fov;
 }
 
-export function gridCamera(camera, car, angle, orbit = null) {
+export function gridCamera(camera, car, angle, orbit = null, space = null) {
   const narrow = innerWidth < 760 && innerHeight > innerWidth;
   const [az, el] = portraits[angle % portraits.length];
   const yaw = THREE.MathUtils.degToRad(az + (orbit?.yaw || 0));
@@ -80,7 +104,7 @@ export function gridCamera(camera, car, angle, orbit = null) {
   camera.position.set(r*Math.sin(yaw), range*Math.sin(pitch), r*Math.cos(yaw))
     .applyQuaternion(car.quaternion).add(target);
   camera.lookAt(target);
-  return frameShowroom(camera,car,range,narrow);
+  return frameShowroom(camera,car,range,narrow,space);
 }
 
 // Horizontal field of view uses the 36 mm frame width. On phones the
@@ -830,7 +854,18 @@ export function applyBroadcastOnboardCamera(camera, car, mode = "tcam", telemetr
   const spdNorm = THREE.MathUtils.clamp(spd / 85, 0, 1);
   const reverse = Boolean(opts?.reverse);
 
-  if (mode === "rearwing") {
+  if (car.userData?.carModel) {
+    const { roofY, roofZ, spec } = car.userData;
+    // Rear deck, looking through the bend or aft over a pursuing car.
+    // Both lenses have to clear the cage, aerial and roof.
+    if (mode === "rearwing") {
+      _tvOnboardPos.set(reverse ? 0 : .23, roofY + .08, spec.axR - .34);
+      _tvOnboardLook.set(reverse ? 0 : steer * .45, .53, reverse ? -14 : 16);
+    } else {
+      _tvOnboardPos.set(0, roofY, roofZ);
+      _tvOnboardLook.set(steer * .95, .56, 18);
+    }
+  } else if (mode === "rearwing") {
     if (reverse) {
       // Rear-facing TV wing-endplate camera looking aft over rear wing at chasing rivals
       _tvOnboardPos.set(0.0, 0.90, HUB_R - 0.20);
@@ -1459,6 +1494,9 @@ float lampCast(vec4 s) {
 
     if (Array.isArray(wheelsOrPose)) {
       const [fl, fr, rl, rr] = wheelsOrPose;
+      const spec = fl.userData?.raceBody;
+      mesh.scale.set(spec ? spec.track / (2 * HUB_X) : 1, 1, spec ? spec.wheelbase / (HUB_F - HUB_R) : 1);
+      const radius = spec ? (fl.userData.radius + rl.userData.radius) * .5 : .33;
       x.subVectors(fr.position, fl.position).normalize();
       z.subVectors(fl.position, rl.position).normalize();
       y.crossVectors(z, x).normalize();
@@ -1470,13 +1508,14 @@ float lampCast(vec4 s) {
       z.crossVectors(x, y).normalize();
       mesh.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
       mesh.position.copy(fl.position).add(fr.position).add(rl.position).add(rr.position)
-        .multiplyScalar(.25).addScaledVector(y, (onGrid ? -.314 : -.308) - airborne);
+        .multiplyScalar(.25).addScaledVector(y, (onGrid ? .016 : .022) - radius - airborne);
       // The kernel rolls on a coarser road than the one drawn, and a loaded tyre gives way: the sheet would lie up to
       // 3 cm under the asphalt. It follows the drawn road at the wheels, but never bridges a step.
       if (ground && airborne === 0) {
         const station = stationAt?.(mesh.position.x, mesh.position.z);
         const up = w => {
-          const below = w.position.y - .308 * y.y, road = ground(w.position.x, w.position.z, station) + .012 - below;
+          const below = w.position.y - (spec ? w.userData.radius - .022 : .308) * y.y;
+          const road = ground(w.position.x, w.position.z, station) + .012 - below;
           return road > 0 && road < .08 ? road : 0;
         };
         const a = up(fl), b = up(fr), c = up(rl), d = up(rr);
@@ -1538,15 +1577,18 @@ float lampCast(vec4 s) {
     if (z.lengthSq() < 1e-6) z.set(0, 0, 1);
     z.normalize();
     x.set(z.z, 0, -z.x);
-    const dx = x.x * HUB_X, dz = x.z * HUB_X;
-    const fx = px + z.x * HUB_F, fz = pz + z.z * HUB_F;
-    const rx = px + z.x * HUB_R, rz = pz + z.z * HUB_R;
+    const spec = car.userData?.spec;
+    const half = spec ? spec.track / 2 : HUB_X, front = spec?.axF ?? HUB_F, rear = spec?.axR ?? HUB_R;
+    mesh.scale.set(half / HUB_X, 1, (front - rear) / (HUB_F - HUB_R));
+    const dx = x.x * half, dz = x.z * half;
+    const fx = px + z.x * front, fz = pz + z.z * front;
+    const rx = px + z.x * rear, rz = pz + z.z * rear;
     const fr = ground(fx - dx, fz - dz, station), fl = ground(fx + dx, fz + dz, station);
     const rr = ground(rx - dx, rz - dz, station), rl = ground(rx + dx, rz + dz, station);
     const floor = .25 * (fr + fl + rr + rl);
     if (!Number.isFinite(floor)) { mesh.visible = false; return; }
-    x.y = (fl + rl - fr - rr) / (4 * HUB_X);
-    z.y = (fr + fl - rr - rl) / (2 * (HUB_F - HUB_R));
+    x.y = (fl + rl - fr - rr) / (4 * half);
+    z.y = (fr + fl - rr - rl) / (2 * (front - rear));
     y.crossVectors(z, x).normalize();
     z.normalize();
     x.crossVectors(y, z).normalize();

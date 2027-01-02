@@ -6,6 +6,11 @@ const el = (tag, set = {}, ...kids) => { const e = Object.assign(document.create
 
 /** What he can have: [{ kind, name, note }]. `kind` "" keeps the tyres that are on the car, worn by `wear`. */
 export function restartTyres(race, wear) {
+  if (race.carModel) {
+    const kind = race.wet ? "W" : "M", name = race.wet ? "Wet" : "Slick";
+    const keep = race.playerCompound === kind ? [{ kind: "", name: "Keep these", note: `${name}, ${Math.round(100 * (1 - Math.min(1, wear)))} % left` }] : [];
+    return [...keep, { kind, name, note: "new" }];
+  }
   const left = `${Math.round(100 * (1 - Math.min(1, wear)))} % left`, out = [{ kind: "", name: "Keep these", note: `${NAME[race.wet ? "W" : race.playerCompound]}, ${left}` }];
   for (const kind of race.wet ? ["W"] : ["S", "M", "H"]) {
     if (!race.playerShelf || hasKind(race.playerShelf, kind)) out.push({ kind, name: NAME[kind], note: race.playerShelf ? shelfWords(race.playerShelf, kind) : "new" });

@@ -54,7 +54,7 @@ function place(race, c, pose, behind, lap) {
     throttle: 0, prevThrottle: 0, damage: 0, smoking: false, spinTimer: 0, spinVelYaw: 0, spinTurns: 0, shownSpin: 0, incidentCaution: 0, launchElapsed: 0, launchAge: 0, wheelspin: 0, tactic: "hold", defendTimer: 0, atkOn: false, atkIdx: -2,
     atkPhase: 0, atkCool: 0, stalkIdx: -2, stalkDist: 0, shy: 0, recovered: 0, wingOpen: 0, boostOn: false, drs: false, draftLevel: 0, dirtyAirLevel: 0, brakeGlow: 0, overrunPop: 0, slipKind: 0, slipT: 0, slipNext: 0,
     lapDirty: false, offRoad: false, yieldTo: 0, giveBackTimer: 0, blueFlagTimer: 0, pressure: 0, lockupTimer: 0, lockupSide: 0, cornerYieldAx: Infinity, laneBrakeLimited: false, brakeZoneLocked: false,
-    pitPhase: "track", pitReason: "", pitComing: "", pitChecked: 0, pitTimer: 0, pitHold: 0, pitThrough: false, pitWork: true, pitWait: 0, pitSide: 0, pitProg: 0, pitAt: 0, rejoin: 0, pitCrossedSF: false, pitPrevAlong: -999,
+    pitPhase: "track", pitReason: "", pitComing: "", pitChecked: 0, pitTimer: 0, pitFuel: 0, pitHold: 0, pitThrough: false, pitWork: true, pitWait: 0, pitSide: 0, pitProg: 0, pitAt: 0, rejoin: 0, pitCrossedSF: false, pitPrevAlong: -999,
     plannedPitLap: 0, reactiveCoverLap: 0, _lastCloseToPlayerMs: -Infinity, passedHalf: false, sectorCheckIdx: 0, rolled: -1, late: 0 };
   Object.assign(c, still, { s: pose.s, prevS: pose.s, lat: pose.lat, targetLat: pose.lat, brakeZoneLockLat: pose.lat, yaw: pose.yaw, lap, lapsDone: lap - 1, gridAt: (lap - 1) * L, totalDist: (lap - 1) * L - behind });
   c.pos[0] = pose.pos[0]; c.pos[1] = pose.groundY; c.pos[2] = pose.pos[2];
@@ -126,6 +126,7 @@ export function lineUp(race) {
  * Returns the kind that is on it.
  */
 export function placeCar(race, sim, { pose }, kind = "") {
+  if (race.carModel && (kind || race.wet !== (race.playerCompound === "W"))) kind = race.wet ? "W" : "M";
   const old = readSet(sim, race.playerCompound), set = kind ? race.takePlayerSet(kind, old) ?? { kind, wear: 0 } : old;
   sim.setCompound?.(compoundOf(set.kind, sim));
   sim.setWear?.(race.tyreWearRate);

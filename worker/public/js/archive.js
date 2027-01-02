@@ -4,6 +4,7 @@ import { houseLaps } from "./house-laps.js";
 import { unpackLog } from "./lap-store.js";
 import { unpacked } from "./packed.js";
 import { WORLD_LAYOUT_VERSION } from "./world-colliders.js";
+import { offeredCar } from "./lap-car.js";
 
 const FOLDER = "/archive/";
 // The permanent circuits of the championship lie beside them and open the same way (tools/championship_circuits.mjs)
@@ -39,18 +40,25 @@ export const archive = {
    * belong to an earlier car. The same when the barriers have moved since: a lap that leant on one would drive on without
    * it. The house laps touch nothing, so they stay. Nothing driven here is ranked: pass { archive: true } to whyUnranked().
    */
-  async open(id, { sim = "", layout = WORLD_LAYOUT_VERSION, get = (url) => fetch(url) } = {}) {
+  async open(id, { sim = "", layout = WORLD_LAYOUT_VERSION, carModel = 0, get = (url) => fetch(url) } = {}) {
     if (!/^[0-9a-f]{16}$/.test(id)) throw new Error("No such circuit");
+    if (!offeredCar(carModel)) throw new Error("Practice car unavailable");
     const old = (await this.index({ get })).find((c) => c.id === id), line = old ?? (await this.championship({ get })).find((c) => c.id === id), base = `${old ? FOLDER : SERIES}${id}/`;
     if (!line) throw new Error("This circuit is not in the archive");
-    const meta = await json(`${base}meta.json`, get), sameCar = meta.sim === sim;
-    const sameWorld = (meta.layout ?? 2) === layout; // nothing was written down about it until layout 3
     let trackBuffer = null;
     if (line.drivable) {
       const r = await get(`${base}track.bin`);
       if (!r.ok) throw new Error("The circuit could not be loaded");
       trackBuffer = await unzip(r);
     }
+    // The published archive was recorded in the single-seater. Other
+    // models share the road and have their own local personal bests.
+    if (carModel) return {
+      ...line, bestMs: null, laps: 0, standings: [], times: null, trackBuffer, ghosts: [],
+      sameCar: false, house: null, note: "",
+    };
+    const meta = await json(`${base}meta.json`, get), sameCar = meta.sim === sim;
+    const sameWorld = (meta.layout ?? 2) === layout; // nothing was written down about it until layout 3
     const ghosts = !sameCar || !sameWorld ? [] : meta.replays.map((g) => ({
       ...g,
       log: async () => {

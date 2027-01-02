@@ -3,6 +3,8 @@
 // channel headers, then the samples of each channel as 32-bit floats.
 import { TICK_RATE } from "./sim.js";
 import { REV_SCALE } from "./rev-display.js";
+import { CARS } from "./car-classes.js";
+import { CONTROL } from "./car-setup.js";
 
 const GRAVITY = 9.80665, DEG = 180 / Math.PI;
 export const FAST = 200, SLOW = 20; // samples per second
@@ -41,7 +43,7 @@ export function ldFile({ channels, driver = "", vehicle = "", venue = "", sessio
 
 /** Collects the channels while the lap is driven again: call take(sim, state, inputs, tick) after every tick, tick from 1. */
 export class LapChannels {
-  constructor(ticks, lengthM) {
+  constructor(ticks, lengthM, carModel = 0) {
     this.list = []; this.lengthM = lengthM;
     this.last = null; this.stroke = [0, 0, 0, 0];
     const add = (hz) => (name, short, unit, read) => this.list.push({ name, short, unit, hz, read, data: new Float32Array(Math.floor(ticks * hz / TICK_RATE)) });
@@ -52,7 +54,7 @@ export class LapChannels {
     fast("Brake Pos", "Brk", "%", ({ brake }) => brake * 100);
     fast("Steering Input", "Steer", "%", ({ steer }) => steer * 100);
     fast("Steering Torque", "FFB", "Nm", ({ sim }) => sim.ffbTorque());
-    fast("Engine RPM", "RPM", "rpm", ({ sim }) => sim.rpm() * REV_SCALE); // as the display shows it
+    fast("Engine RPM", "RPM", "rpm", ({ sim }) => sim.rpm() * (carModel ? 1 : REV_SCALE));
     fast("Gear", "Gear", "", ({ sim }) => sim.gear());
     fast("G Force Lat", "G Lat", "G", ({ g }) => g[0]);
     fast("G Force Long", "G Long", "G", ({ g }) => g[2]);
@@ -70,15 +72,33 @@ export class LapChannels {
     each(slow, "Tyre Temp Core", "TTc", "C", ({ sim }, i) => sim.tireCore(i));
     each(slow, "Tyre Pressure", "TPr", "bar", ({ sim }, i) => sim.tirePressure(i));
     each(slow, "Brake Temp", "BTm", "C", ({ sim }, i) => sim.brakeTemp(i));
-    slow("Battery Charge", "ERS", "%", ({ sim }) => sim.energy() * 100);
-    slow("Wing Open", "DRS", "%", ({ sim }) => sim.drsOpen() * 100);
+    if (!carModel) {
+      slow("Battery Charge", "ERS", "%", ({ sim }) => sim.energy() * 100);
+      slow("Wing Open", "DRS", "%", ({ sim }) => sim.drsOpen() * 100);
+    } else if (CARS[carModel]?.class === "gt") {
+      // A cut can last less than a 200 Hz sample. Keep the kernel's exact
+      // fraction at each tick, with the settings in force at that tick.
+      const tick = add(TICK_RATE), first = this.list.length;
+      each(tick, "ABS Torque Fraction", "Abs", "", ({ sim }, i) => sim.aid(i));
+      tick("TC Torque Fraction", "Tc", "", ({ sim }) => sim.aid(4));
+      tick("Brake Balance Offset", "Balance", "step", ({ sim }) => sim.control(CONTROL.BRAKE_BALANCE));
+      tick("ABS Offset", "AbsSet", "step", ({ sim }) => sim.control(CONTROL.ABS));
+      tick("TC Offset", "TcSet", "step", ({ sim }) => sim.control(CONTROL.TC));
+      this._atTick = this.list.slice(first);
+    }
     fast("Position X", "X", "m", ({ state }) => state.pos[0]);
     fast("Position Y", "Y", "m", ({ state }) => state.pos[1]);
     fast("Position Z", "Z", "m", ({ state }) => state.pos[2]);
   }
   take(sim, state, { steer, throttle, brake }, tick) {
     const step = TICK_RATE / FAST;
-    if (tick % step) return;
+    if (tick % step) {
+      if (this._atTick) {
+        const current = { sim };
+        for (const c of this._atTick) c.data[tick - 1] = c.read(current);
+      }
+      return;
+    }
     const frame = { sim, state, steer, throttle, brake, g: [0, 1, 0], stroke: [0, 0, 0, 0], far: Math.max(this.last?.far ?? 0, state.lapProgress * this.lengthM) };
     if (this.last) {
       frame.g = bodyG(this.last.v, state.linVel, state.quat, 1 / FAST);

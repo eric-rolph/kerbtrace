@@ -1,6 +1,7 @@
 // Personal and leaderboard references share the same 400 Hz input format.
 // Replay in a separate WASM instance, never in the player's live simulation.
 import { flagsValid, isSetup3, readLogSetup, setupBytes } from "./car-setup.js";
+import { carInLog, offeredCar, sameLapCar } from "./lap-car.js";
 import { lapStore, packLog } from "./lap-store.js";
 import { GhostPath, ReplayTape } from "./replay.js";
 import { traceInWorker } from "./replay-job.js";
@@ -16,18 +17,19 @@ const TRACK_LIMITS = 0x10;
 // from the retained commands once, without replacing the saved lap.
 const TRACE_VERSION = 3;
 
-async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worldColliders = null, setup = null) {
+async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worldColliders = null, setup = null, carModel = 0) {
   if (!Number.isInteger(lapTicks) || lapTicks < 1 || lapTicks > limit ||
       ticks.byteLength !== RECORD_BYTES * lapTicks) throw new Error("Invalid lap length");
 
-  // Only a version 3 log has a setup with the fields of the wheel, and only it may carry live controls
-  const version = isSetup3(setup) ? 3 : 2;
+  // Version 3 has the single-seater setup. A GT starts stock and records wheel commands in v4.
+  const version = carModel ? 4 : isSetup3(setup) ? 3 : 2;
   const sim = await Sim.instantiate(review?.module);
-  sim.loadTrack(track, wet);
-  if (setup) sim.setSetup(setup);
+  sim.loadTrack(track, wet, carModel);
+  if (carModel && sim.carModel !== carModel) throw new Error("Replay car unavailable");
+  if (!carModel && setup) sim.setSetup(setup);
   const colliders = Array.isArray(worldColliders) ? worldColliders : buildWorldColliders(track);
   if (colliders.length) sim.registerColliders?.(colliders);
-  const tape = review && review.tape !== false ? new ReplayTape(lapTicks, ticks) : null;
+  const tape = review && review.tape !== false ? new ReplayTape(lapTicks, ticks, null, null, carModel) : null;
   tape?.capture(sim, 0, 0);
   const progress = new Float32Array(lapTicks), path = GhostPath.room(lapTicks);
   let limits = false;
@@ -39,7 +41,7 @@ async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worl
   for (let i = 0; i < lapTicks; i++) {
     const o = RECORD_BYTES * i;
     const flags = ticks.getUint16(o + 6, true);
-    if (!flagsValid(flags, version)) throw new Error("Invalid replay controls");
+    if (!flagsValid(flags, version, carModel)) throw new Error("Invalid replay controls");
     const status = sim.step(ticks.getInt16(o, true), ticks.getUint16(o + 2, true),
       ticks.getUint16(o + 4, true), flags);
     if (status & (STATUS.ERROR | STATUS.LAP_INVALID)) throw new Error("Invalid replay lap");
@@ -71,24 +73,27 @@ async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worl
   if (sim.lapTimeTicks() !== lapTicks || (finalHash !== undefined && sim.stateHash() !== finalHash)) {
     throw new Error("Replay does not match the current simulation");
   }
-  return { lapTicks, ticks, setup, progress, graph, finalHash: finalHash ?? sim.stateHash(), tape, wet, path, limits };
+  return { lapTicks, ticks, setup, carModel, progress, graph, finalHash: finalHash ?? sim.stateHash(), tape, wet, path, limits };
 }
 
 /** The derived part of a lap as it is stored: everything but the inputs. */
-function packTrace({ progress, graph, path, finalHash, limits }) {
-  return { v: TRACE_VERSION, progress, graph: { ...graph }, path, finalHash, limits };
+function packTrace({ progress, graph, path, finalHash, limits, carModel }) {
+  return { v: TRACE_VERSION, progress, graph: { ...graph }, path, finalHash, limits, carModel };
 }
-function unpackTrace(stored, ticks, lapTicks, finalHash, wet) {
+function unpackTrace(stored, ticks, lapTicks, finalHash, wet, carModel) {
   if (stored?.v !== TRACE_VERSION || stored.finalHash !== finalHash || stored.progress?.length !== lapTicks) return null;
+  if (!sameLapCar(stored.carModel, carModel)) return null;
   const graph = new DistanceTrace();
   for (const key of Object.keys(graph)) {
     if (graph[key]?.length !== stored.graph?.[key]?.length) return null;
   }
-  return { lapTicks, ticks, progress: stored.progress, graph: Object.assign(graph, stored.graph), finalHash, tape: null, wet, path: stored.path, limits: stored.limits };
+  return { lapTicks, ticks, carModel, progress: stored.progress, graph: Object.assign(graph, stored.graph), finalHash, tape: null, wet, path: stored.path, limits: stored.limits };
 }
 
 export class PaceBook {
-  constructor(key, trackBuffer, practice = false, wet = false) {
+  constructor(key, trackBuffer, practice = false, wet = false, carModel = 0) {
+    if (!offeredCar(carModel)) throw new Error("Replay car unavailable");
+    this.carModel = carModel;
     this.wet = practice && wet;
     this.limit = practice ? PRACTICE_TICKS : WEEKLY_TICKS;
     this.key = key;
@@ -113,8 +118,8 @@ export class PaceBook {
     try {
       const stored = await lapStore.get(this.key);
       if (stored) {
-        const lap = readLog(stored.log, trackHash, stored.unchecked);
-        const ghost = unpackTrace(stored.trace, lap.ticks, lap.lapTicks, lap.finalHash, this.wet) ?? await this._trace(stored.log, trackHash, stored);
+        const lap = readLog(stored.log, trackHash, this.carModel, stored.unchecked);
+        const ghost = unpackTrace(stored.trace, lap.ticks, lap.lapTicks, lap.finalHash, this.wet, this.carModel) ?? await this._trace(stored.log, trackHash, stored);
         ghost.setup = lap.setup;
         if (!this.best || ghost.lapTicks < this.best.lapTicks) this.best = ghost;
       }
@@ -125,8 +130,9 @@ export class PaceBook {
   /** Drive a lap again, in a worker where there is one, and remember what came out. */
   async _trace(log, trackHash, stored = null) {
     const unchecked = Boolean(stored?.unchecked);
-    const done = await traceInWorker({ trackBuffer: this.track, practice: this.limit === PRACTICE_TICKS, wet: this.wet, log, unchecked });
+    const done = await traceInWorker({ trackBuffer: this.track, practice: this.limit === PRACTICE_TICKS, wet: this.wet, carModel: this.carModel, log, unchecked });
     const ghost = done?.reference ?? await this.replay(log, trackHash, undefined, unchecked);
+    if (!sameLapCar(ghost.carModel, this.carModel)) throw new Error("Replay is from a different car");
     ghost.pack = done?.pack;
     if (stored && !unchecked) void lapStore.addTrace(this.key, ghost.lapTicks, packTrace(ghost)).catch(() => {});
     return ghost;
@@ -139,8 +145,9 @@ export class PaceBook {
     return ghost;
   }
 
-  /** Parse LAPLOG v1/v2 from fetchReplay (ArrayBuffer) or buildLapLog (Uint8Array). */
+  /** Review a previously checked reference only with its own model. */
   async review(ghost, options = {}) {
+    if (!sameLapCar(ghost.carModel, this.carModel)) throw new Error("Replay is from a different car");
     return trace(
       this.track,
       this.wet,
@@ -149,13 +156,13 @@ export class PaceBook {
       this.limit,
       ghost.finalHash,
       options,
-      this._worldColliders(), ghost.setup,
+      this._worldColliders(), ghost.setup, this.carModel,
     );
   }
 
   async replay(log, trackHash, review, unchecked = false) {
-    const { ticks, lapTicks, finalHash, setup } = readLog(log, trackHash, unchecked);
-    return trace(this.track, this.wet, ticks, lapTicks, this.limit, finalHash, review, this._worldColliders(), setup);
+    const { ticks, lapTicks, finalHash, setup } = readLog(log, trackHash, this.carModel, unchecked);
+    return trace(this.track, this.wet, ticks, lapTicks, this.limit, finalHash, review, this._worldColliders(), setup, this.carModel);
   }
 
   /** Keep the fastest valid reference in memory even when storage is full. */
@@ -184,8 +191,8 @@ export class PaceBook {
   }
 }
 
-/** Parse LAPLOG v1 to v3: one complete lap from a standing start on this circuit. */
-function readLog(log, trackHash, unchecked = false) {
+/** Parse LAPLOG v1 to v4: one complete lap from a standing start on this circuit. */
+function readLog(log, trackHash, carModel, unchecked = false) {
   const bytes = log instanceof Uint8Array ? log : new Uint8Array(log);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.byteLength < 32 || view.getUint32(0, true) !== 0x474c5453 ||
@@ -198,6 +205,8 @@ function readLog(log, trackHash, unchecked = false) {
   if (view.byteLength !== tail + 12 || view.getUint32(tail + 8, true) !== lapTicks) {
     throw new Error("Expected one complete standing-start lap");
   }
+  if (carInLog(view) !== carModel) throw new Error("Replay is from a different car");
+  if (unchecked && version !== 1) throw new Error("Only the oldest laps lack a recorded hash");
   return {
     lapTicks,
     ticks: new DataView(bytes.buffer, bytes.byteOffset + 20, size),

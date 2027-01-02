@@ -1,13 +1,13 @@
 // A planar two-axle car per rival. Rates in SI, +lateral and +yaw to the driver's
 // left. The reference line is a steering / pedal target only. The tyre forces
 // and collisions change momentum even when the driver wants the exact opposite.
-import { CAR as SPEC, DRS, HYBRID, lateralAt, onCar } from "./car-data.js";
+import { CAR as SPEC, DRS, HYBRID, onCar } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { CAR, boostAccel, brakeAccel, engineAccel } from "./rival-pace.js";
 import { drivelineShare, measuredBoost, measuredPull } from "./rival-launch.js";
 import { HOLD_RPM } from "./driveline-data.js";
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const AXLE = 1.30; // half wheelbase in vehicle.c
 const YAW_R2 = 1.55; // yaw inertia / mass, as for the other race vehicles
 const SLIP = 0.075; // rad to peak lateral force
 const LOCK = SPEC.steeringLockDeg * Math.PI / 180;
@@ -18,12 +18,14 @@ onCar(() => { PEDAL = brakeAccel(80, false) - CAR.drag * 6400; });
 export const CAR_HALF_L = 2.20, CAR_HALF_W = 0.95;
 
 export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, motor) {
+  const model = c.carModel, { CAR: spec, lateralAt, brakePedalAt } = performanceOf(model);
+  const AXLE = model ? spec.wheelbase * .5 : 1.30;
   const v = c.v, u = Math.max(6, v), w = c.yawRate;
   // The track frame turns underneath the car. Its angular speed determines
   // how much centripetal acceleration is needed just to stay in this lane.
   const roadRate = -road.kappa * v / Math.max(0.5, 1 + road.kappa * c.lat);
-  const gripScale = grip * (1 - 0.09 * c.dirtyAirLevel) * (c.offRoad ? 0.6 : 1);
-  c.wingOpen = clamp(c.wingOpen + (c.drs ? 1 : -1) * dt / 0.12, 0, 1);
+  const gripScale = grip * (1 - (model === 1 ? 0 : model ? .045 : .09) * c.dirtyAirLevel) * (c.offRoad ? 0.6 : 1);
+  c.wingOpen = model ? 0 : clamp(c.wingOpen + (c.drs ? 1 : -1) * dt / 0.12, 0, 1);
   const wingLoss = c.wingOpen * (1 - ((DRS.frontDownforce ?? 1) + DRS.rearDownforce) * 0.5);
   const corner = lateralAt(v, wet);
   const side = (corner - (corner - lateralAt(0, wet)) * wingLoss) * gripScale;
@@ -37,9 +39,9 @@ export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, mot
   // Slip angles at each contact patch, including the velocity due to yaw.
   // Small-angle bicycle equations, with a regularised standstill transition.
   const slip = (c.crab * v - c.vLat) / u;
-  const drag = CAR.drag * v * v;
+  const drag = (model ? spec.drag : CAR.drag) * v * v;
   const resistance = drag * (1 - CAR.towDrag * c.draftLevel) * (1 - c.wingOpen * (1 - CAR.drsDrag));
-  const stop = Math.max(0, brakeAccel(v, wet) - drag) * gripScale * (c.lockupTimer > 0 ? 0.86 : 1);
+  const stop = Math.max(0, brakeAccel(v, wet, model) - drag) * gripScale * (c.lockupTimer > 0 ? 0.86 : 1);
   const demand = targetAx + resistance;
   // Trail braking: if both tyres saturate, share the available grip instead of
   // losing all braking while the car is understeering.
@@ -53,7 +55,7 @@ export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, mot
   const fyF = 0.5 * side * front, fyR = 0.5 * side * rear;
   const ay = fyF + fyR;
   const share = c.driveline ? drivelineShare(v) : 0;
-  let pull = engineAccel(v, wet), extra = boostAccel(v);
+  let pull = engineAccel(v, wet, model), extra = boostAccel(v, model);
   if (share > 0) {
     pull += (measuredPull(v, wet) - pull) * share;
     extra += (measuredBoost(v, wet) - extra) * share;
@@ -75,11 +77,12 @@ export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, mot
   c.throttle += (throttle - c.throttle) * Math.min(1, 14 * dt);
   // How much of what the tyres hold just now: his own decisions and those of the others go by this
   c.braking += (clamp(-fx / Math.max(1, stop * 0.72), 0, 1) - c.braking) * Math.min(1, 30 * dt);
-  c.brake += (clamp(-fx / PEDAL, 0, 1) - c.brake) * Math.min(1, 12 * dt); // a quarter of a second to nine tenths, as measured
+  const pressure = model ? Math.max(1, stop) / brakePedalAt(v, wet) : PEDAL;
+  c.brake += (clamp(-fx / pressure, 0, 1) - c.brake) * Math.min(1, 12 * dt); // a quarter of a second to nine tenths, as measured
 
   // Count every deployment, including the share used on a normal lap.
   // Regen takes a share of brake work, never more than the motor can absorb.
-  const power = fx > 0 ? throttle * assist * CAR.mass * v / 0.93
+  const power = model ? 0 : fx > 0 ? throttle * assist * CAR.mass * v / 0.93
     : -Math.min(HYBRID.powerW, -fx * CAR.mass * v * 0.35);
   const recovered = Math.min((1 - c.energy) * HYBRID.capacityJ, Math.max(0, -power * dt), 8.5e6 - c.recovered);
   c.recovered += recovered;
@@ -96,15 +99,19 @@ export function driveRival(c, dt, wet, road, targetAx, laneAx, grip, launch, mot
 // Automatic changes follow the same ratios and thresholds as the sampled
 // acceleration table. Its measurements already include the torque cuts.
 export function rivalGear(c) {
+  const { CAR: SPEC } = performanceOf(c.carModel);
   const rpm = c.v / SPEC.wheelRadius * 30 / Math.PI;
   const ratios = SPEC.gears;
-  let g = c.gear - 1;
-  while (g + 1 < ratios.length && rpm * ratios[g] >= SPEC.shiftUpRpm) ++g;
+  let g = c.carModel ? clamp(c.gear - 1, 0, ratios.length - 1) : c.gear - 1;
+  const up = SPEC.shiftUpRpm * (c.shortShift ?? 1);
+  while (!(c.shiftMiss > 0) && g + 1 < ratios.length && rpm * ratios[g] >= up) ++g;
   while (g > 0 && rpm * ratios[g] < SPEC.shiftDownRpm && rpm * ratios[g - 1] < SPEC.shiftUpRpm) --g;
   c.gear = g + 1;
   const launching = c.driveline && c.launchAge > 0 && c.launchAge < 4 && g === 0;
   const wheel = launching ? rpm * (1 + c.wheelspin) : rpm;
-  c.rpm = clamp(wheel * ratios[g], launching ? HOLD_RPM : 1150, SPEC.redlineRpm);
+  const rollingAway = c.carModel && !g && c.pitPhase === "track" && c.totalDist - c.gridAt < 45;
+  const floor = rollingAway ? Math.max(SPEC.idle, SPEC.holdRpm * c.launchBite) : launching ? HOLD_RPM : SPEC.idle ?? 1150;
+  c.rpm = clamp(wheel * ratios[g], floor, SPEC.redlineRpm);
 }
 
 function reach(fx, fz, x, z, halfL = CAR_HALF_L, halfW = CAR_HALF_W) {
@@ -118,9 +125,10 @@ function reach(fx, fz, x, z, halfL = CAR_HALF_L, halfW = CAR_HALF_W) {
 // avoids engine-dependent trigonometry in the shared simulation.
 export function carContact(a, b, out, axes = null) {
   const dx = a.pos[0] - b.pos[0], dz = a.pos[2] - b.pos[2];
-  if (!b.half && (dx * dx + dz * dz > 24 || Math.abs(a.pos[1] - b.pos[1]) > 1.1)) return false;
+  if (!b.half && (dx * dx + dz * dz > (a.carModel || b.carModel ? 36 : 24) || Math.abs(a.pos[1] - b.pos[1]) > 1.1)) return false;
   if (b.half && Math.abs(a.pos[1] + 0.45 - b.pos[1]) > 0.55 + b.half[1]) return false;
-  const len = b.half?.[2] ?? CAR_HALF_L, width = b.half?.[0] ?? CAR_HALF_W;
+  const A = performanceOf(a.carModel).CAR, B = performanceOf(b.carModel).CAR;
+  const len = b.half?.[2] ?? B.halfLength ?? CAR_HALF_L, width = b.half?.[0] ?? B.halfWidth ?? CAR_HALF_W;
   const ax = axes ? axes[0] : Math.sin(a.yaw), az = axes ? axes[1] : Math.cos(a.yaw);
   const bx = axes ? axes[2] : Math.sin(b.yaw), bz = axes ? axes[3] : Math.cos(b.yaw);
   let overlap = Infinity, nx = 0, nz = 0;
@@ -128,7 +136,7 @@ export function carContact(a, b, out, axes = null) {
     const x = k === 0 ? ax : k === 1 ? az : k === 2 ? bx : bz;
     const z = k === 0 ? az : k === 1 ? -ax : k === 2 ? bz : -bx;
     const d = dx * x + dz * z;
-    const depth = reach(ax, az, x, z) + reach(bx, bz, x, z, len, width) - Math.abs(d);
+    const depth = reach(ax, az, x, z, A.halfLength, A.halfWidth) + reach(bx, bz, x, z, len, width) - Math.abs(d);
     if (depth <= 0) return false;
     if (depth < overlap) {
       overlap = depth;
@@ -140,17 +148,17 @@ export function carContact(a, b, out, axes = null) {
   // Midpoint of the shared face, with the tangent pointing left of normal.
   // Coordinates relative to A so the moments remain accurate on large circuits.
   const t = -(dx * nz - dz * nx);
-  const at = reach(ax, az, nz, -nx), bt = reach(bx, bz, nz, -nx, len, width);
+  const at = reach(ax, az, nz, -nx, A.halfLength, A.halfWidth), bt = reach(bx, bz, nz, -nx, len, width);
   const armA = -(Math.max(-at, t - bt) + Math.min(at, t + bt)) * 0.5;
   const armB = armA + t;
-  const alongA = 0.5 * overlap - reach(ax, az, nx, nz);
+  const alongA = 0.5 * overlap - reach(ax, az, nx, nz, A.halfLength, A.halfWidth);
   const alongB = alongA + dx * nx + dz * nz;
   const vx = a.vel[0] - b.vel[0], vz = a.vel[2] - b.vel[2];
   const closing = -(vx * nx + vz * nz + armA * a.yawRate - armB * b.yawRate);
   const push = Math.min(2.5, Math.max(0, overlap - 0.008) * 14);
   const response = closing + Math.max(0, closing) * 0.12 + push;
   if (response <= 0.01) return false;
-  const invA = a.fixed ? 0 : 1 / CAR.mass, invB = b.fixed ? 0 : 1 / CAR.mass;
+  const invA = a.fixed ? 0 : 1 / A.massKg, invB = b.fixed ? 0 : 1 / B.massKg;
   if (!invA && !invB) return false;
   const jn = response / (invA + invB + (armA * armA * invA + armB * armB * invB) / YAW_R2);
   const sliding = vx * nz - vz * nx + alongA * a.yawRate - alongB * b.yawRate
@@ -176,7 +184,7 @@ export function carContact(a, b, out, axes = null) {
  * as the components along / across the road for the next pair in a pileup. */
 export function strikeRival(c, road, jx, jz, dw) {
   if (c.fixed) return;
-  const vx = jx / CAR.mass, vz = jz / CAR.mass;
+  const mass = performanceOf(c.carModel).CAR.massKg, vx = jx / mass, vz = jz / mass;
   c.vel[0] += vx;
   c.vel[2] += vz;
   c.v += road.tx * vx + road.tz * vz;

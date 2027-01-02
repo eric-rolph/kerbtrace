@@ -19,6 +19,9 @@ import { buildCockpitWheel, WHEEL_GRIP } from "./cockpit-wheel.js";
 import { buildMirror, mirrorGround, onMirrorEdge } from "./car-mirrors.js";
 import { buildCockpitInterior, clearTub } from "./cockpit-interior.js";
 import { createCockpitDisplay, DISPLAY_PAGES } from "./cockpit-display.js";
+import { buildClassCar } from "./class-car-view.js";
+import { installCockpitEye } from "./cockpit-eye.js";
+export { loadClassBodies } from "./class-car-view.js";
 import {
   FineSideMap,
   getNeutralLiveryFallbackTexture,
@@ -6665,7 +6668,89 @@ function buildSmoothAeroTube(ctrlPts, ctrlRadii, steps = 48, segs = 24, closedEn
   return geo;
 }
 
+function helmetMaterial(src, helmetUniforms) {
+  const phys = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: src.map ?? null,
+    normalMap: src.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: src.roughnessMap ?? null,
+    metalnessMap: src.metalnessMap ?? null,
+    roughness: src.roughness ?? 0.32,
+    metalness: src.metalness ?? 0.35,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 0.9,
+  });
+  phys.customProgramCacheKey = () => "apex_hero_helmet_team_2027";
+  phys.onBeforeCompile = (shader) => {
+    shader.uniforms.uHelmetPri = helmetUniforms.uHelmetPri;
+    shader.uniforms.uHelmetAcc = helmetUniforms.uHelmetAcc;
+    shader.uniforms.uHelmetCustom = helmetUniforms.uHelmetCustom;
+    shader.vertexShader =
+      "varying vec3 vHelmetPos;\nvarying vec3 vHelmetObjN;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvHelmetPos = position;\nvHelmetObjN = objectNormal;",
+      );
+    shader.fragmentShader =
+      "uniform vec3 uHelmetPri;\nuniform vec3 uHelmetAcc;\nuniform float uHelmetCustom;\nvarying vec3 vHelmetPos;\nvarying vec3 vHelmetObjN;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+          vec3 hObjN = normalize(vHelmetObjN);
+          float hLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          // The glass, and above it the strip that carries a sponsor on every racing helmet
+          float hVisorMask = smoothstep(-0.0245, -0.0225, vHelmetPos.y) * (1.0 - smoothstep(0.0520, 0.0540, vHelmetPos.y))
+            * smoothstep(0.053, 0.058, vHelmetPos.z - max(0.0, abs(vHelmetPos.x) - 0.1) * 4.0) * smoothstep(0.05, 0.16, hObjN.z);
+          float hStrip = hVisorMask * smoothstep(0.0335, 0.0345, vHelmetPos.y);
+          if (uHelmetCustom > 0.5) {
+            float hMaxGB = max(diffuseColor.g, diffuseColor.b);
+            float hRedness = smoothstep(0.05, 0.18, diffuseColor.r - hMaxGB);
+            float hLightShell = smoothstep(0.38, 0.68, hLum) * (1.0 - hRedness);
+            vec3 recoloredPri = uHelmetPri * (0.45 + 0.95 * hLum);
+            vec3 recoloredAcc = uHelmetAcc * (0.42 + 0.90 * hLum);
+            float hDarkBase = 1.0 - smoothstep(0.08, 0.25, max(uHelmetPri.r, max(uHelmetPri.g, uHelmetPri.b)));
+            vec3 stripeCol = mix(recoloredPri, recoloredAcc, hDarkBase * 0.85);
+            float hShellMask = 1.0 - hVisorMask;
+            diffuseColor.rgb = mix(diffuseColor.rgb, stripeCol, hRedness * 0.96 * hShellMask);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(recoloredPri, recoloredAcc, 0.48), hLightShell * 0.68 * hShellMask);
+          }
+          if (hVisorMask > 0.01) {
+            // Smoked glass with a thin metal film: nearly black from the front, bronze and then blue towards the rim
+            float hNdv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+            vec3 hFilm = mix(vec3(0.030, 0.026, 0.024), vec3(0.34, 0.17, 0.055), smoothstep(0.10, 0.55, 1.0 - hNdv));
+            hFilm = mix(hFilm, vec3(0.10, 0.22, 0.36), smoothstep(0.50, 0.85, 1.0 - hNdv));
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(hFilm, uHelmetAcc * 0.72, hStrip), hVisorMask);
+          }`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, mix(0.05, 0.42, hStrip), hVisorMask);`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          normal = normalize(mix(normal, nonPerturbedNormal, hVisorMask)); // glass has no pores`,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `#include <metalnessmap_fragment>
+          metalnessFactor = mix(metalnessFactor, 0.80 * (1.0 - hStrip), hVisorMask);`,
+        );
+    // The shell like the car's paint; the visor keeps the full colour of what it mirrors.
+    calmSkyColour(shader, `mix(${PAINT_SKY}, 1.0, hVisorMask * (1.0 - hStrip))`);
+    applyWorldAtmosphere?.(shader, { cloudShadows: true, dualCascade: true, aerialPerspective: false, cloudStrength: 0.55 });
+  };
+  return phys;
+}
+
 export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = false, deformable = false, heroAssets = null, opts = null) {
+  if (opts?.carModel) {
+    return buildClassCar(resolveTeamLivery(colorOrLivery), opacity, withWheels, heroAssets, { ...opts, helmetMaterial });
+  }
   if (deformable && opacity >= 1) resetLiveWheelBridge();
   const group = new THREE.Group();
   const translucent = opacity < 1;
@@ -9715,81 +9800,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
         smoothHelmetNormals(n.geometry);
         const src = n.material;
         if (src && typeof THREE.MeshPhysicalMaterial === "function") {
-          const phys = new THREE.MeshPhysicalMaterial({
-            color: 0xffffff,
-            map: src.map ?? null,
-            normalMap: src.normalMap ?? null,
-            normalScale: new THREE.Vector2(0.42, 0.42),
-            roughnessMap: src.roughnessMap ?? null,
-            metalnessMap: src.metalnessMap ?? null,
-            roughness: src.roughness ?? 0.32,
-            metalness: src.metalness ?? 0.35,
-            clearcoat: 0.8,
-            clearcoatRoughness: 0.06,
-            envMapIntensity: 0.9,
-          });
-          phys.customProgramCacheKey = () => "apex_hero_helmet_team_2027";
-          phys.onBeforeCompile = (shader) => {
-            shader.uniforms.uHelmetPri = helmetUniforms.uHelmetPri;
-            shader.uniforms.uHelmetAcc = helmetUniforms.uHelmetAcc;
-            shader.uniforms.uHelmetCustom = helmetUniforms.uHelmetCustom;
-            shader.vertexShader =
-              "varying vec3 vHelmetPos;\nvarying vec3 vHelmetObjN;\n" +
-              shader.vertexShader.replace(
-                "#include <begin_vertex>",
-                "#include <begin_vertex>\nvHelmetPos = position;\nvHelmetObjN = objectNormal;",
-              );
-            shader.fragmentShader =
-              "uniform vec3 uHelmetPri;\nuniform vec3 uHelmetAcc;\nuniform float uHelmetCustom;\nvarying vec3 vHelmetPos;\nvarying vec3 vHelmetObjN;\n" +
-              shader.fragmentShader
-                .replace(
-                  "#include <map_fragment>",
-                  `#include <map_fragment>
-                  vec3 hObjN = normalize(vHelmetObjN);
-                  float hLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                  // The glass, and above it the strip that carries a sponsor on every racing helmet
-                  float hVisorMask = smoothstep(-0.0245, -0.0225, vHelmetPos.y) * (1.0 - smoothstep(0.0520, 0.0540, vHelmetPos.y))
-                    * smoothstep(0.053, 0.058, vHelmetPos.z - max(0.0, abs(vHelmetPos.x) - 0.1) * 4.0) * smoothstep(0.05, 0.16, hObjN.z);
-                  float hStrip = hVisorMask * smoothstep(0.0335, 0.0345, vHelmetPos.y);
-                  if (uHelmetCustom > 0.5) {
-                    float hMaxGB = max(diffuseColor.g, diffuseColor.b);
-                    float hRedness = smoothstep(0.05, 0.18, diffuseColor.r - hMaxGB);
-                    float hLightShell = smoothstep(0.38, 0.68, hLum) * (1.0 - hRedness);
-                    vec3 recoloredPri = uHelmetPri * (0.45 + 0.95 * hLum);
-                    vec3 recoloredAcc = uHelmetAcc * (0.42 + 0.90 * hLum);
-                    float hDarkBase = 1.0 - smoothstep(0.08, 0.25, max(uHelmetPri.r, max(uHelmetPri.g, uHelmetPri.b)));
-                    vec3 stripeCol = mix(recoloredPri, recoloredAcc, hDarkBase * 0.85);
-                    float hShellMask = 1.0 - hVisorMask;
-                    diffuseColor.rgb = mix(diffuseColor.rgb, stripeCol, hRedness * 0.96 * hShellMask);
-                    diffuseColor.rgb = mix(diffuseColor.rgb, mix(recoloredPri, recoloredAcc, 0.48), hLightShell * 0.68 * hShellMask);
-                  }
-                  if (hVisorMask > 0.01) {
-                    // Smoked glass with a thin metal film: nearly black from the front, bronze and then blue towards the rim
-                    float hNdv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
-                    vec3 hFilm = mix(vec3(0.030, 0.026, 0.024), vec3(0.34, 0.17, 0.055), smoothstep(0.10, 0.55, 1.0 - hNdv));
-                    hFilm = mix(hFilm, vec3(0.10, 0.22, 0.36), smoothstep(0.50, 0.85, 1.0 - hNdv));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, mix(hFilm, uHelmetAcc * 0.72, hStrip), hVisorMask);
-                  }`,
-                )
-                .replace(
-                  "#include <roughnessmap_fragment>",
-                  `#include <roughnessmap_fragment>
-                  roughnessFactor = mix(roughnessFactor, mix(0.05, 0.42, hStrip), hVisorMask);`,
-                )
-                .replace(
-                  "#include <normal_fragment_maps>",
-                  `#include <normal_fragment_maps>
-                  normal = normalize(mix(normal, nonPerturbedNormal, hVisorMask)); // glass has no pores`,
-                )
-                .replace(
-                  "#include <metalnessmap_fragment>",
-                  `#include <metalnessmap_fragment>
-                  metalnessFactor = mix(metalnessFactor, 0.80 * (1.0 - hStrip), hVisorMask);`,
-                );
-            // The shell like the car's paint; the visor keeps the full colour of what it mirrors.
-            calmSkyColour(shader, `mix(${PAINT_SKY}, 1.0, hVisorMask * (1.0 - hStrip))`);
-            applyWorldAtmosphere?.(shader, { cloudShadows: true, dualCascade: true, aerialPerspective: false, cloudStrength: 0.55 });
-          };
+          const phys = helmetMaterial(src, helmetUniforms);
           heroHelmetMats.push(phys);
           n.material = phys;
         }
@@ -11916,61 +11927,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
     return w;
   };
 
-  // Keep the eye inside the helmet at visor height. The downward gaze is
-  // defined by the useful viewport fraction so the wheel remains legible
-  // across vertical FOV changes without stretching or relocating the car.
-  // `feel` (CockpitFeel output) moves the driver's body in the seat, turns the
-  // gaze into the bend and keeps the horizon steady (seat-body.js), and leaves
-  // `camera.up` clean for all other camera seats.
-  const gaze = new THREE.Vector3();
-  const _chassisUp = new THREE.Vector3();
-  const _worldUp = new THREE.Vector3(0, 1, 0);
-  group.userData.placeCockpitEye = (
-    camera, lateral = 0, longitudinal = 0, fov = 62, feel = null, horizonLock = 0,
-    glanceYaw = 0, gradeRoll = 0, ergo = null,
-  ) => {
-    const seatY = ergo && Number.isFinite(ergo.seatY) ? THREE.MathUtils.clamp(ergo.seatY, -0.055, 0.065) : 0;
-    const seatZ = ergo && Number.isFinite(ergo.seatZ) ? THREE.MathUtils.clamp(ergo.seatZ, -0.095, 0.095) : 0;
-    const seatPitch = ergo && Number.isFinite(ergo.seatPitch) ? THREE.MathUtils.clamp(ergo.seatPitch, -0.10, 0.10) : 0;
-    const isHelmet = Boolean(ergo?.isHelmet);
-    if (isHelmet && driverGroup) driverGroup.visible = false;
-    const helmetForwardZ = isHelmet ? 0.015 : 0;
-
-    const shift = feel ? feel.eyeX : lateral * .24;
-    const eyeY = .579 + seatY + (feel ? feel.eyeY : 0);
-    const eyeZ = -.073 + seatZ + helmetForwardZ + (feel ? feel.eyeZ : longitudinal * .22);
-    // The centre of a calibrated screen is at eye level. For narrow manual
-    // angles ease out the original downward tilt so the horizon stays in view.
-    const tilt = ergo?.calibrated ? 0 : fov < 34 ? .203 * (fov / 34) ** 2
-      : .203 - (Math.min(85, Math.max(40, fov)) - 40) * .0039;
-    camera.position.set(shift, eyeY, eyeZ).applyQuaternion(group.quaternion).add(group.position);
-    const gazeX = feel ? shift : shift + lateral * 1.45;
-    gaze.set(gazeX, eyeY - tilt * 30, eyeZ + 30)
-      .applyQuaternion(group.quaternion).add(group.position);
-    const gYaw = Number.isFinite(glanceYaw) ? glanceYaw : 0;
-    const gRoll = Number.isFinite(gradeRoll) ? gradeRoll : 0;
-    const gCos = gYaw ? Math.cos(gYaw) : 1;
-    if (feel) {
-      const hLock = Math.max(0, Math.min(1, horizonLock));
-      _chassisUp.set(0, 1, 0).applyQuaternion(group.quaternion);
-      camera.up.copy(_chassisUp).lerp(_worldUp, hLock).normalize();
-      camera.lookAt(gaze);
-      camera.up.set(0, 1, 0);
-      const totalYaw = feel.eyeYaw + gYaw;
-      if (totalYaw) camera.rotateY(totalYaw);
-      const totalPitch = (feel.eyePitch + seatPitch) * gCos;
-      if (totalPitch) camera.rotateX(totalPitch);
-      // A sixth of a banked road stays in the picture, and none of it once the horizon is to be quite steady
-      const totalRoll = (feel.eyeRoll - gRoll * hLock * Math.min(0.15, 0.75 * (1 - hLock))) * gCos;
-      if (totalRoll) camera.rotateZ(totalRoll);
-    } else {
-      camera.up.set(0, 1, 0);
-      camera.lookAt(gaze);
-      if (gYaw) camera.rotateY(gYaw);
-      if (seatPitch) camera.rotateX(seatPitch * gCos);
-      if (gRoll) camera.rotateZ(-gRoll * 0.55 * gCos);
-    }
-  };
+  installCockpitEye(group, driverGroup);
 
   let lastWetness = -1;
   let lastTelSpeed = 0;

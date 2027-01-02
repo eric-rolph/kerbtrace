@@ -1,6 +1,7 @@
 import { Sim } from "./sim.js";
 import { PaceBook } from "./pace.js";
 import { guideLap } from "./guide-lap.js";
+import { sameLapCar } from "./lap-car.js";
 import { packLog } from "./lap-store.js";
 import { ReplayTape } from "./replay.js";
 import { parseTrack, fnv1a64 } from "./track.js";
@@ -9,16 +10,16 @@ import { LapChannels, ldFile } from "./motec.js";
 // Both paths run the same controller and verifier. The worker gets a clone
 // of the compiled module, track bytes and inputs, never the live instance.
 export async function buildRecording(job, progress, signal, background = false) {
-  const { module, trackBuffer, practice, wet, source } = job;
+  const { module, trackBuffer, practice, wet, source, carModel = 0 } = job;
   const track = parseTrack(trackBuffer);
-  const book = new PaceBook("",trackBuffer,practice,wet);
+  const book = new PaceBook("",trackBuffer,practice,wet,carModel);
   const guide = source === "guide";
   const opts = { signal, module, background, progress: p=>progress(guide ? .5+p*.5 : p) };
   if (source === "best") return book.review(job.best, opts);
   let log = job.log;
   if (guide) {
     log = await guideLap(await Sim.instantiate(module), track, {
-      signal, wet, background, colliders: book._worldColliders(), progress: p=>progress(p*.5),
+      signal, wet, carModel, background, colliders: book._worldColliders(), progress: p=>progress(p*.5),
     });
     progress(.5);
   }
@@ -26,8 +27,8 @@ export async function buildRecording(job, progress, signal, background = false) 
 }
 
 /** What a stored lap needs before it can be a ghost, and the lap itself packed for storing. For the worker. */
-export async function buildTrace({ module, trackBuffer, practice, wet, log, unchecked }) {
-  const book = new PaceBook("", trackBuffer, practice, wet), hash = unchecked ? 0n : fnv1a64(book.track);
+export async function buildTrace({ module, trackBuffer, practice, wet, carModel, log, unchecked }) {
+  const book = new PaceBook("", trackBuffer, practice, wet, carModel), hash = unchecked ? 0n : fnv1a64(book.track);
   const [{ tape, ...reference }, pack] = await Promise.all([
     book.replay(log, hash, { module, background: true, tape: false }, unchecked), packLog(log),
   ]);
@@ -35,10 +36,10 @@ export async function buildTrace({ module, trackBuffer, practice, wet, log, unch
 }
 
 /** A lap driven again and written down for MoTeC i2: { bytes } of an .ld file. facts: driver, venue, session and the like. */
-export async function buildMotec({ module, trackBuffer, practice, wet, log, facts }, progress, signal, background = false) {
-  const { center } = parseTrack(trackBuffer), book = new PaceBook("", trackBuffer, practice, wet);
+export async function buildMotec({ module, trackBuffer, practice, wet, carModel, log, facts }, progress, signal, background = false) {
+  const { center } = parseTrack(trackBuffer), book = new PaceBook("", trackBuffer, practice, wet, carModel);
   const length = center.reduce((sum, p, i) => sum + Math.hypot(...p.map((x, k) => x - center[(i + 1) % center.length][k])), 0);
-  const ticks = new DataView(log.buffer ?? log, log.byteOffset ?? 0).getUint32(16, true), channels = new LapChannels(ticks, length);
+  const ticks = new DataView(log.buffer ?? log, log.byteOffset ?? 0).getUint32(16, true), channels = new LapChannels(ticks, length, carModel);
   await book.replay(log, fnv1a64(book.track), {
     module, background, signal, progress, tape: false, each: (...tick) => channels.take(...tick),
   });
@@ -110,6 +111,7 @@ export async function prepareRecording(job, progress, signal) {
   signal.throwIfAborted();
   if (!result) return buildRecording(job, progress, signal);
   const { reference, frames, world } = result;
-  reference.tape = new ReplayTape(reference.lapTicks,reference.ticks,frames,world);
+  if (!sameLapCar(reference.carModel, job.carModel)) throw new Error("Replay is from a different car");
+  reference.tape = new ReplayTape(reference.lapTicks,reference.ticks,frames,world,reference.carModel);
   return reference;
 }

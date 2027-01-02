@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Repeatable pictures of the steering wheel and the driver's hands in the running game.
 //   node tools/cockpit-shots.mjs <new folder> [--only eye|rain|wheel|hands|gloves|interior|cams|teams|motion|time] [--track track.bin]
-//     [--size 1600x900] [--picture low|medium|high] [--game <checkout>] [--at .33]
+//     [--car roadster|falken|...] [--size 1600x900] [--picture low|medium|high] [--game <checkout>] [--at .33]
 // cost (only when asked for): what the wheel and hands alone add to a frame, drawn in turns with and without them,
 // and what building the gloves takes.
 // eye: what the driver sees by day, under cloud and at night (rain: the same on a wet circuit).
@@ -111,7 +111,7 @@ async function open(surface) {
     localStorage.setItem("sttr-picture", picture);
     localStorage.setItem("sttr-resolution", "100");
   }, option("--picture") ?? "high");
-  await page.goto(`${url}?surface=${surface}`, { waitUntil: "commit" });
+  await page.goto(`${url}?surface=${surface}${option("--car") ? "&car=" + option("--car") : ""}`, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"), null, { timeout: 180000 });
   await page.addStyleTag({ content: "body > *:not(#gl):not(:has(#gl)) { visibility: hidden !important }" });
   await page.evaluate(() => document.getElementById("watchGuide").click());

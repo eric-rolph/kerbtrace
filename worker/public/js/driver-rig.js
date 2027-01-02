@@ -1030,6 +1030,7 @@ export function createAnatomicalDriverRig({
     rackKick = 0,
     shiftPullSide = 0,
     shiftPullEnv = 0,
+    lever = null,
     thumbLeft = -1, // row of the cap the thumb presses, -1: none
     thumbRight = -1,
     clutch = 0,
@@ -1099,7 +1100,18 @@ export function createAnatomicalDriverRig({
       _yawQuat.setFromAxisAngle(_Y_AXIS, ergYaw);
       _handWheelQuat.multiplyQuaternions(_yawQuat, _pitchQuat).multiply(_rollQuat);
       const place = (PHASES[hands] ?? PHASES.wheel)[s === 1 ? 1 : 0];
-      const fOpen = rig.away || place !== rig.place ? freeHand(rig, place, tDt) : rig.fingerOpen;
+      let fOpen = rig.away || place !== rig.place ? freeHand(rig, place, tDt) : rig.fingerOpen;
+      // The right glove releases the rim, clears it on the way to the gear
+      // lever and closes on the knob. Feed the moving grip to the same wrist
+      // and elbow solver so the arm follows the full throw of the stick.
+      if (s === -1 && lever?.reach > 0 && hands === "wheel" && !rig.away) {
+        const u = lever.reach, lift = 4 * u * (1 - u);
+        rig.handPosWheel.lerp(lever.target, u);
+        rig.handPosWheel.z -= .063 * lift;
+        _handWheelQuat.slerp(lever.orientation, u);
+        fOpen = Math.max(fOpen * (1 - u), lift * .74);
+        rig.lift = Math.max(rig.lift, lift);
+      }
 
       // Place articulated handPivot cleanly inside steerWheel (undoing steerWheel.quaternion!)
       handPivot.position.copy(rig.handPosWheel).applyQuaternion(_invSteerQuat);

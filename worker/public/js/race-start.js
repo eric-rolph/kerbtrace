@@ -1,7 +1,7 @@
 // Race control owns the line we follow and the instant the field is released.
 // Distances are signed metres from the *next* start line. A formation lap
 // runs from just behind -length to just behind zero, outside race timing.
-import { CAR } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { isLong } from "./race-length.js";
 import { rivalGear } from "./rival-dynamics.js";
 import { TyreWarmth, habit } from "./tyre-warmth.js";
@@ -428,7 +428,27 @@ export class RaceStart {
     } else {
       cap = Math.min(cap, Math.sqrt(5.8*Math.max(0, remaining)), Math.max(0, remaining*1.35));
     }
-    this.v += clamp(cap - this.v, -4.2*dt, 3.3*dt);
+    // The back row must accelerate faster than the leader as two
+    // columns form. A cup car cannot sustain 3.3 m/s² in the high gears.
+    let pull = 3.3;
+    if (r.carModel === 1) {
+      const { accelAt } = performanceOf(1);
+      pull = .58 * accelAt(this.v, r.wet);
+      if (this.rolling && this.mode !== "short") {
+        // First and second derivatives of the row closure in _line.
+        // The last car has the tightest limit on both speed and pull.
+        const span = Math.max(1, this.approach * .9 - ZONE_IN - 30);
+        const u = (this.front + this.approach * .9) / span;
+        if (u > 0 && u < 1) {
+          const tail = this.rows.at(-1).station, rate = 6 * (FILE * tail - pairOffset(tail)) / span;
+          const ratio = 1 + rate * u * (1 - u);
+          const closing = this.v * this.v * rate * (1 - 2 * u) / span;
+          pull = clamp((.58 * accelAt(this.v * ratio, r.wet) - closing) / ratio, -4.2, pull);
+          cap = Math.min(cap, this.pace[r.idxAt(wrap(this.front, this.length))] / ratio);
+        }
+      }
+    }
+    this.v += clamp(cap - this.v, -4.2*dt, pull*dt);
     this.front += this.v*dt;
     if (!this.rolling && this.front >= this.pole - .025) { this.front = this.pole; this.v = 0; }
     if (this.rolling && this.front >= -ZONE_IN) this.stage = "green_zone";
@@ -585,6 +605,7 @@ export class RaceStart {
       if (Math.max(rr.slipRatio, lr.slipRatio) > .075) c.throttle *= .72;
     }
     c.wait -= dt;
+    const { CAR } = performanceOf(this.race.carModel);
     const up = sim.rpm() > CAR.shiftUpRpm && sim.gear() < CAR.gears.length;
     const down = sim.rpm() < CAR.shiftDownRpm && sim.gear() > 1;
     c.flags = c.wait > 0 ? 0 : up ? 2 : down ? 4 : 0;

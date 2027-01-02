@@ -47,7 +47,8 @@ export async function longRace({ circuit = "gp", length = "full", rules = null, 
   const track = { ...parseTrack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), bytes };
   const sim = await Sim.instantiate(new WebAssembly.Module(readFileSync(WASM)));
   const { pitLane } = buildWorldLayout(track);
-  sim.loadTrack(bytes, buildWorldColliders(track), wet);
+  sim.loadTrack(bytes, wet);
+  sim.registerColliders(buildWorldColliders(track));
   const said = [], log = new RaceReport(), inputs = new LapInputs(PRACTICE_TICKS);
   const wrong = [], decisions = [], restarts = [];
   const onLapProgress = (ev) => {

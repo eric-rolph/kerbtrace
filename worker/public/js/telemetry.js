@@ -645,8 +645,8 @@ export class TelemetryHUD {
       buf[base + 73 + k] = attached && Number.isFinite(flat) && flat >= 0 && flat <= 1 ? flat : NaN;
     }
     buf[base + 59] = sim.brakePressure ? sim.brakePressure() : NaN;
-    buf[base + 60] = sim.energy ? sim.energy() : NaN;
-    buf[base + 61] = sim.drsOpen ? sim.drsOpen() : NaN;
+    buf[base + 60] = !sim.carModel && sim.energy ? sim.energy() : NaN;
+    buf[base + 61] = !sim.carModel && sim.drsOpen ? sim.drsOpen() : NaN;
     const p = state.pos;
     buf[base + 66] = p ? p[0] : NaN;
     buf[base + 67] = p ? p[1] : NaN;

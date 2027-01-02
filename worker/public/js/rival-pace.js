@@ -2,7 +2,8 @@
 // that sets how fast he takes corners, how late he brakes and how early he is back on the throttle. It is solved per
 // circuit so that he laps in the time his level asks for.
 
-import { ACCEL, ACCEL_DRS, CAR as KERNEL, COMPOUNDS, DRS, HYBRID, accelAt, boostAccelAt, brakingAt, lateralAt, onCar } from "./car-data.js";
+import { ACCEL, ACCEL_DRS, CAR as KERNEL, COMPOUNDS, DRS, HYBRID, accelAt, boostAccelAt, onCar } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import roster from "../data/rivals.json" with { type: "json" };
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -14,7 +15,7 @@ const CORNER = 0.9, BRAKE = 0.8, EXIT = 0.62;
 let UPSHIFT;
 onCar(() => { UPSHIFT = KERNEL.gears.map(ratio => KERNEL.shiftUpRpm * KERNEL.wheelRadius * Math.PI / (30 * ratio)); });
 const WET_CARE = 0.9;     // nobody goes as near to the limit in the rain
-const sideGrip = (v, wet) => (wet ? WET_CARE * lateralAt(v, true) : lateralAt(v, false));
+const sideGrip = (v, wet, limits) => (wet ? WET_CARE * limits.lateralAt(v, true) : limits.lateralAt(v, false));
 
 /** The player's car as the rivals need it: everything comes from car-data.js, which is measured on the simulation. */
 export const CAR = {};
@@ -38,7 +39,11 @@ onCar(() => {
 
 /** Full-throttle acceleration includes drag. Continue drag above the end of
  * the table so a tow or deployment cannot accelerate a car indefinitely. */
-export const engineAccel = (v, wet = false) => {
+export const engineAccel = (v, wet = false, model = 0) => {
+  if (model) {
+    const limits = performanceOf(model), { topSpeed, drag } = limits.CAR;
+    return v > topSpeed ? drag * (topSpeed ** 3 / v - v * v) : limits.accelAt(v, wet);
+  }
   const pull = v > CAR.vmax ? CAR.drag * (CAR.vmax ** 3 / v - v * v) : accelAt(v);
   if (!wet) return pull;
   let gear = 1;
@@ -54,10 +59,10 @@ export const boostShare = (v) => {
 };
 /** Low gears run into the torque limit first. Use the sampled extra pull
  * there. At high speed the DC power limit tapers to zero. */
-export const boostAccel = (v) => v <= CAR.boostFrom ? 0
+export const boostAccel = (v, model = 0) => model || v <= CAR.boostFrom ? 0
   : Math.min(Math.max(0, boostAccelAt(v) - accelAt(v)), CAR.boost * boostShare(v) / v);
 /** The hardest braking at speed `v`. */
-export const brakeAccel = (v, wet = false) => brakingAt(v, wet);
+export const brakeAccel = (v, wet = false, model = 0) => performanceOf(model).brakingAt(v, wet);
 
 // ---- Tyres --------------------------------------------------------------------------------------------------
 /** Laps from which one set of tyres does not last the race, and a stop pays. */
@@ -110,10 +115,11 @@ export function raceWearRate(geom, laps) {
 // Speed at which a bend of curvature k takes a given share of the grip: grip / v^2 falls with speed, so it can be looked up
 const CURVE_STEP = 0.5;
 const FLAT_OUT = 100; // m/s: on a straight the engine sets the limit, not the driver
-const curveTable = (wet) => Float64Array.from({ length: FLAT_OUT / CURVE_STEP + 1 }, (_, i) => sideGrip(i * CURVE_STEP, wet) / Math.max(1, (i * CURVE_STEP) ** 2));
-const CURVE = [curveTable(false), curveTable(true)];
-export function cornerSpeed(k, share, wet = false) {
-  const t = CURVE[wet ? 1 : 0], want = Math.abs(k) / share;
+const curveTable = (wet, model = 0) => Float64Array.from({ length: FLAT_OUT / CURVE_STEP + 1 }, (_, i) => sideGrip(i * CURVE_STEP, wet, performanceOf(model)) / Math.max(1, (i * CURVE_STEP) ** 2));
+const CURVE = [[curveTable(false), curveTable(true)]];
+export function cornerSpeed(k, share, wet = false, model = 0) {
+  const table = CURVE[model] ??= [curveTable(false, model), curveTable(true, model)];
+  const t = table[wet ? 1 : 0], want = Math.abs(k) / share;
   let lo = 0, hi = t.length - 1;
   if (want <= t[hi]) return FLAT_OUT;
   if (want >= t[0]) return 1;
@@ -187,12 +193,15 @@ export function nearestLevel(level) {
 // ---- Chance that can be repeated -----------------------------------------------------------------------------
 export function seeded(seed) {
   let a = (Math.imul(seed >>> 0, 2654435761) ^ 0x9e3779b9) >>> 0;
-  return () => {
+  const rand = () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  rand.state = () => a;
+  rand.restore = value => { a = value >>> 0; };
+  return rand;
 }
 /** Bell-shaped, about -1..1 with most values near 0 (standard deviation 0.41). */
 export const spread = (rand) => (rand() + rand() + rand() + rand()) / 2 - 1;
@@ -205,23 +214,24 @@ const _cache = new WeakMap(); // geom -> { dry, wet }
  * The line a driver takes: the straightest way through, on the road. Offsets are positive to the driver's left.
  * `scale` below 1 stays nearer the middle of the road, above 1 uses even more of it.
  */
-export function racingLine(track, geom, wet = false, scale = 1) {
+export function racingLine(track, geom, wet = false, scale = 1, carModel = 0) {
   let c = _cache.get(geom);
   if (!c) _cache.set(geom, (c = {}));
-  const key = (wet ? "wet" : "dry") + scale;
+  const key = (wet ? "wet" : "dry") + scale + "/" + carModel;
   if (c[key]) return c[key];
+  const margin = carModel ? performanceOf(carModel).CAR.halfWidth + .5 : LINE_MARGIN;
   const S = geom.S, off = new Float64Array(S);
   if (scale !== 1) {
-    const full = racingLine(track, geom, wet).off;
+    const full = racingLine(track, geom, wet, 1, carModel).off;
     for (let i = 0; i < S; i++) {
-      const lim = Math.max(0, track.width[i] / 2 - 1.2);
+      const lim = Math.max(0, track.width[i] / 2 - (margin - .25));
       off[i] = clamp(full[i] * scale, -lim, lim);
     }
   } else if (wet) {
     // The polished groove is slippery in the rain: less of the line, and a little further out in the corners
-    const dry = racingLine(track, geom).off;
+    const dry = racingLine(track, geom, false, 1, carModel).off;
     for (let i = 0; i < S; i++) {
-      const lim = Math.max(0.5, track.width[i] / 2 - LINE_MARGIN);
+      const lim = Math.max(0.5, track.width[i] / 2 - margin);
       const out = geom.kappa[i] > 0.004 ? 1 : geom.kappa[i] < -0.004 ? -1 : 0;
       const k = clamp((Math.abs(geom.kappa[i]) - 0.004) / 0.018, 0, 1);
       off[i] = clamp(0.45 * dry[i] + out * k * Math.min(1.6, lim * 0.3), -lim, lim);
@@ -231,7 +241,7 @@ export function racingLine(track, geom, wet = false, scale = 1) {
     const { sideX, sideZ } = geom, cx = new Float64Array(S), cz = new Float64Array(S), lim = new Float64Array(S);
     for (let i = 0; i < S; i++) {
       cx[i] = track.center[i][0]; cz[i] = track.center[i][2];
-      lim[i] = Math.max(0, track.width[i] / 2 - LINE_MARGIN);
+      lim[i] = Math.max(0, track.width[i] / 2 - margin);
       off[i] = clamp(0.8 * geom.lineOff[i], -lim[i], lim[i]);
     }
     const n = 240;
@@ -241,7 +251,18 @@ export function racingLine(track, geom, wet = false, scale = 1) {
         const a = i >= st ? i - st : i - st + S, b = i + st < S ? i + st : i + st - S;
         const mx = (cx[a] + sideX[a] * off[a] + cx[b] + sideX[b] * off[b]) / 2 - cx[i];
         const mz = (cz[a] + sideZ[a] * off[a] + cz[b] + sideZ[b] * off[b]) / 2 - cz[i];
-        const want = mx * sideX[i] + mz * sideZ[i];
+        let want = mx * sideX[i] + mz * sideZ[i];
+        if (carModel) {
+          // A short line can hug the inside kerb all the way down the
+          // straight. Minimise bending as well as distance to open the
+          // entry, carry momentum and leave a real inside passing lane.
+          const l = (a - st + S) % S, r = (b + st) % S;
+          const fx = (cx[l] + sideX[l] * off[l] + cx[r] + sideX[r] * off[r]) / 2 - cx[i];
+          const fz = (cz[l] + sideZ[l] * off[l] + cz[r] + sideZ[r] * off[r]) / 2 - cz[i];
+          const far = fx * sideX[i] + fz * sideZ[i];
+          // (4 * near - far) / 3 minimises the squared second differences.
+          want += (want - far) * .32;
+        }
         const o = off[i] + 0.7 * (want - off[i]);
         off[i] = o < -lim[i] ? -lim[i] : o > lim[i] ? lim[i] : o;
       }
@@ -263,7 +284,7 @@ export function racingLine(track, geom, wet = false, scale = 1) {
       b[2] + geom.sideZ[n] * off[n] - a[2] - geom.sideZ[i] * off[i],
     ) || geom.segLen[i];
   }
-  return (c[key] = { off, slope, len, kappa: lineCurvature(track, geom, off) });
+  return (c[key] = { off, slope, len, kappa: lineCurvature(track, geom, off), carModel });
 }
 
 function smooth(a, half) {
@@ -317,20 +338,24 @@ export const FEET = Object.freeze({ release: 0.7, held: 0.10, squeeze: 0.9, touc
  * Fill `out` with the speed a driver of this `grip` dares at every sample, before the engine has its say. `feet`: how
  * quickly he lets the brake go and opens the throttle; without it both work like switches (the author's reference lap).
  */
-export function speedsFor(geom, line, grip, style = EVEN, wet = false, out = new Float64Array(geom.S), feet = null) {
+export function speedsFor(geom, line, grip, style = EVEN, wet = false, out = new Float64Array(geom.S), feet = null, brakingOnly = false) {
+  const limits = performanceOf(line.carModel), { brakingAt } = limits;
   const S = geom.S, seg = line.len, k = line.kappa, side = cornerShare(grip, style);
   const brk = BRAKE * grip ** 1.5 * style.brake, ex = EXIT * grip * grip * style.exit;
-  for (let i = 0; i < S; i++) out[i] = cornerSpeed(k[i], side, wet);
+  for (let i = 0; i < S; i++) out[i] = cornerSpeed(k[i], side, wet, line.carModel);
   // Backwards from every corner: the brake comes up from what he still holds at the slowest point
   for (let i = 2 * S - 1, foot = 1; i >= 0; i--) {
-    const j = i % S, n = (j + 1) % S, v0 = out[n], use = Math.min(1, (v0 * v0 * Math.abs(k[j])) / (side * sideGrip(v0, wet)));
+    const j = i % S, n = (j + 1) % S, v0 = out[n], use = Math.min(1, (v0 * v0 * Math.abs(k[j])) / (side * sideGrip(v0, wet, limits)));
     const v = Math.sqrt(v0 * v0 + 2 * seg[j] * brk * foot * brakingAt(v0, wet) * (feet ? Math.max(feet.held, (1 - use) ** feet.share) : Math.max(0.3, Math.sqrt(1 - use * use))));
     const brakes = v < out[j];
     if (brakes) out[j] = v;
     if (feet) foot = brakes ? Math.min(1, foot + seg[j] / Math.max(5, v) / feet.release) : feet.held;
   }
+  // Joining a second lane after the apex, the driver already has his
+  // exit speed. Only the bends ahead can require him to slow down.
+  if (brakingOnly) return out;
   for (let i = 0, foot = 1; i < 2 * S; i++) {
-    const j = i % S, n = (j + 1) % S, v0 = out[j], g = sideGrip(v0, wet), use = Math.min(1, (v0 * v0 * Math.abs(k[n])) / (side * g));
+    const j = i % S, n = (j + 1) % S, v0 = out[j], g = sideGrip(v0, wet, limits), use = Math.min(1, (v0 * v0 * Math.abs(k[n])) / (side * g));
     const v = Math.sqrt(v0 * v0 + 2 * seg[j] * (0.5 + ex * foot * g * (feet ? Math.sqrt(1 - use) : Math.sqrt(1 - use * use))));
     const opens = v < out[n];
     if (opens) out[n] = v;
@@ -349,12 +374,12 @@ export function lapMsOn(line, speeds, wet = false, scale = 1, out = null, standi
   let v = standing ? 0.1 : Math.min(30, speeds[0] * scale), t = 0, full = 0, slow = 0;
   for (let i = first; i < 2 * S; i++) {
     const j = i % S, n = (j + 1) % S, want = speeds[n] * scale;
-    const can = Math.sqrt(Math.max(0.01, v * v + 2 * (engineAccel(v, wet) + deploy * boostAccel(v)) * len[j]));
+    const can = Math.sqrt(Math.max(0.01, v * v + 2 * (engineAccel(v, wet, line.carModel) + deploy * boostAccel(v, line.carModel)) * len[j]));
     const next = Math.max(v < 4 ? 0 : 4, Math.min(want, can));
     if (i >= S) {
       const dt = (2 * len[j]) / (v + next);
       t += dt;
-      if (can < want && v > CAR.boostFrom) full += dt * boostShare(v);
+      if (!line.carModel && can < want && v > CAR.boostFrom) full += dt * boostShare(v);
       else if (next < v - 6 * dt) slow += dt;
       if (out) out[j] = v;
     }
@@ -366,6 +391,7 @@ export function lapMsOn(line, speeds, wet = false, scale = 1, out = null, standi
 /** The share of the motor's power he uses on every lap: half of what his brakes win back. The other half is for fights. */
 const _use = { full: 0, slow: 0 };
 function deployOn(line, speeds, wet) {
+  if (line.carModel) return 0;
   lapMsOn(line, speeds, wet, 1, null, false, 0.3, _use);
   return clamp((0.5 * _use.slow) / Math.max(1, _use.full), 0.05, 0.3);
 }
@@ -374,14 +400,14 @@ const _tmp = new WeakMap();
 const scratch = (geom) => { let a = _tmp.get(geom); if (!a) _tmp.set(geom, (a = new Float64Array(geom.S))); return a; };
 
 /** What a very good flying lap of this circuit takes when nobody has set an author's time yet. */
-export function authorMs(track, geom, wet = false) {
-  const line = racingLine(track, geom, wet);
+export function authorMs(track, geom, wet = false, carModel = 0) {
+  const line = racingLine(track, geom, wet, 1, carModel);
   const v = speedsFor(geom, line, 1, EVEN, wet, scratch(geom));
   return Math.round(lapMsOn(line, v, wet, 1, null, false, deployOn(line, v, wet)));
 }
 /** How much longer a lap from standstill takes than a flying one. */
-export function standingLossMs(track, geom, wet = false) {
-  const line = racingLine(track, geom, wet), v = speedsFor(geom, line, 0.93, EVEN, wet, scratch(geom));
+export function standingLossMs(track, geom, wet = false, carModel = 0) {
+  const line = racingLine(track, geom, wet, 1, carModel), v = speedsFor(geom, line, 0.93, EVEN, wet, scratch(geom));
   return Math.round(lapMsOn(line, v, wet, 1, null, true) - lapMsOn(line, v, wet));
 }
 
@@ -389,9 +415,10 @@ export function standingLossMs(track, geom, wet = false) {
  * Speeds with which this style laps in `targetMs`.
  * `sens` is the change of the lap time per change of all speeds (about -0.7): it turns "0.3 % slower" into a speed factor.
  */
-export function solvePace(track, geom, targetMs, style = EVEN, wet = false) {
-  const line = racingLine(track, geom, wet, style.line), want = targetMs / FOLLOW_LOSS, tmp = scratch(geom), feet = FEET;
-  let lo = 0.4, hi = 1.4, deploy = deployOn(line, speedsFor(geom, line, 0.95, style, wet, tmp, feet), wet);
+export function solvePace(track, geom, targetMs, style = EVEN, wet = false, carModel = 0) {
+  const line = racingLine(track, geom, wet, style.line, carModel), want = targetMs / FOLLOW_LOSS, tmp = scratch(geom), feet = style.feet ?? FEET;
+  let lo = 0.4, hi = carModel ? Math.sqrt(1 / cornerShare(1, style)) : 1.4;
+  let deploy = carModel ? 0 : deployOn(line, speedsFor(geom, line, 0.95, style, wet, tmp, feet), wet);
   for (let i = 0; i < 14; i++) {
     const m = (lo + hi) / 2, v = speedsFor(geom, line, m, style, wet, tmp, feet);
     if (i === 5) deploy = deployOn(line, v, wet);
@@ -443,7 +470,10 @@ export function straightsAhead(geom, line, minKappa = 0.0075) {
   let d = 0, dir = 0;
   for (let i = 2 * S - 1; i >= 0; i--) {
     const j = i % S;
-    if (Math.abs(k[j]) > minKappa) { d = 0; dir = Math.sign(k[j]); } else d += geom.segLen[j];
+    // lineCurvature uses the opposite cross product to the road. Racecraft
+    // reads the road sign. Keep the older single-seater's recorded choices.
+    if (Math.abs(k[j]) > minKappa) { d = 0; dir = line.carModel ? -Math.sign(k[j]) : Math.sign(k[j]); }
+    else d += geom.segLen[j];
     left[j] = Math.min(d, geom.totalLen); turn[j] = dir;
   }
   return { left, turn };

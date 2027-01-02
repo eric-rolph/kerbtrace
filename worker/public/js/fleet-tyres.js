@@ -26,6 +26,8 @@ export const TYRES = Object.freeze({
   drive: { depth: 0.017, cols: [...mirrored({ o: [0.016, 0.175], n: 26, fill: 0.80, skew: 0.22 }), ...mirrored({ o: [0.210, 0.430], n: 26, fill: 0.70, skew: 0, at: 0.3, wrap: 0.050 })], bars: 26, ring: 0.82 },
   /** Marshals' buggy: knobs far apart that dig into grass and clean themselves. */
   knobbly: { depth: 0.017, cols: [...mirrored({ o: [0.035, 0.170], n: 18, fill: 0.44, skew: 0.18 }), ...mirrored({ o: [0.215, 0.330], n: 18, fill: 0.40, skew: -0.1, at: 0.45 }), ...mirrored({ o: [0.345, 0.440], n: 18, fill: 0.46, skew: 0, at: 0.05, wrap: 0.060 })], bars: 18 },
+  /** Racing cars on a dry road: no grooves at all, only the fine line where the halves of the mould met. */
+  slick: { depth: 0.0012, ribs: [[-0.436, -0.004], [0.004, 0.436]], ring: 0.70 },
   /** Telehandler: the long slanted lugs of a tractor, each half a pitch ahead of the one across from it. */
   tractor: { depth: 0.036, cols: mirrored({ o: [-0.035, 0.445], n: 15, fill: 0.29, skew: 0.70, wrap: 0.075 }), ring: 0.84 },
 });
@@ -40,7 +42,7 @@ export function tyre(M, cx, s, r, z, w, rim, kind, n = 32) {
   const bed = [-0.44, 0, 0.44]; lathe(bed.map((o) => [crown(o) - T.depth - (o ? 0 : 0.002), o]), floor);
   for (const e of [1, -1]) {
     const h = (q) => mix(rim, edge, q), R = T.ring ?? 0.8, P = [[crown(0.44) - T.depth, 0.44, 1], [edge - 0.012, 0.466, 0.97], [h(R), 0.4925, 0.80], [h(R - 0.025), 0.487, 0.75], [h(0.50), 0.497, 0.53], ...(e > 0 ? [[h(0.16), 0.477, 0.20], [h(0.10), 0.490, 0.12], [h(0.03), 0.480, 0.04]] : []), [rim + 0.003, 0.436, 0]].map(([a, o, v]) => [a, o * e, v]), vs = P.map((q) => q[2]);
-    lathe(e > 0 ? P : P.slice().reverse(), wall, (i, t) => [t * 2, V(vs[e > 0 ? i : vs.length - 1 - i])]);
+    lathe(e > 0 ? P : P.slice().reverse(), wall, kind === "slick" ? null : (i, t) => [t * 2, V(vs[e > 0 ? i : vs.length - 1 - i])]);
   }
   M.flat();
   // a face that looks away from `from`, whichever way its corners were given

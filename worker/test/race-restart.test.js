@@ -82,7 +82,7 @@ describe("the sets for the race", () => {
   });
   it("keep the wear of the player's tyres in the simulation", async () => {
     const sim = await Sim.instantiate(wasm);
-    sim.loadTrack(bytes, colliders, false);
+    sim.loadTrack(bytes, false); sim.registerColliders(colliders);
     sim.setCompound(0);
     sim.reset();
     sim.setWear(6);
@@ -179,7 +179,7 @@ describe("after a red flag", () => {
     expect([...r.cars].sort((a, b) => b.totalDist - a.totalDist).map((c) => c.id)).toEqual(order0);
   }, 120_000);
   it("is saved and driven on, with tyres, sets and what is still open", async () => {
-    const page = async () => { const sim = await Sim.instantiate(wasm), report = new RaceReport(); sim.loadTrack(bytes, colliders, false); report.reset(); return { sim, report, ...race() }; };
+    const page = async () => { const sim = await Sim.instantiate(wasm), report = new RaceReport(); sim.loadTrack(bytes, false); sim.registerColliders(colliders); report.reset(); return { sim, report, ...race() }; };
     const a = await page(), b = await page();
     run(a.r, (m) => m.cars[0].lap >= 3);
     a.r.redFlag();

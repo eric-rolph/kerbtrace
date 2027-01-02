@@ -72,6 +72,8 @@ const kindOf = (kind) => (SPECS[kind] ? kind : TAGS[kind] ?? null);
 export function vehicleSpec(kind) { return SPECS[kindOf(kind)] ?? null; }
 
 const _kits = new Map();
+/** A vehicle that is not of the rescue fleet: known by its kind from now on, never built ahead. */
+export function addVehicle(kind, spec) { SPECS[kind] = spec; }
 function kitOf(kind, far) {
   const key = kind + (far ? " far" : "");
   let m = _kits.get(key);
@@ -97,7 +99,7 @@ const ahead = new Map(); // what a worker has made already
 const LOOKS = [{ skinned: true }, {}]; // the fleet of the rescue crews, and the same vehicles parked
 /** In a worker: every vehicle the circuit starts with, as plain arrays. */
 export function packVehicles() {
-  return Object.keys(SPECS).flatMap((k) => LOOKS.map(({ skinned = false }) => {
+  return VEHICLE_KINDS.flatMap((k) => LOOKS.map(({ skinned = false }) => {
     const g = vehicleGeometry(k, { skinned }), { min, max } = g.boundingBox, { center, radius } = g.boundingSphere;
     return [`${k} ${skinned} false false`, {
       attributes: Object.entries(g.attributes).map(([name, a]) => [name, a.array, a.itemSize, a.normalized]), index: g.index.array,

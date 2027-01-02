@@ -9,6 +9,7 @@
 import { TEAM_LIVERIES, DEFAULT_TEAM_ID } from "./liveries.js";
 import { onPitApproach } from "./pit-route.js";
 import { compoundOf } from "./sim.js";
+import { fuelTime, toFill } from "./gt-fuel.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -47,9 +48,10 @@ export function pitRepairs(out, sim, fallback = null) {
   const damage = Number.isFinite(total) ? total : (Number.isFinite(fallback?.damage) ? fallback.damage : 0);
   const parts = sim?.partFlags?.() ?? fallback?.partFlags ?? 0;
   const front = Math.max(sim?.zoneDamage?.(0) ?? 0, sim?.zoneDamage?.(1) ?? 0, sim?.zoneDamage?.(2) ?? 0);
-  out.wingSwapActive = front >= FRONT_REPAIR_THRESHOLD || (parts & 7) !== 0;
+  const frontRepair = front >= FRONT_REPAIR_THRESHOLD || (parts & 7) !== 0;
+  out.wingSwapActive = !sim?.carModel && frontRepair;
   out.repairSec = 0;
-  if (out.wingSwapActive || damage >= BODY_REPAIR_THRESHOLD || parts !== 0) {
+  if (frontRepair || damage >= BODY_REPAIR_THRESHOLD || parts !== 0) {
     const extra = clamp(Math.max((damage - 0.08) / 0.65, parts !== 0 ? 0.35 : 0) * 0.45, 0, 0.45);
     out.repairSec = Math.round((PIT_WING_SWAP_SEC + extra) * 100) / 100;
   }
@@ -223,6 +225,7 @@ export function computePitLossAndRejoin(
 }
 
 const VISIT_STATE = [
+  "tankLitres", "refill", "tyreDuration", "fuelSeconds", "fuelLitres",
   "state", "manualLimiterOn", "autoLimiter", "wingSwapActive", "repairSec", "serviceCompound",
   "onPitAsphalt", "inPitZone", "along", "zOff", "distToBox", "serviceDuration", "serviceRemaining",
   "serviceProgress", "stopPrecisionGrade", "servicedThisVisit", "speedingWarn", "speedingPenaltyCount",
@@ -363,6 +366,13 @@ export class PitLaneManager {
     return this.boxRequested;
   }
 
+  /** Litres left in a GT on the approach. The order is fixed at the box. */
+  setFuel(litres, refill = false) {
+    if (this.state === "servicing") return;
+    this.tankLitres = Number.isFinite(litres) ? litres : null;
+    this.refill = !!refill && this.tankLitres !== null;
+  }
+
   toggleBoxRequest() {
     return this.setBoxRequested(!this.boxRequested);
   }
@@ -380,6 +390,10 @@ export class PitLaneManager {
     this.zOff = -999;
     this.distToBox = Infinity;
     this.serviceDuration = PIT_TIRE_BASE_MAX_SEC;
+    this.tyreDuration = this.serviceDuration;
+    this.tankLitres = null;
+    this.refill = false;
+    this.fuelLitres = this.fuelSeconds = 0;
     this.serviceRemaining = 0;
     this.serviceProgress = 0;
     this.cornerProg[0] = this.cornerProg[1] = this.cornerProg[2] = this.cornerProg[3] = 0;
@@ -687,6 +701,7 @@ export class PitLaneManager {
     // Reset per-visit flag once driver cleanly exits the pit corridor
     if (!proj.inPitZone && !proj.onPitAsphalt) {
       this.servicedThisVisit = false;
+      this.fuelLitres = this.fuelSeconds = 0;
       this.serviceRemaining = 0;
       this.serviceProgress = 0;
       this.wingSwapActive = false;
@@ -771,12 +786,15 @@ export class PitLaneManager {
           this.state = "servicing";
           this._push = false;
           this.stopPrecisionGrade = grade;
-          this.serviceDuration = +dur.toFixed(2);
+          this.tyreDuration = +dur.toFixed(2);
+          this.fuelLitres = this.refill && sim?.carModel >= 2 ? toFill(this.tankLitres) : 0;
+          this.fuelSeconds = fuelTime(this.fuelLitres);
+          this.serviceDuration = this.tyreDuration + this.fuelSeconds;
           this.serviceRemaining = this.serviceDuration;
           this.serviceProgress = 0;
           // Configure realistic ±0.10 s staggered 4-corner wheel-gun windows [FL, FR, RL, RR]
           const tireWindow = Math.max(1.15, baseTireDur - 0.52);
-          const maxCornerEnd = Math.max(1.2, this.serviceDuration - 0.16);
+          const maxCornerEnd = Math.max(1.2, this.tyreDuration - 0.16);
           const rot = this.pitVisits & 3;
           for (let k = 0; k < 4; k++) {
             const stag = CORNER_STAGGER_S[(k + rot) & 3];
@@ -840,6 +858,12 @@ export class PitLaneManager {
       ? Math.max(0, this.serviceDuration - this.serviceRemaining)
       : (this.servicedThisVisit ? this.serviceDuration : 0);
     snap.stoppedSeconds = snap.serviceElapsed + this.unsafeHoldElapsed;
+    snap.tyreDuration = this.tyreDuration;
+    snap.fuelLitres = this.fuelLitres;
+    snap.fuelSeconds = this.fuelSeconds;
+    snap.fueling = this.state === "servicing" && this.fuelSeconds > 0 && snap.serviceElapsed >= this.tyreDuration;
+    snap.fuelProgress = this.fuelSeconds > 0 ? (this.servicedThisVisit ? 1
+      : clamp((snap.serviceElapsed - this.tyreDuration) / this.fuelSeconds, 0, 1)) : 0;
     snap.serviceProgress = this.serviceProgress;
     snap.stopPrecisionGrade = this.stopPrecisionGrade;
     snap.unsafeReleaseHold = this.unsafeReleaseHold;

@@ -1,8 +1,10 @@
-// LAPLOG v1/v2 serialization, Ed25519 identity (noble, key persisted locally),
+// LAPLOG v1–4 serialization, Ed25519 identity (noble, key persisted locally),
 // and WebSocket submission per CONTRACTS §§3-5.
 import * as ed from "../vendor/ed25519.js";
 import { fnv1a64 } from "./track.js";
 import { isSetup3, setupBytes, writeSetup, writeSetup3 } from "./car-setup.js";
+import { carInEvent, offeredCar, validateLogCar, writeLogCar } from "./lap-car.js";
+export { carSuffix } from "./lap-car.js";
 import { unpackLog } from "./lap-store.js";
 import { TICK_RATE } from "./sim.js";
 
@@ -139,9 +141,9 @@ export class LapInputs {
   get bytes() { return new Uint8Array(this.view.buffer,0,Math.min(this.length*8,this.view.byteLength)); }
 }
 
-export function buildLapLog(trackBytes, ticks, finalHash, lapTicks, setup = null) {
+export function buildLapLog(trackBytes, ticks, finalHash, lapTicks, setup = null, carModel = 0) {
   const n = ticks.length;
-  const version = setup === null ? 1 : isSetup3(setup) ? 3 : 2;
+  const version = carModel !== 0 ? 4 : setup === null ? 1 : isSetup3(setup) ? 3 : 2;
   const tail = 20 + 8 * n + setupBytes(version);
   const buf = new ArrayBuffer(tail + 12);
   const dv = new DataView(buf);
@@ -152,7 +154,10 @@ export function buildLapLog(trackBytes, ticks, finalHash, lapTicks, setup = null
   dv.setUint32(16, n, true);
   if (ticks instanceof LapInputs) new Uint8Array(buf,20,n*8).set(ticks.bytes);
   else ticks.forEach((t, i) => writeCommand(dv,20+8*i,t));
-  if (version === 3) writeSetup3(dv, tail - 12, setup);
+  if (version === 4) {
+    writeLogCar(dv, tail, carModel, setup);
+    validateLogCar(dv);
+  } else if (version === 3) writeSetup3(dv, tail - 12, setup);
   else if (version === 2) writeSetup(dv, tail - 4, setup);
   dv.setBigUint64(tail, finalHash, true);
   dv.setUint32(tail + 8, lapTicks, true);
@@ -190,16 +195,34 @@ async function signTagged(priv, tagStr, payload) {
   return ed.signAsync(msg, priv);
 }
 
+function withCar(path, model) {
+  if (!offeredCar(model)) throw new RangeError("Car unavailable");
+  return model === 0 ? path : path + (path.includes("?") ? "&" : "?") + "car=" + model;
+}
+
+// A stale cache or an older server can ignore the selection in the URL.
+// Keep legacy responses for the single-seater only.
+async function responseForCar(reply, expected, eventRequired = true) {
+  const data = await reply.json();
+  const { carModel = 0 } = data;
+  const eventCar = carInEvent(data.event);
+  const needsEvent = eventRequired && (expected !== 0 || data.event !== undefined);
+  if (carModel !== expected || (needsEvent && eventCar !== expected)) {
+    throw new Error("Response belongs to a different car");
+  }
+  return data;
+}
+
 /** Fetch a stateless HMAC-signed session challenge bound to this driver's pubkey prefix (ADR-009). */
-export async function fetchSession(signal) {
+export async function fetchSession(signal, carModel = 0) {
   let qs = "";
   try {
     const pkHex = await myPubkeyHex();
     if (pkHex && pkHex.length >= 16) qs = `?pk=${pkHex.slice(0, 16)}`;
   } catch {}
-  const r = await fetch(`/api/session${qs}`, { cache: "no-store", signal });
+  const r = await fetch(withCar(`/api/session${qs}`, carModel), { cache: "no-store", signal });
   if (!r.ok) throw new Error(`session: ${r.status}`);
-  return r.json();
+  return responseForCar(r, carModel);
 }
 
 const SESSION_REFRESH_MS = 20 * 60 * 1000;
@@ -491,36 +514,36 @@ export async function myPubkeyHex() {
 }
 
 /** The standings of one circuit: pass the one that is loaded, or the board may belong to the next one already. */
-export async function fetchLeaderboardPayload({ fresh = false, track = "", page = 1 } = {}) {
+export async function fetchLeaderboardPayload({ fresh = false, track = "", page = 1, carModel = 0 } = {}) {
   const query = new URLSearchParams();
   if (track) query.set("track", track);
   if (page > 1) query.set("page", page);
   const url = `/api/leaderboard${query.size ? `?${query}` : ""}`;
-  const r = await fetch(url, { cache: fresh ? "reload" : "default", signal: AbortSignal.timeout(4000) });
+  const r = await fetch(withCar(url, carModel), { cache: fresh ? "reload" : "default", signal: AbortSignal.timeout(4000) });
   if (r.status === 409) return r.json(); // the rotation watcher needs the current circuit hashes
   if (!r.ok) throw new Error(`leaderboard: ${r.status}`);
-  return r.json();
+  return responseForCar(r, carModel);
 }
 
 /** Where a driver stands among all: { total, place: { rank, total, slower, ms } or null }. */
-export async function fetchPlace(player16) {
-  const r = await fetch(`/api/place?player=${player16}`, { signal: AbortSignal.timeout(4000) });
+export async function fetchPlace(player16, carModel = 0) {
+  const r = await fetch(withCar(`/api/place?player=${player16}`, carModel), { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error(`place: ${r.status}`);
-  return r.json();
+  return responseForCar(r, carModel);
 }
 
 /** "cup": the cup of the real drivers. "driver": the laps one driver's rating is made of. */
-export async function fetchRanked(what, player16 = "") {
-  const r = await fetch(`/api/${what}${player16 && `?player=${player16}`}`, { signal: AbortSignal.timeout(6000) });
+export async function fetchRanked(what, player16 = "", carModel = 0) {
+  const r = await fetch(withCar(`/api/${what}${player16 && `?player=${player16}`}`, carModel), { signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error(`${what}: ${r.status}`);
-  return r.json();
+  return responseForCar(r, carModel, false);
 }
 
 export async function fetchLeaderboard(options = {}) {
   return (await fetchLeaderboardPayload(options)).entries;
 }
 
-/** The finish tick is the last field in both LAPLOG versions. Match the referee's rounding. */
+/** The finish tick is the last field in all LAPLOG versions. Match the referee's rounding. */
 export function replayMatchesTime(log, ms) {
   if (log.byteLength < 32) return false;
   const view = new DataView(log.buffer, log.byteOffset, log.byteLength);
@@ -536,7 +559,9 @@ export async function fetchReplay(player16, track = "", ms = 0, event = "") {
   if (ms) query.set("ms", ms);
   if (event) query.set("event", event);
   query.set("pack", "1");
-  const r = await fetch(`/api/replay?${query}`, { signal: AbortSignal.timeout(6000) });
+  const model = event ? carInEvent(event) : 0;
+  if (model === null) throw new Error("Unknown replay event");
+  const r = await fetch(withCar(`/api/replay?${query}`, model), { signal: AbortSignal.timeout(6000) });
   if (r.status === 404) throw new Error("no replay stored for this lap");
   if (r.status === 409 || (r.ok && event && r.headers.get("x-event-hash") !== event)) {
     throw new Error("This replay does not match the event or lap time. Reload the page.");
@@ -545,6 +570,7 @@ export async function fetchReplay(player16, track = "", ms = 0, event = "") {
   const bytes = new Uint8Array(await r.arrayBuffer());
   const log = bytes[0] < 2 ? await unpackLog(bytes) : bytes; // a plain lap begins with its name, "STLG"
   if (ms && !replayMatchesTime(log, ms)) throw new Error("The replay time has changed. Refresh the standings.");
+  if (validateLogCar(new DataView(log.buffer, log.byteOffset, log.byteLength)) !== model) throw new Error("Replay is from a different car");
   return log.buffer;
 }
 

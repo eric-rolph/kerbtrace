@@ -1,6 +1,7 @@
 // Laps on this computer. A lap is 400 inputs a second, half a megabyte as text, and browsers keep about ten of those in
 // localStorage. Here it is packed to a tenth and kept in IndexedDB; where that is missing, packed in localStorage.
 import { setupBytes } from "./car-setup.js";
+import { validateLogCar } from "./lap-car.js";
 
 const DB = "sttr", STORES = ["laps", "packs", "outbox"];
 const OPEN_MS = 4000; // some private windows never answer
@@ -17,7 +18,7 @@ export const KEEP_CIRCUITS = 60;
 const KEEP_TRACES = 4; // a trace saves a second at the start and can always be made again
 
 const circuitOf = (key) => key.replace(BEST, "").split("-", 1)[0];
-const buildOf = (key) => key.slice(key.indexOf("-", BEST.length)).replace(/-wet$/, "");
+const buildOf = (key) => key.slice(key.indexOf("-", BEST.length)).replace(/-(wet|changing)$/, "").replace(/-c\d+$/, "");
 
 // ---------------------------------------------------------------- packing
 async function through(stream, bytes) {
@@ -27,6 +28,10 @@ async function through(stream, bytes) {
 /** Differences from tick to tick, channel by channel and low bytes apart from high ones: held inputs become zeros. */
 export async function packLog(log) {
   const TAIL = tailBytes(log, "Not a complete lap");
+  if (log[4] === 4) {
+    try { validateLogCar(new DataView(log.buffer, log.byteOffset, log.byteLength)); }
+    catch { throw new Error("Not a complete lap"); }
+  }
   const n = (log.length - HEAD - TAIL) / TICK;
   if (!Number.isInteger(n) || n < 0) throw new Error("Not a complete lap");
   const flat = new Uint8Array(log.length);
@@ -61,6 +66,10 @@ export async function unpackLog(pack) {
       was = was + (flat[low + i] | flat[high + i] << 8) & 0xffff;
       log[at] = was; log[at + 1] = was >> 8;
     }
+  }
+  if (log[4] === 4) {
+    try { validateLogCar(new DataView(log.buffer)); }
+    catch { throw new Error("Stored lap is damaged"); }
   }
   return log;
 }

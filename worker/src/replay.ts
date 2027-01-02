@@ -3,6 +3,7 @@
 // outcome against the claim (docs/CONTRACTS.md §1, ADR-001).
 
 import { MAX_TICKS, type LapLog, ticksToMs } from "./protocol";
+import { carInLog, offeredCar, selectLapCar } from "../public/js/lap-car.js";
 import { buildWorldColliders, packWorldColliders } from "../public/js/world-colliders.js";
 
 // Status bits — CONTRACTS §1.3
@@ -14,7 +15,7 @@ const FEATURE_CONTROLS = 0x1; // SIM_FEATURE_CONTROLS, physics/include/sim/sim.h
 
 export interface ReplayResult {
   ok: boolean;
-  reason?: "sim_error" | "track_load_failed" | "lap_not_complete" | "lap_invalid" | "track_limits" | "hash_mismatch" | "time_mismatch";
+  reason?: "sim_error" | "track_load_failed" | "car_unavailable" | "lap_not_complete" | "lap_invalid" | "track_limits" | "hash_mismatch" | "time_mismatch";
   lapTicks?: number;
   lapTimeMs?: number;
   stateHash?: bigint;
@@ -28,6 +29,8 @@ interface SimExports {
   sim_load_track(ptr: number, len: number): number;
   sim_register_colliders?(ptr: number, count: number): number;
   sim_reset(): void;
+  sim_set_car?(model: number): number;
+  sim_car?(): number;
   sim_set_setup?(wing: number, bias: number, gearing: number): number;
   sim_set_setup3?(ptr: number): number;
   sim_features?(): number;
@@ -82,6 +85,52 @@ export function resetReplayCache(): void {
   cachedInstance = null;
 }
 
+function replayInstance(simModule: WebAssembly.Module, trackBin: Uint8Array): CachedReplayInstance | null {
+  if (
+    !cachedInstance ||
+    cachedInstance.simModule !== simModule ||
+    cachedInstance.trackBin !== trackBin
+  ) {
+    cachedInstance = null;
+    const instance = new WebAssembly.Instance(simModule, stubImports(simModule));
+    const sim = instance.exports as unknown as SimExports;
+    if (sim.sim_abi_version() !== 1) return null;
+
+    const trackPtr = sim.sim_alloc(trackBin.length);
+    const logPtr = sim.sim_alloc(8 * MAX_TICKS);
+    if (!trackPtr || !logPtr) return null;
+    new Uint8Array(sim.memory.buffer, trackPtr, trackBin.length).set(trackBin);
+
+    let colliderPtr = 0;
+    let colliderCount = 0;
+    if (sim.sim_register_colliders) {
+      const { packed, count } = getPackedColliders(trackBin);
+      if (count > 0 && packed.byteLength > 0) {
+        colliderPtr = sim.sim_alloc(packed.byteLength);
+        if (!colliderPtr) return null;
+        new Uint8Array(sim.memory.buffer, colliderPtr, packed.byteLength).set(packed);
+        colliderCount = count;
+      }
+    }
+    cachedInstance = { simModule, trackBin, sim, trackPtr, logPtr, colliderPtr, colliderCount };
+  }
+  return cachedInstance;
+}
+
+/** A release manifest can arrive ahead of its binary. Check each offered
+ * model on the real grid before issuing a challenge or staging a queued lap. */
+export function canReplayCar(simModule: WebAssembly.Module, trackBin: Uint8Array, model: number): boolean {
+  if (!offeredCar(model)) return false;
+  if (model === 0) return true;
+  try {
+    const warm = replayInstance(simModule, trackBin);
+    return !!warm && warm.sim.sim_load_track(warm.trackPtr, trackBin.length) === 0 && selectLapCar(warm.sim, model);
+  } catch {
+    cachedInstance = null;
+    return false;
+  }
+}
+
 export function replayLap(
   simModule: WebAssembly.Module,
   trackBin: Uint8Array,
@@ -94,39 +143,17 @@ export function replayLap(
   }
 
   try {
-    if (
-      !cachedInstance ||
-      cachedInstance.simModule !== simModule ||
-      cachedInstance.trackBin !== trackBin
-    ) {
-      cachedInstance = null;
-      const instance = new WebAssembly.Instance(simModule, stubImports(simModule));
-      const sim = instance.exports as unknown as SimExports;
-      if (sim.sim_abi_version() !== 1) return { ok: false, reason: "sim_error" };
-
-      const trackPtr = sim.sim_alloc(trackBin.length);
-      const logPtr = sim.sim_alloc(8 * MAX_TICKS);
-      if (!trackPtr || !logPtr) return { ok: false, reason: "sim_error" };
-      new Uint8Array(sim.memory.buffer, trackPtr, trackBin.length).set(trackBin);
-
-      let colliderPtr = 0;
-      let colliderCount = 0;
-      if (sim.sim_register_colliders) {
-        const { packed, count } = getPackedColliders(trackBin);
-        if (count > 0 && packed.byteLength > 0) {
-          colliderPtr = sim.sim_alloc(packed.byteLength);
-          if (!colliderPtr) return { ok: false, reason: "sim_error" };
-          new Uint8Array(sim.memory.buffer, colliderPtr, packed.byteLength).set(packed);
-          colliderCount = count;
-        }
-      }
-      cachedInstance = { simModule, trackBin, sim, trackPtr, logPtr, colliderPtr, colliderCount };
-    }
-
-    const { sim, trackPtr, logPtr, colliderPtr, colliderCount } = cachedInstance;
+    const warm = replayInstance(simModule, trackBin);
+    if (!warm) return { ok: false, reason: "sim_error" };
+    const { sim, trackPtr, logPtr, colliderPtr, colliderCount } = warm;
     if (sim.sim_load_track(trackPtr, trackBin.length) !== 0) {
       cachedInstance = null;
       return { ok: false, reason: "track_load_failed", replayCpuMs: Date.now() - t0 };
+    }
+    const model = log.carModel === undefined ? 0 : log.carModel;
+    if (carInLog(new DataView(rawLog.buffer, rawLog.byteOffset, rawLog.byteLength)) !== model ||
+        !selectLapCar(sim, model)) {
+      return { ok: false, reason: "car_unavailable", replayCpuMs: Date.now() - t0 };
     }
     if (colliderCount > 0 && sim.sim_register_colliders) {
       if (sim.sim_register_colliders(colliderPtr, colliderCount) < 0) {

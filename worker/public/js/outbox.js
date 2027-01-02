@@ -2,11 +2,21 @@
 // with a final answer: a lost connection, a closed tab or a referee that is down costs time, never the lap.
 import { packLog, transact, unpackLog } from "./lap-store.js";
 import { postLap, signLap, trackOfLog } from "./lap.js";
+import { carInEvent, carInLog } from "./lap-car.js";
 
 const WAITS_S = [2, 5, 15, 60, 300]; // then park it until the next ranked visit
 const NOT_FINAL = new Set(["rate_limited", "internal"]);
 
 const isFinal = (answer) => answer.status !== "checking" && !(answer.status === "rejected" && NOT_FINAL.has(answer.reason));
+
+function lapTrack(log, event) {
+  const track = trackOfLog(log);
+  const model = carInLog(new DataView(log.buffer, log.byteOffset, log.byteLength));
+  // The oldest single-seater packets predate event metadata.
+  if (event === undefined && model === 0) return track;
+  if (carInEvent(event) !== model || !event.startsWith(track + "-")) throw new Error("Lap belongs to a different event");
+  return track;
+}
 
 /**
  * Events, for messages to the player: "stage" {lap, stage}, "waiting" {lap, seconds, online} after a failed try,
@@ -32,8 +42,9 @@ export class Outbox {
   /** Resolves with the final answer or a deferred result after bounded retries. `unranked` is whyUnranked(): such a lap never goes out. */
   async send({ log, name = "", proof = null, claimMode = "immediate", unranked = null, facts = {} }) {
     if (unranked) throw new Error(unranked);
+    const track = lapTrack(log, facts.eventKey);
     const header = await this._sign(log, name, proof, { claimMode });
-    const lap = { id: `${trackOfLog(log)}-${header.sig.slice(0, 22)}`, track: trackOfLog(log), header, log, tries: 0, finishedAt: Date.now(), facts };
+    const lap = { id: `${track}-${header.sig.slice(0, 22)}`, track, header, log, tries: 0, finishedAt: Date.now(), facts };
     const done = new Promise((resolve) => { lap.resolve = resolve; });
     this._laps.set(lap.id, lap);
     lap.kept = await this._keep(lap);
@@ -53,12 +64,18 @@ export class Outbox {
     for (const { pack, ...row } of rows) {
       if (this._laps.has(row.id)) continue;
       if (row.track !== track || (eventKey && row.facts?.eventKey !== eventKey)) {
+        // Another car can still run on this road. Leave its signed packet
+        // for the next visit to its own board, including deferred claims.
+        const saved = row.facts?.eventKey;
+        if (row.track === track && carInEvent(saved) !== null && carInEvent(eventKey) !== null &&
+            saved.replace(/-c\d+$/, "") === eventKey.replace(/-c\d+$/, "")) continue;
         await this._forget(row);
         this._tell("over", { lap: row });
         continue;
       }
       try {
         const lap = { ...row, log: await unpackLog(pack), tries: 0, kept: true, earlier: true };
+        if (lapTrack(lap.log, lap.facts?.eventKey) !== track) throw new Error("Lap belongs to a different circuit");
         this._laps.set(lap.id, lap);
         void this._try(lap);
         found++;

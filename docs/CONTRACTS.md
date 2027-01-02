@@ -33,13 +33,18 @@ sim_abi_version() -> u32                  // = 1
 sim_alloc(len: u32) -> u32                // allocate buffer for host→wasm data
 sim_load_track(ptr: u32, len: u32) -> i32 // parse TRK1 blob; 0 = ok, <0 = error
 sim_reset() -> void                       // car to spawn pose, tick = 0
+sim_set_car(model: u32) -> i32            // 1 on success at tick 0 on a loaded grid, else 0
+sim_car() -> u32                          // model on the grid, distinct from the driver's slot
 sim_set_setup(wing, bias, gearing) -> i32  // signed detents (§3), 1 on success at tick 0, else 0
 sim_set_setup3(ptr: u32) -> i32           // ABI 1.11: the 12 setup bytes of LAPLOG v3 (§3) at ptr;
                                           // same moment and answer as sim_set_setup. A control off
                                           // stock needs a track with live controls (§8)
 sim_features() -> u32                     // ABI 1.11: feature bits of the loaded track (§8), 0 for
                                           // versions 1 and 2
-sim_control(which: u32) -> i32            // ABI 1.11: where live control 1..7 stands (§2), output-only
+sim_control(which: u32) -> i32            // signed steps from stock (§2), output-only
+                                          // single-seater 1..7, GT 1, 8 and 9
+sim_aid(channel: u32) -> f32              // least torque fraction applied this tick (§2), output-only
+                                          // 0..3 ABS in wheel order, 4 traction control
 sim_brake_front() -> f32                  // additive: N·m each front brake gives at full pressure in the
                                           // last tick on a track with the car bit (§8), else 0;
                                           // output-only, not hashed, for the client's pedal reference
@@ -209,7 +214,7 @@ medium tires at real tyre life, and a race may set a factor up to 6.
 
 Set the practice condition after loading a track and before the first tick.
 Reset and replay preserve the setting. Loading any track restores dry
-conditions. Neither LAPLOG version encodes wetness, so practice must store that
+conditions. No LAPLOG version encodes wetness, so practice must store that
 context separately. The referee uses the default dry condition.
 The additional telemetry functions return zero before loading a world or
 for an invalid wheel. The packed state layout is unchanged.
@@ -257,9 +262,16 @@ FNV-1a 64-bit over the raw bytes of: tick, chassis pos/quat/vel/angvel, all whee
 state, checkpoint mask. Recomputed on demand. This is the determinism fingerprint:
 the client submits it, the validator recomputes it after replay; mismatch ⇒ reject.
 
+For a nonzero car model, hash one more byte containing the model number
+immediately after the checkpoint mask and before any track features. Model 0
+adds no bytes. The packed state offsets and original hashes stay unchanged.
+
 On a version 3 track each feature bit (§8) adds the state it owns behind those
-bytes. Live controls add eight signed bytes: a zero and the positions of
-controls 1 to 7 (§2). The tyre's life (bit 6) adds, behind the tyre's own
+bytes. Live controls (bit 0) add eight signed bytes, a zero and the positions of
+controls 1 to 7 (§2). For a nonzero model this block ends with two further
+signed bytes for ABS and traction control, in that order. A track without
+bit 0 omits this whole block even when a GT receives commands.
+The tyre's life (bit 6) adds, behind the tyre's own
 block, twelve floats per wheel (wear, graining and blistering of three zones,
 flat spot, carcass, the sliding power since the wheel's last slow step), the
 phase of that slow step and the life factor of the session. Water (bit 7) adds,
@@ -330,16 +342,25 @@ of them, and a run after a reset is bit-identical to a run after a fresh load.
   edge vs the previous tick is one shift request, holding the bit does nothing
   further, so replays are bit-honest by construction); bit 3 = open both
   wings; bit 4 = spend the battery; bits 8–12 = one live control command (below,
-  LAPLOG v3 only); bits 5–7 and 13–15 reserved (must be 0). The kernel
+  LAPLOG v3 and GT v4 only). Bits 5–7 and 13–15 must be zero. The kernel
   decides whether bits 3 and 4 do anything: both wings open in a dry zone only,
   close on the brake or a closed throttle and stay shut until the bit is
   released. An empty battery ignores bit 4. A request that does nothing leaves
   the state hash as it is.
 
-**Live controls** (ABI 1.11). On a track whose feature bits include live controls
-(§8) the driver can change seven settings while driving, as on a real wheel.
-A change is an input like steering: it is in the tick's flags, in the lap log,
-and the referee replays it.
+The writer, browser replay and both referees check v4 commands against
+the model in the log. The low bits and the command can share a tick.
+
+| LAPLOG | Low bits | Allowed commands in bits 8–12 (`0x1f00`) |
+|---|---|---|
+| v1 and v2, single-seater | `0x001f` | none |
+| v3, single-seater | `0x001f` | 1–7 on tracks with live controls (§8) |
+| v4, roadster | `0x0007` | none |
+| v4, GT | `0x0007` | 1, 8 and 9 on every track |
+
+**Live controls.** The driver sends a change in the tick's flags. The
+referee replays the same tick. GTs have their own controls on older tracks
+as well. `sim_features()` still reports the track bits alone.
 
 | Bits 8–11 | Control | Range, steps from stock | Effect |
 |---|---|---|---|
@@ -350,37 +371,45 @@ and the referee replays it.
 | 5 | Differential, exit | −3…3 | power-ramp locking 0.25…0.55, stock 0.40 |
 | 6 | Recovery | −3…3 | with feature bit 2: the motor holds the car back off the throttle, 25 Nm at the crank and at most 20 kW per step above −3, stock 75 Nm and 60 kW. Without it: none |
 | 7 | Deployment mode | −2…2 | with feature bit 2: 50, 75, 100, 120, 140 % of the deployment map. Without it: none |
+| 8 | ABS | −7…5 | −7 off, otherwise each step up reduces the allowed slip by 7% of the stock target |
+| 9 | Traction control | −7…5 | same steps as ABS, applied to the driven wheels under power |
 
 Bit 12 is the direction: 0 one step up, 1 one step down. The kernel acts when
 bits 8–12 differ from the previous tick's: one step per change, holding does
 nothing further, so a client sends the command for one tick and zero in the
 next. The step counts in the tick of the command, for every control alike: the
 kernel reads the command before anything in that tick reads a setting, so the
-tyre forces of that tick are already those of the new position. A step beyond a limit,
-control 0 and controls 8–15 do nothing and leave the state hash as it is; the
-referee refuses controls 8–15 and a direction bit without a control. On a
-track without the feature (every version 1 and 2 track) the kernel ignores
-bits 8–12 altogether, and the referee refuses a log that uses them. `sim_reset`
-puts every control back to stock; `sim_rejoin` keeps them, and a command still
-held across the rejoin stays held and does not step a second time. On a track with
-live controls the state hash also covers the seven positions (§1.4).
+tyre forces of that tick are already those of the new position. A step beyond
+a limit leaves that setting unchanged. Zero in bits 8–12 means no command.
+Reject any unlisted command, including a direction bit on its own.
+`sim_reset` puts every control back to stock. `sim_rejoin` keeps them, and
+a command held across the rejoin does not step a second time. The track
+determines which positions enter the state hash (§1.4).
+
+For GT telemetry, `sim_aid` reports the fraction of the requested torque
+that reached each brake or the crank. A reading of 1 means no cut. Idle,
+unsupported and invalid channels also return 1. The kernel calculates these
+readings again during replay. They add no input or state hash bytes. A GT
+replay tape keeps all five readings and the three signed settings at 400 Hz,
+including between visual samples. The high-rate telemetry file records the
+same eight channels with the four brakes labeled by wheel.
 
 The client polls hardware at ~1 kHz; each 400 Hz tick consumes the **latest**
 sample, quantizes it, feeds the sim, and appends the quantized record to the log.
 The quantized values are the canonical truth — both executions consume exactly
 these integers, so no analog nuance is lost between client run and validator replay.
 
-## 3. Input log format: `LAPLOG` v1, v2 and v3 (little-endian)
+## 3. Input log format: `LAPLOG` v1 through v4 (little-endian)
 
 ```
 offset      size  field
 0           4     magic "STLG" (0x53544C47 as bytes S,T,L,G)
-4           2     version = 1, 2 or 3
+4           2     version = 1, 2, 3 or 4
 6           2     tick_rate = 400
 8           8     track_hash — FNV-1a-64 of the exact track.bin bytes
 16          4     tick_count N  (1 ≤ N ≤ 72000, i.e. ≤ 3 minutes)
 20          8·N   tick records: { i16 steer, u16 throttle, u16 brake, u16 flags }
-20+8N       S     setup, S = 0 for v1, 4 for v2, 12 for v3
+20+8N       S     setup or car model, S = 0 for v1, 4 for v2, 12 for v3, 4 for v4
 20+8N+S     8     final_state_hash (sim_state_hash after last tick)
 28+8N+S     4     claimed_lap_ticks (u32)
 ```
@@ -401,11 +430,26 @@ sport; must be 0 on a track without feature bit 3), then the starting
 positions of the live controls of §2 in their order from 2 to 7 (i8 brake
 migration, differential entry, middle and exit, recovery, deployment mode,
 each within its range), and one reserved u8 equal to zero. The brake balance
-of the wheel is the v2 byte. Only a v3 log may carry bits 8–12 in its flags.
+of the wheel is the v2 byte. The command rules in §2 apply.
 The referee hands the twelve bytes to `sim_set_setup3` as they were signed. A
 v3 log that sets no control off stock and sends no command is valid on any
 track and replays to the state of the v2 log with the same three bytes; one
 that does is valid only on a track with live controls.
+
+Versions 1–3 select model 0, the single-seater. A v4 log occupies 36 + 8N
+bytes. Its four bytes after the ticks contain a little-endian unsigned 32-bit
+model number. The lap signature covers this field and every command.
+All v4 cars start at stock. Model 1 is the sealed spec roadster.
+Models 2–8 are the seven GTs in
+[`car-classes.js`](../worker/public/js/car-classes.js). Keep the numbers stable.
+Reject zero and unknown numbers in v4. Only cars in `availableCars` with a
+matching kernel table can enter a ranked session.
+
+After every track load, select the recorded model at tick zero and check both
+the return value of `sim_set_car` and the value of `sim_car`. A change of model
+rebuilds the car on the grid. Do this before applying a setup, registering
+colliders or stepping. A warm kernel can retain the previous selection. A
+kernel without either export supports only the original single-seater.
 
 Max size ≈ 576 KiB — fits one WebSocket binary message (< 1 MiB Workers limit).
 
@@ -427,6 +471,13 @@ challenge from `GET /api/session?pk=<pubkey16>` → `{ token, sid, issuedAtMs, t
 If the challenge is unavailable or mismatched, the browser starts a local run.
 A late response cannot promote a lap already underway. Production requires all
 three proof fields below.
+
+For a nonzero model append `&car=<number>` to the session URL. The response
+and the authenticated token then include numeric `carModel`. Omission means
+model 0. The referee compares this value to the signed log and refuses a
+mismatch with `session_event_mismatch`. The submit socket takes its model
+from the signed log. A deferred name claim uses the exact event key of its
+staged result. Neither endpoint accepts a car override in the query.
 
 Client sends one JSON text frame, then one binary frame:
 
@@ -506,6 +557,18 @@ leaderboard entry for audit.
 ## 7. Leaderboard (Cloudflare KV, binding `LEADERBOARD`)
 
 - The event key is `{track_hash_hex}-{sim_hash_hex}-w{WORLD_LAYOUT_VERSION}` on the current referee. `WORLD_LAYOUT_VERSION` (`worker/public/js/world-colliders.js`) goes up whenever anything solid beside the road moves, so that laps driven in different worlds never share a board. Version 6 includes the catch mesh above perimeter rails, with the same tapered sightlines and grades as the visible fence. Version 5 reserves the full track-dependent pit entry and exit, including the wall nose and entry bollard. A lap from an earlier event gets the detail `session_event_mismatch` and is asked to reload. The `x-event-hash` header identifies the active key for queued replay validation. Older track-only records stay separate.
+- For models 1–8 append `-c{model}` to that event key. Each model has its
+  own standings, integrity chain, cup, personal history, ghosts and replays.
+  The track endpoint advertises the unsuffixed base event. The queued referee
+  checks the event against that base and the model in the signed log.
+- The session, leaderboard, place, driver, cup, replay and integrity reads
+  accept one optional `car` parameter in canonical decimal form. JSON replies
+  include `carModel` for nonzero selections. A replay may also identify the
+  car by its pinned `event`. A conflict returns 409. Shared page links instead
+  use the catalogue id, for example `?t=<track>&car=roadster`.
+- The historical single-seater standings and house laps apply only to model 0.
+  A different model can score cup points without a house reference. Its
+  rating stays unset until matching reference laps exist.
 - Entry: `lb:{event}:{lap_ticks zero-padded to 8}:{pubkey_hex[:16]}`
   → JSON `{ pubkey, name, ticks, ms, submittedAt, flags, fp, trust }`, mirrored
   in KV entry `metadata` so `kv.list()` can return laps in time order without
@@ -825,3 +888,5 @@ ABI 1.19 adds further cars on the same road, `sim_cars*`, `sim_select_car` and
 (`tools/golden-laps.mjs`, `tools/cars-check.mjs`).
 ABI 1.20 adds `sim_set_damage`, additive: without the call, and with 1, the car
 drives and hashes as before. The referee never calls it.
+Model selection adds `sim_set_car` and `sim_car` to ABI 1. LAPLOG v4 preserves
+the tick offsets and leaves versions 1–3 intact. See [ADR-016](DECISIONS.md#adr-016--bind-the-car-to-the-lap).

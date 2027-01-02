@@ -1,6 +1,6 @@
 // The start screen's answer to "what is there to do today": the times to beat, how long the circuit stays,
 // what has changed since the last visit, and one turn a day to get better at.
-import { fmtMs } from "./lap.js";
+import { carSuffix, fmtMs } from "./lap.js";
 import { medalTimes, medalOf, nextMedal, nextGoal, goalName, placeOf } from "./next-goal.js";
 
 const DAY = 86400000, PERIOD = 3 * DAY;
@@ -81,6 +81,10 @@ export const briefing = {
   /** Once: `game` is what screens.install() was given. */
   start(game, place, untilText) {
     Object.assign(this, { game, circuit: place.id, turns: place.turns, untilText });
+    // Everyone practises the same turn. Compare each driver with their
+    // earlier attempts and standings in this car only.
+    const { carModel = 0 } = game;
+    this.recordKey = place.id + carSuffix(carModel);
     this.clock();
     setInterval(() => { if (!document.hidden && !document.body.classList.contains("racing")) { this.clock(); this.turn(); } }, 30000);
   },
@@ -95,7 +99,7 @@ export const briefing = {
     this.data = data;
     const { entries, house, bestMs, ownKey, offline } = data;
     if (this.news === null && !offline && ownKey && this.circuit) { // the first board of this visit, once it is known who asks
-      const key = `sttr-visit-v1:${this.circuit}`, now = snapshot(entries, bestMs, ownKey);
+      const key = `sttr-visit-v1:${this.recordKey}`, now = snapshot(entries, bestMs, ownKey);
       this.news = visitNews(store.get(key), now, entries);
       this.before = bestMs;
       store.set(key, now);
@@ -127,7 +131,7 @@ export const briefing = {
     const button = $("dayTurn"), index = turnOfTheDay(this.circuit, this.turns), practise = this.game?.practise;
     button.hidden = !practise || index < 0;
     if (button.hidden) return;
-    const day = Math.floor(Date.now() / DAY), key = `sttr-turnday-v1:${this.circuit}`, best = this.game.turnBest?.(index) ?? null;
+    const day = Math.floor(Date.now() / DAY), key = `sttr-turnday-v1:${this.recordKey}`, best = this.game.turnBest?.(index) ?? null;
     let kept = store.get(key);
     if (kept?.day !== day || kept.index !== index) store.set(key, kept = { day, index, best });
     const done = best && (!kept.best || best < kept.best), won = done && kept.best ? (kept.best - best) / 400 : 0;

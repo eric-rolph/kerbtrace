@@ -1,5 +1,7 @@
 // The AR-01 follows the live drivetrain and hubs. The wheels, nearby traffic,
 // spectators and body contact can also play recorded sounds.
+import { carOf } from "./car-classes.js";
+import { ClassVoice, MOTORS } from "./class-voice.js";
 import { soundRpm } from "./sound-rpm.js";
 import { TracksideRecordings } from "./trackside-recordings.js";
 import { ContactRecordings } from "./contact-recordings.js";
@@ -32,7 +34,6 @@ const LEVEL = Object.freeze({
   rivals: 1.05,
   voice: 0.72,   // radio, start lights and warnings
 });
-const WHEEL_M = 0.33; // radius of a tyre
 /** Limit the full-level region so a receding exhaust peaks close to the microphone. */
 const TV_NEAR_M = 10;
 const corners = name => ["FL", "FR", "RL", "RR"].map(c => name + c);
@@ -188,7 +189,7 @@ function hashRivalId(id, fallbackIdx = 0) {
 
 // On origins without AudioWorklet, loop a pair of synchronized, locally
 // synthesized takes. Crossfade the splice to avoid a click on every repeat.
-function fallbackEngine(ctx, pipe, intake) {
+function fallbackEngine(ctx, pipe, intake, car) {
   const length = Math.round(ctx.sampleRate * 0.8);
   const overlap = Math.round(ctx.sampleRate * 0.04);
   const total = length + overlap;
@@ -200,7 +201,8 @@ function fallbackEngine(ctx, pipe, intake) {
     rpmMod[i] = 3600 + 28 * Math.sin(ph);
     loadMod[i] = 0.50 + 0.06 * Math.sin(ph * 2);
   }
-  new Combustion(ctx.sampleRate).render(a, b, rpmMod, loadMod);
+  const voice = car.engine ? new ClassVoice(ctx.sampleRate, car) : new Combustion(ctx.sampleRate);
+  voice.render(a, b, rpmMod, loadMod);
   // Normalize pre-rendered fallback loop RMS so coast vs braking balance matches worklet mode
   let sumA = 0;
   for (let i = 0; i < length; i++) sumA += a[i] * a[i];
@@ -664,7 +666,8 @@ function shapedFlutterNoise(ctx, buffer, bus, hz, q, t, level, duration, offset,
 }
 
 export class EngineAudio {
-  constructor(mix = {}) {
+  constructor(mix = {}, carModel = 0) {
+    this.entry = this.motorCar = carOf(carModel);
     this.mix = {...MIX};
     this.setMix(mix);
     this.ctx = null;
@@ -695,10 +698,11 @@ export class EngineAudio {
     this._light = 0; // 0 everything, 1 fewer cars placed, 2 no rooms and echoes: see _watchLoad()
     this._teeth = gearTeeth();
     this._ratios = GEAR_RATIOS;
+    if (this.entry.engine) this.setGearRatios([this.entry.ratios[0], ...this.entry.ratios]);
     this._air = new Breeze(7);
     this._cutTail = false;
     this._cutAt = this._cutGear = 0; this._cutting = false; // see _hearShift()
-    this._field = new RivalField(); // the other cars
+    this._field = new RivalField(this.entry.model); // the other cars
     this.trackside = new TracksideRecordings(this);
     this.contacts = new ContactRecordings(this);
     this.surfaces = new SurfaceRecordings(this);
@@ -823,7 +827,7 @@ export class EngineAudio {
     this._cutTail = false;
     if (this._cutting) this._releaseCut(this.ctx.currentTime);
     this._exhaustPopAfter = 0;
-    this._gridRpm = 900;
+    this._gridRpm = this.entry.idle;
     this._gridLimDrop = false;
     this.kerbThudAfter.fill(0);
     this.wasDriving = false;
@@ -1167,8 +1171,8 @@ export class EngineAudio {
     this.auxCutoff = auxLp.frequency;
     this.auxLevel = auxLevel.gain;
     this._lastCam = "chase";
-    this.revTarget = 900;
-    this.voiceRpm = soundRpm(900);
+    this.revTarget = this.entry.idle;
+    this.voiceRpm = this.entry.engine ? this.entry.idle : soundRpm(900);
     this.loadTarget = 0;
     this.brakeBus = gain(ctx, 1.38);
     const brakeTrim = gain(ctx, 0.36); // the engine and its downshifts lead in a braking zone, the discs growl below
@@ -1957,8 +1961,13 @@ export class EngineAudio {
     let connectedCrowd = false;
     if (hasWorklet) {
       const [engRes, brkRes, trRes, crRes, crashRes] = await Promise.allSettled([
-        ctx.audioWorklet.addModule(new URL("./engine-voice.js", import.meta.url)).then(() => { this._voice = true; })
-          .catch(() => ctx.audioWorklet.addModule(new URL("./combustion.js", import.meta.url))),
+        ctx.audioWorklet.addModule(this.entry.engine
+          ? new URL("./class-voice.js", import.meta.url) : new URL("./engine-voice.js", import.meta.url))
+          .then(() => { this._voice = true; })
+          .catch(error => {
+            if (this.entry.engine) throw error;
+            return ctx.audioWorklet.addModule(new URL("./combustion.js", import.meta.url));
+          }),
         ctx.audioWorklet.addModule(new URL("./brakes.js", import.meta.url)),
         ctx.audioWorklet.addModule(roadURL, { credentials: "omit" }),
         ctx.audioWorklet.addModule(new URL("./crowd-audio.js", import.meta.url)),
@@ -1967,20 +1976,21 @@ export class EngineAudio {
       if (ctx.state === "closed") return;
       if (engRes.status === "fulfilled") {
         try {
-          const src = new AudioWorkletNode(ctx, "ar01-four", {
+          const src = new AudioWorkletNode(ctx, this.entry.engine ? "grid-engine" : "ar01-four", {
             numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1],
-            parameterData: {rpm: this.voiceRpm, load: this.loadTarget},
+            parameterData: {rpm: this.voiceRpm, load: this.loadTarget,
+              ...(this.entry.engine ? {carModel: this.motorCar.model} : {})},
           });
           src.connect(pipe, 0);
           src.connect(intake, 1);
           if (auxDest) src.connect(auxDest, 2);
           this.engine = src;
         } catch {
-          this.playbackRates = fallbackEngine(ctx, pipe, intake);
+          this.playbackRates = fallbackEngine(ctx, pipe, intake, this.entry);
           builtFallbackEngine = true;
         }
       } else {
-        this.playbackRates = fallbackEngine(ctx, pipe, intake);
+        this.playbackRates = fallbackEngine(ctx, pipe, intake, this.entry);
         builtFallbackEngine = true;
       }
       if (brkRes.status === "fulfilled") {
@@ -2022,7 +2032,7 @@ export class EngineAudio {
         }
       }
     } else if (ctx.state !== "closed") {
-      this.playbackRates = fallbackEngine(ctx, pipe, intake);
+      this.playbackRates = fallbackEngine(ctx, pipe, intake, this.entry);
       builtFallbackEngine = true;
     }
     // A cached error can arrive before prepare() has even created the noise
@@ -2680,7 +2690,9 @@ export class EngineAudio {
         ? clamp(1 / (1 + Math.max(0, r.dist - 5.5) / 16.0), 0, 1) * fade(118 - r.dist, 0, 18)
         : Math.pow(clamp(1 - r.dist / maxDist, 0, 1), 1.55);
       const doppler = clamp(finite(r.doppler, 1), dopLo, dopHi) * clamp(finite(r.rate, 1), .2, 2.5);
-      const rpm = clamp(finite(r.rpm, 3200), 900, 8200);
+      const spec = this.entry.engine ? carOf(r.carModel ?? this.entry.model) : this.entry;
+      const motor = MOTORS[spec.engine];
+      const rpm = clamp(finite(r.rpm, 3200), spec.idle, motor ? spec.limit + 350 : 8200);
       const load = clamp(finite(r.throttle, 0.5), 0.08, 1);
       const rBrake = clamp(finite(r.brake, 0), 0, 1);
       // Real rival speed for passing air-whoosh (defaults to 0 so parked cars NEVER emit phantom whoosh!)
@@ -2695,7 +2707,8 @@ export class EngineAudio {
       const idHash = hashRivalId(r.id, i);
       const mfgIdx = idHash % 5;
       const tbR = clamp((rpm - 900) / 6700, 0, 1.15);
-      const fBank = clampHz(soundRpm(rpm) / 20 * doppler, 26, 2400, nyq);
+      const fire = motor ? rpm * motor.order.length / 120 : soundRpm(rpm) / 20;
+      const fBank = clampHz(fire * doppler, 26, 2400, nyq);
       const mfgBp = [920, 1380, 1240, 1080, 840][mfgIdx];
       const mfgTailHz = [480, 620, 580, 530, 450][mfgIdx];
       target(v.oscA.frequency, fBank, t, 0.028);
@@ -2772,7 +2785,7 @@ export class EngineAudio {
         // Generating loads the same shaft as deployment. 7.8
         // cycles per turn, relative to the V6's three firing events.
         const hybridHz = clampHz(regenEnv > .15 ? 2.6*fBank : turboHz, 70, 7200, nyq);
-        const hybridAmp = effProx * (turboEnv * 0.038 + regenEnv * 0.052) * volMul * (0.45 + 0.55 * lpMul);
+        const hybridAmp = motor ? 0 : effProx * (turboEnv * 0.038 + regenEnv * 0.052) * volMul * (0.45 + 0.55 * lpMul);
         target(v.hybridOsc.frequency, hybridHz, t, 0.030);
         target(v.hybridGain.gain, clamp(hybridAmp, 0, 0.14), t, 0.032);
       }
@@ -4505,8 +4518,8 @@ export class EngineAudio {
     const last = this._lastRpm;
     this._lastRpm = rpm;
     const rise = (rpm - last) / Math.max(0.2, dtSec * 60);
-    const drive = (Math.abs(finite(state.speed)) * (throttle > 0.3 ? 1.03 : 1) * 9.5493) / WHEEL_M; // under power the tyres creep by 3 %
-    const held = (g) => clamp(drive * this._ratios[g], 900, 15000);
+    const drive = (Math.abs(finite(state.speed)) * (throttle > 0.3 ? 1.03 : 1) * 9.5493) / this.motorCar.wheelRadius; // under power the tyres creep by 3 %
+    const held = (g) => clamp(drive * this._ratios[g], this.motorCar.idle, 15000);
     if (!(gear >= 1) || !(last > 0) || drive < 60) {
       this._cutTail = false;
       if (this._cutting) this._releaseCut(t);
@@ -4653,9 +4666,29 @@ export class EngineAudio {
     this.prevTick = state.tick;
     const prevCam = this._lastCam;
     this._lastCam = camera;
+    // A replay cut may put a different car at the microphone. Reset the
+    // change detector so the cut itself cannot trigger a shift or a blip.
+    const candidate = this.entry.engine ? carOf(extras?.carModel ?? state.carModel ?? sim?.carModel) : this.entry;
+    const source = candidate.class === this.entry.class ? candidate : this.entry;
+    if (source !== this.motorCar) {
+      this.motorCar = source;
+      this.setGearRatios([source.ratios[0], ...source.ratios]);
+      this.prevGear = null;
+      this._lastRpm = this._blip = this._gripAt = this.blipEnd = 0;
+      this.liftArmed = this._cutTail = false;
+      if (this._cutting) this._releaseCut(t);
+      this._cutting = false;
+    }
+    const motor = MOTORS[source.engine];
+    const low = source.idle;
+    const radius = source.wheelRadius;
     if (this.worldAir && camera !== this._outsideCam) {
       this._outsideCam = camera;
-      const [hz, level] = OUTSIDE[camera] || OUTSIDE_OPEN;
+      let [hz, level] = OUTSIDE[camera] || OUTSIDE_OPEN;
+      if (motor && (camera === "cockpit" || camera === "helmet")) {
+        hz *= motor.open ? 1.52 : .67;
+        level *= motor.open ? 1.18 : .76;
+      }
       target(this.worldAir.frequency, Math.min(hz, nyquistCap(this.ctx)), t, 0.04);
       target(this.worldLevel.gain, level, t, 0.04);
     }
@@ -4687,17 +4720,17 @@ export class EngineAudio {
     if (allowRevOnGrid) offTrack = false;
 
     const gear = idle ? (allowRevOnGrid ? (sim?.gear?.() ?? 1) : null) : sim?.gear?.();
-    const redline = clamp(finite(extras?.redlineRpm, 7500), 5000, 14000);
+    const redline = motor ? source.limit : clamp(finite(extras?.redlineRpm, 7500), 5000, 14000);
     const scale = redline / 7500;
     let reported;
     if (allowRevOnGrid) {
       const simRpm = sim?.rpm?.();
       if (Number.isFinite(extras?.gridRpm)) {
-        this._gridRpm = clamp(extras.gridRpm, 900, redline + 700);
-      } else if (Number.isFinite(simRpm) && simRpm > 1050) {
+        this._gridRpm = clamp(extras.gridRpm, low, redline + 700);
+      } else if (Number.isFinite(simRpm) && simRpm > low + 150) {
         this._gridRpm = simRpm;
       } else {
-        const tgtRpm = 940 + throttle * (redline - 740);
+        const tgtRpm = low + 40 + throttle * (redline - low + 160);
         const tau = tgtRpm > this._gridRpm ? 0.072 : 0.22;
         if (this._gridLimDrop) {
           this._gridRpm -= 5800 * dtSec;
@@ -4714,11 +4747,11 @@ export class EngineAudio {
       }
       reported = this._gridRpm;
     } else {
-      reported = idle ? 900 : sim?.rpm?.();
-      this._gridRpm = finite(reported, 900);
+      reported = idle ? low : sim?.rpm?.();
+      this._gridRpm = finite(reported, low);
     }
-    const rpm = clamp(finite(reported, 900 + speed * 260 + throttle * 600), 900, redline + 1000);
-    const rev = clamp((rpm - 900) / (redline - 900));
+    const rpm = clamp(finite(reported, low + speed * 260 + throttle * 600), low, redline + 1000);
+    const rev = clamp((rpm - low) / (redline - low));
     // Reuse the gearbox sample for shift prediction. It belongs to this
     // physics tick, including the player's final-drive adjustment.
     const rotors = extras?.rotors;
@@ -4730,7 +4763,7 @@ export class EngineAudio {
       ? 1 + .02 * extras.gearing : 1;
     const rearOmega = rearShaft(state, rotors, detached);
     const tracked = Number.isFinite(rearOmega) && Number.isFinite(ratio) && ratio > 0;
-    const shaftHz = tracked ? rearOmega / (2 * Math.PI) : speed / (2 * Math.PI * WHEEL_M);
+    const shaftHz = tracked ? rearOmega / (2 * Math.PI) : speed / (2 * Math.PI * radius);
     const measuredPairHz = tracked ? shaftHz * ratio * gearScale : NaN;
     const detect = playbackRate <= 1.5 && !idle && !allowRevOnGrid;
     if (!detect) {
@@ -4753,7 +4786,7 @@ export class EngineAudio {
       // its release and a loaded change back to first still need the launch cue.
       const selectReverse = this.prevGear === 1 && gear === 0;
       const selectFirst = this.wasDriving && this.prevGear === 0 && gear === 1 &&
-        speed < 1 && rpm <= 1100 && throttle <= .1;
+        speed < 1 && rpm <= low + 200 && throttle <= .1;
       if (selectReverse || selectFirst) {
         // The engine worklet already sounds the case. Keep the selector on
         // the gear channel without adding a racing ignition cut and relight.
@@ -4785,7 +4818,7 @@ export class EngineAudio {
     }
     // Subtle stochastic hot-header overrun crackles during heavy off-throttle braking
     // (tempered when live ar01-four waveguide worklet synthesizes internal collector crackles)
-    if (!idle && brake > 0.28 && throttle < 0.08 && rpm > 3600 && speed > 14 &&
+    if (!motor && !idle && brake > 0.28 && throttle < 0.08 && rpm > 3600 && speed > 14 &&
         t >= this.brakePopAfter && t >= this.popAfter && playbackRate <= 1.5) {
       const workletTrim = (this.engine ? 0.55 : 1.0) * 1.35;
       const burble = (0.14 + 0.16 * rev) * clamp(brake, 0.3, 1) * workletTrim;
@@ -4910,8 +4943,9 @@ export class EngineAudio {
     const pitchAll = clamp(pitch * playbackRate, 0.15, 3.5);
     // Recorded telemetry can already be in engine rpm. The game and
     // replays supply kernel units, including the grid and pit lane.
-    const crank = extras?.physicalRpm ? turning : soundRpm(turning);
-    const limit = extras?.physicalRpm ? redline : soundRpm(redline);
+    const physical = motor || extras?.physicalRpm;
+    const crank = physical ? turning : soundRpm(turning);
+    const limit = physical ? redline : soundRpm(redline);
     this.voiceRpm = crank;
     // The field retains control units for gates, history and lift.
     // Send its pitched loops the same clock as the worklet.
@@ -4923,7 +4957,11 @@ export class EngineAudio {
     this.loadTarget = opening;
     if (this.engine) {
       const ep = this.engine.parameters;
-      discrete(parameter(ep,"redline"), limit, t);
+      if (motor) {
+        discrete(parameter(ep,"carModel"), source.model, t);
+        setParam(ep, "tcCut", source.tc && !idle ? clamp(finite(extras?.tcCut)) : 0, t, .003);
+        discrete(parameter(ep,"camMode"), cockpit ? 2 : tcam ? 1 : bumper ? 3 : tv ? 4 : 0, t);
+      } else discrete(parameter(ep,"redline"), limit, t);
       setParam(ep, "rpm", crank, t, 0.017, 0.001);
       setParam(ep, "pitchFactor", pitchAll, t, 0.020, 0.001);
       setParam(ep, "load", opening*(1-.76*shock), t, opening < prevLoadTgt || shock ? .014 : .022);
@@ -4958,7 +4996,14 @@ export class EngineAudio {
     const camDriveOff = cockpit ? -0.08 : bumper ? -0.06 : (!tcam && !tv) ? 0.12 : 0;
     const camBodyGainOff = cockpit ? 0.2 : tcam ? 0.0 : bumper ? -1.2 : tv ? (1.5 * tvRecede) : 1.5;
     const camPresGainOff = cockpit ? -3.0 : tcam ? 0.4 : bumper ? -1.6 : tv ? (1.6 * rear - 3.4 * front) : 2.4;
-    const camCutoffMul = cockpit ? .56 : tcam ? .88 : bumper ? .66 : tv ? clamp(pitch, .78, 1.28) : .95;
+    // Front engines reach the seat through the bulkhead, mid and
+    // tail engines put the induction path close behind the driver.
+    const frontMotor = source.position === "front";
+    const pipeSeat = !motor ? 1 : cockpit ? motor.open ? 1.18 : frontMotor ? .91 : 1.08 :
+      bumper && frontMotor ? 1.28 : 1;
+    const inletSeat = !motor ? 1 : cockpit ? motor.open ? .93 : frontMotor ? .81 :
+      source.position === "rear" ? .98 : 1.19 : bumper && frontMotor ? 1.4 : 1;
+    const camCutoffMul = cockpit ? motor ? motor.open ? .76 : .51 : .56 : tcam ? .88 : bumper ? .66 : tv ? clamp(pitch, .78, 1.28) : .95;
     const camPipeMul = (cockpit ? .61 : tcam ? .86 : bumper ? .50 : tv ? (.62 + .40 * tvRecede) : .94)
       * (1 + .42 * fade(1-playbackRate, 0, .6) + (cockpit ? .32 * clamp(finite(extras?.weather?.waterDepth, finite(wetness))) : 0));
     const camIndBase = cockpit ? .63 : tcam ? .61 : bumper ? .53 : tv ? (.25 - .08 * tvRecede) : .23;
@@ -4966,7 +5011,7 @@ export class EngineAudio {
     // At closed throttle a coasting car keeps its normal overrun mix.
     // At walking speed the body and the first reflections remain
     // audible under throttle taps. Fade them into the moving mix.
-    const stationary = cockpit && this._voice ? 1 - fade(speed, 1, 7) : 0;
+    const stationary = cockpit && this._voice && !motor ? 1 - fade(speed, 1, 7) : 0;
     const field = this.detail?.field;
     const warm = field?.blipHeat || 0;
     const strike = stationary*(field?.blipPeak || 0);
@@ -4979,8 +5024,8 @@ export class EngineAudio {
     const trailing = camera === "chase" && this._voice;
     // Transfer weight from the low pipe to the loaded case once the
     // driver has left the clutch region. Keep the parked attack intact.
-    const pulling = cockpit && this._voice ? fade(speed, 7, 27) * fade(crank, 6500, 9600) : 0;
-    const idleBoost = 1 - fade(rpm, 1020, 1720 + (cockpit && this.engine ? 1600 * load : 0));
+    const pulling = cockpit && this._voice && !motor ? fade(speed, 7, 27) * fade(crank, 6500, 9600) : 0;
+    const idleBoost = 1 - fade(rpm, low + 120, low + 820 + (cockpit && this.engine ? 1600 * load : 0));
     target(this.drive, Math.max(0.2, 0.42 + 0.34 * load + 0.12 * rev + 0.22 * overrun + 0.12 * idleBoost + camDriveOff), t);
     if (this.pipeBodyFreq && this.pipeBodyGain) {
       target(this.pipeBodyFreq, clampHz((148 + (cockpit ? 80 : 16) * load + 58 * overrun) * pitch, 55, 360, nyq), t, 0.03);
@@ -4996,16 +5041,16 @@ export class EngineAudio {
     const pipeOverrun = overrun * (loop ? .22 : cockpit ? .64 : trailing ? .48 : 1);
     const pipeIdle = idleBoost * (loop ? .17 : cockpit ? .38 : 1);
     const pull = loop ? 1 + 0.9 * load : 1;
-    target(this.pipeLevel, (0.145 + 0.205 * load + 0.056 * rev + 0.58 * pipeOverrun + 0.40 * pipeIdle + stationary*(.11+.09*opening) + .10*bright + .080*strike + .31*fall*warm + pulling * (.055 + .073 * load)) * pull * camPipeMul * misfireMul * (1-.43*shock), t);
+    target(this.pipeLevel, (0.145 + 0.205 * load + 0.056 * rev + 0.58 * pipeOverrun + 0.40 * pipeIdle + stationary*(.11+.09*opening) + .10*bright + .080*strike + .31*fall*warm + pulling * (.055 + .073 * load)) * pull * camPipeMul * pipeSeat * misfireMul * (1-.43*shock), t);
     target(this.runner, clamp((560 + 140 * load + 945*bright - 96*fall) * pitch, 40, nyq), t);
     target(this.airboxLowFreq, clampHz((142 + 18 * load) * pitch, 65, 580, nyq), t, 0.03);
-    target(this.induction, camIndBase * (load * (0.45 + rev - .43*pulling) * pull + (cockpit && !loop ? .24*idleBoost + .83*overrun + 1.1*bright + .11*strike + 1.72*fall*warm : 0)) * (0.65 + 0.35 * misfireMul) * (1-.84*shock), t, cockpit && overrun > .25 && !shock ? .14 : .035);
+    target(this.induction, camIndBase * inletSeat * (load * (0.45 + rev - .43*pulling) * pull + (cockpit && !loop ? .24*idleBoost + .83*overrun + 1.1*bright + .11*strike + 1.72*fall*warm : 0)) * (0.65 + 0.35 * misfireMul) * (1-.84*shock), t, cockpit && overrun > .25 && !shock ? .14 : .035);
     // Camera-voiced Output 2 (`aux`): sits organically beneath the soaring V6 roar & straight-cut gearbox whine!
     if (this.auxLevel) {
       // Leave space for the actual torque change. The auxiliary case
       // is continuous and can cover the cut under full load.
       const camAuxMul = cockpit ? .53 - .19 * nearIdle + .034 * pulling : tcam ? .30 : bumper ? .22 : tv ? (.21 + .13 * front - .08 * tvRecede) : .20;
-      target(this.auxLevel, camAuxMul * (0.75 + 0.25 * misfireMul), t, 0.03);
+      target(this.auxLevel, camAuxMul * (cockpit && motor ? motor.open ? .84 : 1.39 : 1) * (0.75 + 0.25 * misfireMul), t, 0.03);
     }
     // Keep limiter + depth === 1; sine-wave AM chop runs ONLY in fallback-loop mode
     // (live Combustion AudioWorklet owns cylinder-by-cylinder rev-limiter & pit-limiter cuts with zero double-chop).
@@ -5131,8 +5176,8 @@ export class EngineAudio {
     target(this.gear3Level, (0.03 + 0.03 * load + 0.02 * overrun) * g3HiTaper, t, 0.03);
     const camGearMul = cockpit ? 3.0 : tcam ? 1.05 : bumper ? 0.56 : tv ? 0.48 + 0.9 * front : 0.46;
     const gearProgMul = gIdx >= 1 ? (0.86 + 0.07 * (gIdx - 1)) : 1.0;
-    const meshing = tracked ? Math.min(moving, fade(rearOmega * WHEEL_M, .8, 2.8)) : moving;
-    const meshLevel = meshing * (0.017 + 0.026 * load + 0.003 * overrun) * gearProgMul * camGearMul;
+    const meshing = tracked ? Math.min(moving, fade(rearOmega * radius, .8, 2.8)) : moving;
+    const meshLevel = (motor ? motor.box * .66 : 1) * meshing * (0.017 + 0.026 * load + 0.003 * overrun) * gearProgMul * camGearMul;
 
     // Unified shiftCueRpm (default 7180) & manual-shift over-rev 2950 Hz double-chirp warning
     const shiftCueRpm = clamp(finite(extras?.shiftCueRpm, 7180 * scale), 4000, redline + 700);
@@ -5299,7 +5344,7 @@ export class EngineAudio {
     const cornerLocks = this._cornerLocks;
     const cornerPreLocks = this._cornerPreLocks;
     const cornerBite = this._cornerBite;
-    const absEnabled = extras?.absEnabled !== false;
+    const absEnabled = (!motor || source.abs) && extras?.absEnabled !== false;
     const absActive = !idle && absEnabled && !!extras?.absActive;
     const pressure = absActive ? clamp(finite(extras?.absRelief, 0)) : 0;
     const cornerRolls = this._cornerRolls;

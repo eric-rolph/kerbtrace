@@ -18,7 +18,7 @@ const { pitLane } = buildWorldLayout(track), colliders = buildWorldColliders(tra
 /** What a page has after loading: a simulation and nobody on the grid. */
 async function page() {
   const sim = await Sim.instantiate(wasm), report = new RaceReport();
-  sim.loadTrack(bytes, colliders, false);
+  sim.loadTrack(bytes, false); sim.registerColliders(colliders);
   report.reset();
   return { sim, report, race: new AIRaceManager(track, { pitLane, onSteward: () => {} }) };
 }

@@ -136,6 +136,11 @@ function seasonPart(view) {
 /** The rating from verified ranked laps, or how many circuits it still takes. */
 function ratingPart(results) {
   const { rating, division, circuits } = ratingOf(results), part = el("div", "rating");
+  if (career.carModel && !circuits) {
+    const count = new Set(results.map(r => r.track)).size;
+    part.append(el("p", "", `Verified laps on ${count} ${count === 1 ? "circuit" : "circuits"}. This car has no house times for a rating yet. Your laps still count towards the cup.`));
+    return part;
+  }
   if (rating === null) {
     part.append(el("p", "", `Your rating starts once you have a verified ranked lap on ${RATED_FROM} circuits. You have ${circuits || "none yet"}.`), bar(circuits, RATED_FROM));
     return part;

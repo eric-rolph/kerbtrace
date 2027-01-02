@@ -9,7 +9,7 @@ import * as THREE from "../vendor/three.module.js";
 
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 /** What a corner is, in aFleet.y: a pane, a person who only rides along, a slat of a roller shutter, a letter cut from a distance field. */
-export const CODE = Object.freeze({ SOLID: 0, GLASS: 1, RIDER: 2, SHUTTER: 3, LETTER: 4 });
+export const CODE = Object.freeze({ SOLID: 0, GLASS: 1, RIDER: 2, SHUTTER: 3, LETTER: 4, WEAVE: 5, GRAIN: 6, CLOTH: 7, FLAKE: 8 });
 /** Shutters roll up to this height. */
 export const SHUTTER_TOP = 2.36;
 /** Lamp codes in aSurf.z: 1 headlamp, 2 tail lamp, 3 indicator, 4 work light, 10.. beacon modules (even left, odd right). */
@@ -87,7 +87,7 @@ export class Kit {
   constructor({ far = false } = {}) {
     this.far = far;
     this.p = []; this.t = []; this.k = []; this.b = []; this.g = []; this.l = []; this.d = []; this.s = []; this.b2 = []; this.bw = [];
-    this.to = -1; this.bone = 0; this.group = 0; this._groups = 0; this.layer = 0; this._depth = 0;
+    this.own = []; this.to = -1; this.bone = 0; this.group = 0; this._groups = 0; this.layer = 0; this._depth = 0;
     this.clean = 1; this.zones = null; this.back = null; this.plane = null; this._bins = null; this.moved = null; this.mirrored = false; this.loose = 0; this.small = 0;
   }
   get tris() { return this.k.length; }
@@ -126,6 +126,16 @@ export class Kit {
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     if (ua) this.t.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]); else this.t.push(0, 0, 0, 0, 0, 0);
     this.k.push(pt); this.b.push(this.bone); this.b2.push(this.to); this.bw.push(a.w || 0, b.w || 0, c.w || 0); this.g.push(this.group); this.l.push(pt.code === CODE.GLASS && this.layer < 2 ? 2 : this.layer); this.d.push(this.layer & 1 ? this._depth || 1 : 0); this.s.push(this.small);
+  }
+  /** A model from sculpt.js, with its own normals and its own light. paintOf(name) gives a paint, or null to leave that part out. */
+  baked({ P, N, F, ao, paints, runs }, paintOf) {
+    const own = { from: this.tris, n: [], a: [] }, was = [this.bone, this.small]; let f = 0;
+    for (const [k, bone, small, , tris] of runs) {
+      const pt = paintOf(paints[k], bone); if (!pt) { f += tris * 3; continue; }
+      this.bone = bone; this.small = small;
+      for (let t = 0; t < tris; t++) { const q = [0, 1, 2].map(() => { const i = F[f++]; own.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); own.a.push(ao[i] / 255); return [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; }); this.tri(q[0], q[1], q[2], pt); }
+    }
+    [this.bone, this.small] = was; own.to = this.tris; this.own.push(own); return this;
   }
   quad(a, b, c, d, pt, ua, ub, uc, ud) {
     const same = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]) < 1e-6;
@@ -396,12 +406,14 @@ export class Kit {
     for (const t of keep) { const g = this.g[t]; if (!g) continue; for (let c = 0; c < 3; c++) { const i = t * 3 + c, k = (((Math.round(p[i * 3] * 2000) + 16384) * 32768 + Math.round(p[i * 3 + 1] * 2000) + 4096) * 65536 + Math.round(p[i * 3 + 2] * 2000) + 32768) * 128 + (g & 127), h = head.get(k); key[i] = k; if (h !== undefined) next[i] = h; head.set(k, i); } }
     // corners that agree in everything are shared
     const pos = new Float32Array(nc * 3), nrm = new Int16Array(nc * 3), col = new Uint16Array(nc * 3), surf = new Uint8Array(nc * 4), uv = new Uint16Array(nc * 2), kind = new Uint8Array(nc * 4), bones = skinned ? new Uint8Array(nc * 4) : null, share = skinned ? new Uint8Array(nc * 4) : null, ix = new Uint32Array(nc);
+    const ownOf = (t) => { for (const o of this.own) if (t >= o.from && t < o.to) return o; return null; };
     const size = 1 << Math.ceil(Math.log2(nc * 2 + 2)), table = new Int32Array(size).fill(-1); let nv = 0, w = 0;
     for (const t of keep) {
-      const pt = plain ? this._flat(t) : this.k[t], cr = Math.round(pt.r * 65535), cg = Math.round(pt.g * 65535), cb = Math.round(pt.b * 65535), bone = this.b[t], bone2 = Math.max(0, this.b2[t]), depth = this.d[t];
+      const pt = plain ? this._flat(t) : this.k[t], cr = Math.round(pt.r * 65535), cg = Math.round(pt.g * 65535), cb = Math.round(pt.b * 65535), bone = this.b[t], bone2 = Math.max(0, this.b2[t]), depth = this.d[t], own = this.own.length ? ownOf(t) : null;
       for (let c = 0; c < 3; c++) {
         const i = t * 3 + c; let x = fn[t * 3], y = fn[t * 3 + 1], z = fn[t * 3 + 2];
         if (this.g[t]) { const crease = this.g[t] > 190 ? 0.3 : CREASE, fx = x, fy = y, fz = z; x = y = z = 0; for (let j = head.get(key[i]); j >= 0; j = next[j]) { const u = (j / 3) | 0, a = fn[u * 3], b = fn[u * 3 + 1], d = fn[u * 3 + 2]; if (a * fx + b * fy + d * fz < crease) continue; x += a * fa[u]; y += b * fa[u]; z += d * fa[u]; } const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l; }
+        let light = pt.ao; if (own) { const j = (t - own.from) * 3 + c; x = own.n[j * 3]; y = own.n[j * 3 + 1]; z = own.n[j * 3 + 2]; if (pt.code !== CODE.GLASS) light = pt.ao * (0.30 + 0.70 * own.a[j]); }
         const part = skinned ? Math.round(this.bw[i] * 255) : 0, X = p[i * 3], Y = p[i * 3 + 1], Z = p[i * 3 + 2], nx = Math.round(x * 32767), ny = Math.round(y * 32767), nz = Math.round(z * 32767), u = plain ? 0 : Math.round(this.t[i * 2] * 4096), v = plain ? 0 : Math.round(this.t[i * 2 + 1] * 4096);
         let h = Math.imul(Math.round(X * 4000) + 7919, 73856093) ^ Math.imul(Math.round(Y * 4000), 19349663) ^ Math.imul(Math.round(Z * 4000), 83492791) ^ Math.imul(nx * 31 + ny * 17 + nz, 2654435761) ^ Math.imul(u * 4099 + v, 40503) ^ (cr + bone * 977 + part * 131 + bone2 * 7); h = (h ^ (h >>> 15)) & (size - 1);
         let f = -1;
@@ -409,7 +421,7 @@ export class Kit {
         if (f < 0) {
           f = nv++; table[h] = f; pos[f * 3] = X; pos[f * 3 + 1] = Y; pos[f * 3 + 2] = Z; nrm[f * 3] = nx; nrm[f * 3 + 1] = ny; nrm[f * 3 + 2] = nz; uv[f * 2] = u; uv[f * 2 + 1] = v; col[f * 3] = cr; col[f * 3 + 1] = cg; col[f * 3 + 2] = cb;
           surf[f * 4] = Math.round(pt.rough * 255); surf[f * 4 + 1] = Math.round(pt.metal * 255); surf[f * 4 + 2] = pt.lamp; surf[f * 4 + 3] = pt.retro ? 255 : pt.coat ? 128 : 0;
-          kind[f * 4] = depth; kind[f * 4 + 1] = pt.code; kind[f * 4 + 2] = Math.round(pt.ao * 255); kind[f * 4 + 3] = Math.round(pt.dirt * this.clean * roadDirt(Y, nz, ny) * 255); if (skinned) { bones[f * 4] = bone; bones[f * 4 + 1] = bone2; share[f * 4] = 255 - part; share[f * 4 + 1] = part; }
+          kind[f * 4] = depth; kind[f * 4 + 1] = pt.code; kind[f * 4 + 2] = Math.round(light * 255); kind[f * 4 + 3] = Math.round(pt.dirt * this.clean * roadDirt(Y, nz, ny) * 255); if (skinned) { bones[f * 4] = bone; bones[f * 4 + 1] = bone2; share[f * 4] = 255 - part; share[f * 4 + 1] = part; }
         }
         ix[w++] = f;
       }

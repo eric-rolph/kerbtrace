@@ -20,9 +20,9 @@ export class StintPlan {
    * lapSec, sens: his lap and how it answers to speed; lossSec: what a stop costs him; taste: seconds by kind;
    * sets: how many new ones of each kind he has for the race (tyre-sets.js), or null for as many as he likes.
    */
-  constructor({ laps, load, tyres, lapSec, sens, lossSec, rule, wet = false, taste = null, sets = null }) {
+  constructor({ laps, load, tyres, lapSec, sens, lossSec, rule, wet = false, taste = null, sets = null, singleDry = false }) {
     Object.assign(this, { laps, load, tyres, lossSec, rule, sec: lapSec, exponent: sens * 0.5 });
-    this.kinds = wet ? ["W"] : KINDS;
+    this.kinds = wet ? ["W"] : singleDry ? ["M"] : KINDS;
     this.taste = taste ?? { S: 0, M: 0, H: 0, W: 0 };
     this.stops = rule.kind === "stops" ? rule.stops : 0;
     this.N = laps + 1;

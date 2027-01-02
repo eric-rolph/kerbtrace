@@ -9,4 +9,5 @@
 export const REV_SCALE = 1.6;
 
 /** Engine speed for a readout, to the nearest ten. `rpm` is the kernel's figure (Sim.rpm()). */
-export const shownRpm = rpm => Math.round(rpm * REV_SCALE / 10) * 10;
+// The cup and GT rev counters already run on the engine's native scale.
+export const shownRpm = (rpm, carModel = 0) => Math.round(rpm * (carModel ? 1 : REV_SCALE) / 10) * 10;

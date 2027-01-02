@@ -8,6 +8,7 @@
 import { sha256Hex } from "./integrity";
 import type { LedgerClient } from "./ledger";
 import castFile from "../public/data/rivals.json";
+import { rivalModel } from "../public/js/rival-cars.js";
 
 export const AI_PRIMARY_MODEL = "@cf/meta/llama-3.2-3b-instruct";
 export const AI_FREE_TIER_DAILY_NEURONS = 10_000;
@@ -43,12 +44,14 @@ interface CastDriver {
 }
 
 export interface AIDriverProfile extends Omit<CastDriver, "reserve"> {
+  carModel?: number;
   skill: number;            // the author's lap time divided by his: 1 laps in the author's time
   wetSkill: number;
 }
 
 
 export interface AIGridRequest {
+  carModel?: number;
   trackHash?: string;
   trackName?: string;
   circuitTurns?: number;
@@ -237,10 +240,11 @@ function gridAnswer(
   const preset = req.aggressionPreset ?? "realistic";
   const field = pickCast(Math.round(clamp((req.gridSize ?? 6) - 1, 1, 21)), req.playerTeamId, req.out);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length);
-  const rivals = field.map(({ reserve: _reserve, ...d }): AIDriverProfile => {
+  const rivals = field.map(({ reserve: _reserve, ...d }, index): AIDriverProfile => {
     const skill = base / (1 + (d.pace - mean) / 100);
     return {
       ...d,
+      ...(req.carModel ? { carModel: rivalModel(req.carModel, index) } : {}),
       skill: +clamp(skill, 0.62, 1.10).toFixed(4),
       wetSkill: +clamp(skill / (1 + d.wet / 100), 0.62, 1.10).toFixed(4),
       aggression: +aggressionScale(preset, d.aggression).toFixed(3),

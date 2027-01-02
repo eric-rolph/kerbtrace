@@ -2,6 +2,7 @@
 // lap, multiplayer input, sector record or shareable ghost.
 import { TICK_RATE } from "./sim.js";
 import { turnTarget } from "./corner-practice.js";
+import { sameLapCar } from "./lap-car.js";
 import { forwardVelocity } from "./onboard-motion.js";
 
 export function canPractiseHere(ctx) {
@@ -32,7 +33,7 @@ export function markApproach(guide, track, sim, ticks, setup, state) {
       track: track.bytes, hash: sim.stateHash(), speed: state.speed,
       steer: copy.getInt16(pos, true) / 32767,
     },
-    recording: { ticks: copy, wet: !!sim.wet, setup: { ...setup } },
+    recording: { ticks: copy, wet: !!sim.wet, setup: { ...setup }, carModel: sim.carModel ?? 0 },
     start, number: turnIndex + 1, target: turnTarget(guide, turnIndex), best: null, attempts: 0,
     gates: [turn.start, turn.peakIdx, turn.end].map(i => ({ fraction: i / count, speed: null, actual: null })),
   };
@@ -41,6 +42,7 @@ export function markApproach(guide, track, sim, ticks, setup, state) {
 export function verifyApproach(exercise, sim, track, state) {
   if (!exercise.mark) return;
   if (exercise.mark.track !== track.bytes || !!sim.wet !== exercise.recording.wet ||
+      !sameLapCar(exercise.recording.carModel, sim.carModel) ||
       (state ?? sim.state()).tick !== exercise.start || sim.stateHash() !== exercise.mark.hash)
     throw new Error("This approach has changed. Drive a fresh lap and save a new point.");
 }

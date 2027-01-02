@@ -1,4 +1,4 @@
-// Binding contracts from docs/CONTRACTS.md — LAPLOG v1 to v3 (§3), quantization (§2).
+// Binding contracts from docs/CONTRACTS.md — LAPLOG v1 to v4 (§3), quantization (§2).
 import {
   CLAIM_NAME_DOMAIN_TAG,
   sanitizeDriverName,
@@ -6,6 +6,7 @@ import {
 } from "./integrity";
 
 import { CONTROL_MASK, flagsValid, readLogSetup, setupBytes, setupUsesControls, type CarSetup, type CarSetup3 } from "../public/js/car-setup.js";
+import { carInLog } from "../public/js/lap-car.js";
 
 export const TICK_RATE = 400;
 export const MAX_TICKS = 72_000; // 3 minutes
@@ -21,8 +22,10 @@ export const TICK_FLAG_MASK_V3 = TICK_FLAG_MASK | CONTROL_MASK;
 
 export interface LapLog {
   version: number;
+  /** Version 4 names a stock car. Versions 1–3 always mean the single-seater. */
+  carModel?: number;
   setup?: CarSetup | CarSetup3;
-  /** Version 3 only: a control off stock in the setup, or a command in any tick. Needs a track with live controls. */
+  /** A v3 setup off stock or a live command in v3 or v4. Only v3 needs the track feature. */
   usesControls?: boolean;
   tickRate: number;
   trackHash: bigint;
@@ -33,7 +36,7 @@ export interface LapLog {
   throttle: Uint16Array;
   /** u16 brake values, one per tick */
   brake: Uint16Array;
-  /** u16 bitfield flags, one per tick (TICK_FLAG_MASK, or TICK_FLAG_MASK_V3 in a version 3 log) */
+  /** u16 bitfield flags, one per tick. Version 4 also checks the model. */
   flags: Uint16Array;
   /** byte offset of the 8·N tick-record block inside the raw buffer */
   ticksByteOffset: number;
@@ -66,8 +69,11 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
   if (buf.byteLength !== expected)
     throw new LogFormatError(`length ${buf.byteLength} != expected ${expected}`);
 
-  let setup: CarSetup | CarSetup3 | undefined;
-  if (version >= 2) {
+  let setup: CarSetup | CarSetup3 | undefined, carModel = 0;
+  if (version === 4) {
+    try { carModel = carInLog(dv); }
+    catch { throw new LogFormatError("invalid car model"); }
+  } else if (version >= 2) {
     try { setup = readLogSetup(dv, version, tail) ?? undefined; }
     catch { throw new LogFormatError("invalid car setup"); }
   }
@@ -82,12 +88,13 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
     throttle[i] = dv.getUint16(o + 2, true);
     brake[i] = dv.getUint16(o + 4, true);
     const f = dv.getUint16(o + 6, true);
-    if (!flagsValid(f, version)) throw new LogFormatError("reserved flag bits set");
+    if (!flagsValid(f, version, carModel)) throw new LogFormatError("reserved flag bits set");
     if ((f & CONTROL_MASK) !== 0) usesControls = true;
     flags[i] = f;
   }
   return {
     version,
+    carModel,
     tickRate,
     trackHash,
     tickCount,
@@ -96,7 +103,7 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
     brake,
     flags,
     setup,
-    ...(version === 3 ? { usesControls } : {}),
+    ...(version >= 3 ? { usesControls } : {}),
     ticksByteOffset: 20,
     finalStateHash: dv.getBigUint64(tail, true),
     claimedLapTicks: dv.getUint32(tail + 8, true),
