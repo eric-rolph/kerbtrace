@@ -182,3 +182,25 @@ describe("the loading bar", () => {
     expect([...sizes].filter(([f, size]) => size > 60_000 && !early.includes(f)).map(([f]) => f)).toEqual([]);
   });
 });
+
+describe("the name on the loading screen", () => {
+  const read = (path) => readFileSync(new URL("../public/" + path, import.meta.url), "utf8"), html = read("index.html"), css = read("session.css");
+  it("is painted exactly as far as the bar and the car have come, and the letters stand still", async () => {
+    const { RUNS, LIT, STEPS } = await import("../public/js/load-meter.js"), x = (s) => parseFloat(s.match(/-?[\d.]+/)[0]);
+    expect([...html.matchAll(/data-run="(\w+)"/g)].map((m) => m[1]).sort()).toEqual(Object.keys(RUNS).sort());
+    for (const at of [0, 0.25, 0.6, 1]) {
+      expect(x(RUNS.paint(at)) + 100).toBeCloseTo(x(RUNS.car(at)), 3); // the edge of the paint is where the car is
+      expect(x(RUNS.paint(at)) + x(RUNS.still(at))).toBeCloseTo(0, 6);
+    }
+    const steps = STEPS.map(([id]) => id), lit = Object.entries(LIT).sort((a, b) => steps.indexOf(a[0]) - steps.indexOf(b[0])).map((e) => e[1]);
+    expect(lit).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("needs no typeface, moves without the page's help and stays small", () => {
+    expect(html).toContain('<path id="kerbtrace" d="M');
+    const from = css.indexOf(".loading #splash, .unveiling #splash"), part = css.slice(from, css.indexOf("@media (max-width:1180px)", from));
+    for (const [, body] of part.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^}]*\})+) *\}/g)) for (const [, name] of body.matchAll(/[{;] *([a-z-]+):/g)) expect(["opacity", "transform"]).toContain(name);
+    const files = [...new Set([...(part + html).matchAll(/media\/load-[\w]+\.webp/g)].map((m) => m[0]))];
+    expect(files).toHaveLength(5);
+    expect(files.reduce((n, f) => n + statSync(new URL("../public/" + f, import.meta.url)).size, 0)).toBeLessThan(420_000);
+  });
+});

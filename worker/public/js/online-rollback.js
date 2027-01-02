@@ -86,6 +86,7 @@ export function syncCarState(src, dst, i, tracker = new WeakMap()) {
   if (src.pits) dst.pits[i].copyVisit(src.pits[i]);
   dst.completedLaps[i] = src.completedLaps[i];
   dst.lastLapTick[i] = src.lastLapTick[i];
+  if (src.flagTick) dst.flagTick[i] = src.flagTick[i];
   dst.states[i] = dst.sims[i].state();
   if (src.pedals?.[i] && dst.pedals?.[i]) {
     const sg = src.pedals[i].guard, dg = dst.pedals[i].guard;
@@ -117,6 +118,7 @@ export function syncWorldState(src, dst, tracker = new WeakMap()) {
   dst.result = src.result ? { ...src.result } : null;
   dst.completedLaps.set(src.completedLaps);
   dst.lastLapTick.set(src.lastLapTick);
+  if (src.flagTick) dst.flagTick.set(src.flagTick);
   dst.damageAfter.set(src.damageAfter);
   dst.contactAfter.set(src.contactAfter);
   dst.offAfter.set(src.offAfter);

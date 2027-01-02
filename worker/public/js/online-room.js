@@ -1,5 +1,5 @@
 import { OnlineLink } from "./online-link.js";
-import { inviteActions, roomFromSearch, roomLink, INVITE_ORIGIN } from "./invite-share.js";
+import { inviteActions, roomFromSearch, roomLink, rulesFromSearch, INVITE_ORIGIN } from "./invite-share.js";
 import { exchangeDuel, takeDuel } from "./duel-invite.js";
 import { OnlineRace, startInputClock } from "./online-race.js";
 import { OnlineMultiRace, roomClassification } from "./online-multi.js";
@@ -7,18 +7,24 @@ import { ROOM_CODE_RE, randomRoomCode, sanitizeDriverLabel } from "./online-room
 import { OnlineTape, saveReview, lastSavedReview, clearReview, readReviewFile, downloadReview,
   reviewTarget, stageReview, takeReview } from "./online-review.js";
 import { GridPractice } from "./grid-practice.js";
+import { decodeRules, encodeRules, ROOM_LIMIT_MS } from "./online-rules.js";
+import { roomRulesPage } from "./online-rules-page.js";
+import { RoomTape, downloadRoomRace, readRoomFile } from "./online-room-tape.js";
 import { GRID_COLOURS, gridLabel, waitCount } from "./online-field.js";
 
 // The dialog owns one connection across rematches. Opening it never contacts
 // a server. Only creating or answering an invite starts ICE gathering.
-export function onlineRoom({ event, enabled, prepare, start, finish, exit, pausePractice, observeHardware, advanceVerified, sample, watch, archive, replayOnly = false }) {
+export function onlineRoom({ event, enabled, prepare, start, finish, exit, pausePractice, observeHardware, advanceVerified, sample, watch, check, here = () => ({}), archive, replayOnly = false }) {
   const el = id => document.getElementById("online" + id);
   const box = el("Room"), out = el("Out"), input = el("In"), ready = el("Ready");
   const relay = el("Relay"), ticket = el("Ticket");
   const three = el("Three"), distance = el("Distance");
   const shareRoom = inviteActions({ copy: el("CopyLink"), qr: el("RoomShow"), share: el("RoomShare"),
     canvas: el("RoomQR"), field: el("RoomLink"), status });
+  const lapWords = laps => laps + (laps === 1 ? " lap" : " laps");
   three.onchange = () => { distance.textContent = three.checked ? "3 laps" : "1 lap"; };
+  const rulesPage = roomRulesPage({ here, choose: rules => race?.setRules?.(rules) });
+  let rulesSeen = "";
   let stopClock, nextInterval = 0, finished = null, presenting = null;
   const interval = el("Interval"), practice = el("Practice");
   const canInvite = () => !!(globalThis.isSecureContext && globalThis.crypto?.subtle && globalThis.RTCPeerConnection);
@@ -67,7 +73,18 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
   function files() {
     // Saved reviews belong to direct duels. A room host can start a
     // rematch while the result is pinned, even if we never chose Ready.
-    el("Files").hidden = !!race?.isMulti || busy || preparing || !!link && !link.closed && race?.phase !== "done";
+    if (race?.isMulti) {
+      // A room with rules keeps the controls of everybody until the next race or until we leave.
+      const saved = visibleResult() && race.log;
+      el("Files").hidden = !saved;
+      if (!saved) return;
+      el("Review").hidden = el("Import").hidden = el("Forget").hidden = true;
+      el("Download").hidden = el("Summary").hidden = el("Download").disabled = false;
+      el("Summary").textContent = [saved.reason, (saved.tick / 400).toFixed(2) + " s", saved.cars + " cars"].join(" · ");
+      el("Local").textContent = "The file drives this race again and checks it. It cannot be watched yet.";
+      return;
+    }
+    el("Files").hidden = busy || preparing || !!link && !link.closed && race?.phase !== "done";
     const local = !!race?.practice;
     el("Download").hidden = el("Forget").hidden = local || !log;
     el("Import").hidden = local;
@@ -78,7 +95,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     for (const b of el("Files").querySelectorAll("button")) b.disabled = !!reader;
   }
   function capture(r) {
-    if (!r?.tape) return;
+    if (!r?.tape || r.isMulti) return;
     const latest = r.tape.finish(r);
     r.tape = null;
     if (r.practice) {
@@ -98,6 +115,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     controls();
     status("Checking replay…");
     try {
+      if (file && /^\s*\{\s*"v"\s*:\s*9\s*,/.test(await file.slice(0, 32).text())) return status(await checkRoomRace(file, job.signal));
       const selected = transferred ?? (file ? await readReviewFile(file) : log);
       job.signal.throwIfAborted();
       if (!selected?.tick) throw Error("No driving to replay.");
@@ -133,10 +151,20 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       controls();
     }
   }
+  // The file of a room race: no pictures yet, but the whole race once more, by its own rules.
+  async function checkRoomRace(file, signal) {
+    const saved = await readRoomFile(file);
+    if (saved.event !== event) throw Error("Open the same circuit and game version as the race.");
+    const { rules, result } = await check(saved, { signal,
+      onProgress: fraction => status("Driving the race again · " + Math.round(fraction * 100) + "%") });
+    const winner = result?.winner ?? -1;
+    return "Driven again, the race of " + lapWords(rules.laps) + " comes out the same: " +
+      (winner < 0 ? saved.reason : "driver " + (winner + 1) + " wins") + ".";
+  }
   el("Review").onclick = () => review();
   el("Download").onclick = () => {
     if (race?.practice) return;
-    try { downloadReview(log); } catch { status("Could not save the replay.", true); }
+    try { race?.isMulti ? downloadRoomRace(race.log) : downloadReview(log); } catch { status("Could not save the replay.", true); }
   };
   el("Forget").onclick = () => { if (race?.practice) return; clearReview(); log = null; files(); status("Replay cleared."); };
   el("Import").onclick = () => el("File").click();
@@ -191,6 +219,8 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       el("Title").textContent = "Online race";
     }
     renderRequests(null);
+    rulesPage.show(null);
+    rulesSeen = "";
     shareRoom("");
     stopClock?.();
     stopClock = null;
@@ -230,6 +260,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     link?.close();
     clearCodes();
     el("Pair").hidden = el("Grid").hidden = ready.hidden = el("Hud").hidden = true;
+    rulesPage.show(null);
     if (!box.open && !reviewing) box.showModal();
     capture(race);
     files();
@@ -271,7 +302,8 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       const state = document.createElement("span");
       state.className = "netSeatTag";
       if (r.result) {
-        if (s.won) { state.textContent = "Winner"; state.classList.add("win"); }
+        if (s.stopsDue && !s.out) { state.textContent = "Stop missing"; state.classList.add("warn"); }
+        else if (s.won) { state.textContent = "Winner"; state.classList.add("win"); }
         else if (s.finished && r.result.reason === "Dead heat") state.textContent = "Tie";
         else if (s.finished && winTick > 0 && s.finishTick >= winTick) { state.textContent = "+" + ((s.finishTick - winTick) / 400).toFixed(3) + " s"; }
         else if (Number.isFinite(s.progress) && s.progress > 0) { state.textContent = Math.min(99, Math.floor((s.progress / targetLaps) * 100)) + "%"; }
@@ -283,7 +315,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
         state.textContent = "Ready";
         state.classList.add("ready");
       } else {
-        state.textContent = "Grid " + (s.seat + 1);
+        state.textContent = r.rules ? "Not ready" : "Grid " + (s.seat + 1);
       }
       row.append(state);
       const ping = document.createElement("span");
@@ -319,6 +351,8 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
           prepare(r).then(world => {
             if (race === r && r.phase !== "void") {
               r.world = world;
+              r.log = null;
+              r.tape = r.rules ? new RoomTape(event, world) : null;
               box.close();
               interval.textContent = "";
               nextInterval = 0;
@@ -326,7 +360,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
               el("Hud").hidden = false;
               el("Retire").disabled = false;
               el("Retire").textContent = "Retire";
-              el("Mark").disabled = true;
+              el("Mark").disabled = el("Mark").hidden = true; // marks belong to the review of a duel
               start(r);
               if (r.phase === "live") stopClock ??= startInputClock(r, observeHardware);
             }
@@ -342,19 +376,24 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       el("ClassicRows").hidden = true;
       el("RoomBar").hidden = r.phase !== "lobby";
       el("CodeOut").textContent = r.code;
-      shareRoom(r.phase === "lobby" ? roomLink(r.code) : "");
+      shareRoom(r.phase === "lobby" ? roomLink(r.code, location.origin, r.rules) : "");
       el("Seats").hidden = false;
       const isHost = r.seat === r.host && !r.result;
       el("HostBar").hidden = !isHost;
       renderRequests(isHost ? r.requests : null);
       if (isHost) {
+        el("LapsToggle").hidden = !!r.rules;
         el("LapsToggle").textContent = r.laps === 3 ? "3 laps (switch)" : "1 lap (switch)";
         el("StartNow").disabled = r.seats.filter(s => s.connected).length < 2;
       }
-      distance.textContent = r.laps === 3 ? "3 laps" : "1 lap";
+      distance.textContent = lapWords(r.laps);
+      rulesPage.show(r.result ? null : r.rules, { edit: isHost });
+      if (r.result && r.tape) { r.log = r.tape.finish(r.result); r.tape = null; }
       el("BotRow").hidden = true;
       el("Rules").hidden = !!r.result;
-      el("Rules").textContent = "Stay in this tab. Retiring puts you out. The race ends at the first finish or when one driver remains.";
+      el("Rules").textContent = !r.rules ? "Stay in this tab. Retiring puts you out. The race ends at the first finish or when one driver remains."
+        : "Stay in this tab. Retiring, a missed gate or broken track limits put you out. The race ends at the first finish, when one driver remains, or after " +
+          Math.min(3 * r.laps, ROOM_LIMIT_MS / 60_000) + " minutes.";
       el("Quality").hidden = false;
       el("Quality").textContent = r.seats.length + "/8 drivers · " + r.rtt + " ms RTT · lead " + r.inputLeadMs + " ms · hub seal " + r.sealWaitMs + " ms";
       renderSeats(r);
@@ -376,7 +415,9 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
         if (link?.closed) failed("Room disconnected.");
         else status(reason + (r.desyncTick != null ? " · Desync at tick " + r.desyncTick : ""));
       } else {
-        status(r.localReady ? "Waiting for other drivers…" : isHost
+        const text = r.rules ? encodeRules(r.rules) : "", changed = rulesSeen && rulesSeen !== text && !isHost;
+        rulesSeen = text;
+        status(changed ? "The host changed the rules. Choose Ready again." : r.localReady ? "Waiting for other drivers…" : isHost
           ? "Share the room and let in drivers you recognize." : "Choose Ready when you’re set to race.");
       }
       controls();
@@ -389,6 +430,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       if (r.practice) log = null;
       r.tape = new OnlineTape(r);
       el("Mark").disabled = true;
+      el("Mark").hidden = false;
       el("Mark").textContent = "Mark";
       box.close();
       interval.textContent = "";
@@ -592,7 +634,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     const r = race = new OnlineMultiRace({
       event,
       name: chosenName,
-      laps: three.checked ? 3 : 1,
+      rules: create ? rulesPage.first() : null,
       sendText: obj => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj)); },
       sendBinary: bytes => { if (socket?.readyState === WebSocket.OPEN) socket.send(bytes); },
       change,
@@ -633,6 +675,9 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
           if (msg.t === "waiting") {
             reconnecting = false;
             status("Waiting for the host of " + clean + " to let you in…");
+            const rules = decodeRules(msg.rules);
+            rulesPage.show(rules, { early: true });
+            if (rules) distance.textContent = lapWords(rules.laps);
             return;
           }
           if (msg.t === "welcome" || msg.t === "rejoined") {
@@ -740,6 +785,11 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
   window.addEventListener("pagehide", () => {
     if (link || race || box.open) leave();
   });
+  // Required stops, counted by the car we see.
+  function stopWords() {
+    const world = race?.rollback?.world ?? race?.world;
+    return world?.stops ? " · " + Math.min(world.stops, world.pits[race.seat].pitVisits) + "/" + world.stops + (world.stops === 1 ? " stop" : " stops") : "";
+  }
   return {
     get race() { return race; },
     leavePractice() {
@@ -772,7 +822,9 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       box.setAttribute("data-preview", "room");
       el("Title").textContent = "Room invitation";
       el("RoomJoin").classList.add("primary");
-      distance.textContent = "1 or 3 laps";
+      const rules = code ? rulesFromSearch(location.search) : null;
+      distance.textContent = rules ? lapWords(rules.laps) : "Laps set by the host";
+      rulesPage.show(rules, { early: true });
       el("Multi").open = true;
       el("RoomCode").value = code;
       if (code) {
@@ -801,7 +853,8 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       }
       const row = board.player;
       const place = row.out ? "Out" : "P" + row.pos + " / " + race.cars;
-      const gap = race.phase === "confirm" ? "Checking finish" : race.laps > 1 ? "Lap " + row.lap + "/" + race.laps : "1 lap";
+      const gap = race.phase === "confirm" ? "Checking finish" : row.finished && race.world?.flagTick?.[race.seat] ? "Stop missing" :
+        (race.laps > 1 ? "Lap " + row.lap + "/" + race.laps : "1 lap") + stopWords();
       if (el("Place").textContent !== place) el("Place").textContent = place;
       if (el("Gap").textContent !== gap) el("Gap").textContent = gap;
       if (race.phase !== "live" || row.out || row.finished) {

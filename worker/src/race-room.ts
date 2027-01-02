@@ -1,7 +1,8 @@
 // Cloudflare SQLite Durable Object hosting a single 2–8 driver multiplayer room.
 // Uses WebSocket Hibernation API so idle/lobby rooms consume zero CPU/duration.
 // Wraps the shared pure-JS core in worker/public/js/online-room-protocol.js with
-// per-socket token-bucket rate limiting and automatic 15-minute expiry.
+// per-socket token-bucket rate limiting and automatic expiry: 15 minutes, and six minutes
+// more than its race can take in a room with a long one.
 
 // @ts-expect-error -- shared JS room core
 import { CLIENT_INPUT_BYTES, ROOM_MAX_TEXT_BYTES, ROOM_MAX_LIFETIME_MS, createRoomCore } from "../public/js/online-room-protocol.js";
@@ -226,7 +227,8 @@ export class RaceRoom {
         if (core.hasPeer(att.peerId) || core.hasRequest(att.peerId)) this.clearAdmission(att.peerId);
         await this.persistRoom();
         if (before === "lobby" && core.phase === "lights") {
-          await this.state.storage.setAlarm(Date.now() + ROOM_MAX_LIFETIME_MS);
+          // A long race needs longer than the 15 minutes of a room without rules
+          await this.state.storage.setAlarm(Date.now() + core.lifetimeMs);
         }
       }
     } else if (message.byteLength === CLIENT_INPUT_BYTES) {

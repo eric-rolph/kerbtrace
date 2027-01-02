@@ -4,10 +4,10 @@
 //   node tools/rival-study.mjs [hands] [between] [pack] [cost] [--tracks a.bin,b.bin] [--levels club,pro,alien]
 //                              [--cars 7] [--laps 4] [--races 3] [--kernel] [--wet] [--json out.json]
 //
-//   hands    pedals and steering wheel of one rival in every braking zone; --kernel: his plan driven on the full physics too
+//   hands    pedals and steering wheel of one rival in every braking zone; --kernel: of three on the full physics too (rival-driver.js)
 //   between  how far apart the drivers of a field are: lines, braking points, speeds
 //   pack     races: passes, company, cars side by side, contacts, mistakes, how the order of the grid changes
-//   cost     time per step of the whole field, and of the full physics for as many cars
+//   cost     time per tick of the whole field as it is, and with its drivers and cars on the full physics
 // Without a name: hands, between and pack. A star marks a middle value outside what 10 to 90 % of the people do.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -22,8 +22,9 @@ const { values: args, positionals } = parseArgs({ allowPositionals: true, option
 const modes = positionals.length ? positionals : ["hands", "between", "pack"], root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const js = (name) => import(pathToFileURL(join(root, "worker/public/js", name)).href);
 const { AIRaceManager, buildLocalFallbackGrid } = await js("ai-race.js"), { parseTrack } = await js("track.js"), { buildWorldLayout } = await js("world-colliders.js");
-const car = await js("car-data.js"), { Sim, STATUS, FLAG } = await js("sim.js"), { seeded } = await js("rival-pace.js");
-const { CAR, brakePedalAt, brakingAt } = car, people = JSON.parse(readFileSync(join(root, "tools/fixtures/people-driving.json"), "utf8"));
+const car = await js("car-data.js"), { Sim, STATUS } = await js("sim.js"), { seeded } = await js("rival-pace.js");
+const { RivalDriver, Road, ownPlan, tyreFeel, EVERY } = await js("rival-driver.js");
+const { CAR } = car, people = JSON.parse(readFileSync(join(root, "tools/fixtures/people-driving.json"), "utf8"));
 const files = args.tracks ? args.tracks.split(",") : ["rot-970009", "rot-916939"].map((d) => join(root, "assets/tracks", d, "track.bin"));
 const levels = args.levels.split(","), DT = 1 / 400, HZ = 50, RACK = 11.6, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const at = (a, p) => { a = a.filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : NaN; };
@@ -58,15 +59,15 @@ function handsOf(t) {
 
 // A circuit says which car is driven on it, and loading it makes that the car of every calculation (car-data.js). Load
 // it again before each study, or the figures of an older circuit are used for the next one.
-const module = new WebAssembly.Module(readFileSync(join(root, "assets/practice/ar01.wasm"))), chooser = await Sim.instantiate(module);
+const module = new WebAssembly.Module(readFileSync(join(root, "assets/practice/ar01.wasm"))), sim = await Sim.instantiate(module);
 
-function field(track, level, cars, laps, seed, walls = null) {
-  chooser.loadTrack(track.bytes, args.wet);
-  const M = new AIRaceManager(track, {}), s = { gridSize: cars + 1, laps, skillMode: level, placementMode: "choose", chosenSlot: cars + 1, seed };
+function field(track, level, cars, laps, seed, walls = null, realRivals = false) {
+  sim.loadTrack(track.bytes, args.wet);
+  const M = new AIRaceManager(track, {}), s = { gridSize: cars + 1, laps, skillMode: level, placementMode: "choose", chosenSlot: cars + 1, seed, realRivals };
   Math.random = seeded(seed * 104729 + 11);
   M.setWet(args.wet);
   if (walls) M.setWorldColliders(walls);
-  M.setupRace(buildLocalFallbackGrid({ ...s, wet: args.wet }), s, { wet: args.wet, playerBestMs: 0 });
+  M.setupRace(buildLocalFallbackGrid({ ...s, wet: args.wet }), s, { wet: args.wet, playerBestMs: 0, sim });
   M.goGreen();
   // The player's place stays empty: he stands aside, off the road
   const g = M.geom, i = g.S >> 1, c = track.center[i];
@@ -87,41 +88,52 @@ function modelLap(track, level) {
   return { t, lap: c.lastLapMs / 1000, plan: planOf(M, c).lapMs / 1000 };
 }
 
-/** The same rival's plan with wheel and pedals on the full physics: a first, untuned driver, to show what is possible. */
-async function kernelLap(track, level) {
-  const { M, g } = field(track, level, 3, 4, 7), p = planOf(M, M.cars[0]), { off } = p.line, S = g.S, step = g.totalLen / S, t = trace(), laps = [], astray = [];
-  const line = track.center.map((c, i) => [c[0] + g.sideX[i] * off[i], c[2] + g.sideZ[i] * off[i]]);
-  const point = (x) => { const j = Math.floor(x), f = x - j, a = line[((j % S) + S) % S], b = line[(((j + 1) % S) + S) % S]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
-  const sim = await Sim.instantiate(module);
-  sim.loadTrack(track.bytes, args.wet);
-  sim.setCompound(0);
-  let s = sim.state(), steer = 0, gas = 0, brake = 0, wait = 0, started = 0;
-  for (let k = 0; k < 400 * 600 && laps.length < 3; k++) {
-    const here = s.lapProgress * S, v = s.speed, [x, y, z, w] = s.quat;
-    const fx = 2 * (x * z + y * w), fz = 1 - 2 * (x * x + y * y), lx = 1 - 2 * (y * y + z * z), lz = 2 * (x * z - y * w);
-    const aim = point(here + Math.max(6, 0.38 * v) / step), dx = aim[0] - s.pos[0], dz = aim[1] - s.pos[2], side = dx * lx + dz * lz, ahead = dx * fx + dz * fz;
-    const want = Math.atan2(6.8 * side, side * side + ahead * ahead) * (1 + 0.00022 * v * v) / (CAR.steeringLockDeg * Math.PI / 180);
-    steer += clamp((want - steer) * 0.035, -0.0026, 0.0026);
-    const ref = point(here), j = Math.floor(here + (0.1 * v + 2) / step) % S, next = p.plan[(j + Math.ceil(0.25 * v / step)) % S], err = p.plan[j] - v;
-    if (laps.length) astray.push(Math.abs((s.pos[0] - ref[0]) * lx + (s.pos[2] - ref[1]) * lz));
-    const spin = Math.max(s.wheels[2].slipRatio, s.wheels[3].slipRatio), lock = Math.min(...s.wheels.map((q) => q.slipRatio));
-    const slow = (v * v - next * next) / (2 * Math.max(4, 0.35 * v)), braking = (slow > 6 && err < 1.5) || err < -2.5;
-    const foot = clamp(slow / brakingAt(v, args.wet) - 0.1 * err, 0, 1) * brakePedalAt(v, args.wet) * (lock < -0.11 ? 0.55 : 1);
-    brake += clamp((braking ? foot : 0) - brake, -0.0035, 0.011);
-    gas += clamp((braking || brake > 0.04 ? 0 : clamp(0.25 + 0.3 * err, 0, 1) * (spin > 0.07 ? clamp(1 - (spin - 0.07) * 9, 0.25, 1) : 1)) - gas, -0.02, 0.0032);
-    let flags = 0;
-    if (--wait <= 0) {
-      if (sim.rpm() > CAR.shiftUpRpm && sim.gear() < CAR.gears.length) flags = FLAG.SHIFT_UP; else if (sim.rpm() < CAR.shiftDownRpm && sim.gear() > 1) flags = FLAG.SHIFT_DOWN;
-      if (flags) wait = 70;
+/**
+ * A field on the full physics (docs/SEVERAL-CARS.md), every car alone on the road: RivalDriver with wheel and pedals, from
+ * a standing start. Its first lap does not count. Per car the trace, the laps, ticks beyond the road, and line and speed
+ * at every sample of its laps.
+ */
+function physicsField(track, level, cars, laps, seed = 7) {
+  const { M, g } = field(track, level, cars, laps, seed), road = new Road(track, g), S = g.S;
+  const spawn = [...sim.state().pos], yaw = Math.atan2(track.tangent[0][0], track.tangent[0][2]), handles = sim.addCars(M.cars.length);
+  const all = M.cars.map((c, i) => {
+    const plan = ownPlan(road, planOf(M, c), c.profile, c.idx * 7919 + seed, args.wet), d = new RivalDriver(road, c.profile, c.idx * 104729 + seed), car = handles[i];
+    car.setGridPose(...spawn, yaw);
+    car.setCompound(0);
+    d.use(plan, args.wet ? 1 : 0);
+    return { c, d, car, plan, t: trace(), laps: [], away: 0, where: new Map(), limits: 0, last: 0, hits: [], onIt: false, tyres: 0, looks: 0, still: 0, line: new Float64Array(S), speed: new Float64Array(S), seen: new Float64Array(S),
+      wish: { mul: 1, grip: 1, cap: Infinity, lane: NaN, quick: false, drs: false, boost: false, hold: false } };
+  });
+  for (let k = 0; k < 400 * 1200 && all.some((a) => a.laps.length < laps && !a.lost); k++) {
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
+      if (a.laps.length >= laps || a.lost) continue;
+      if ((k + i) % EVERY === 0) {
+        const s = a.car.state();
+        a.wish.drs = !args.wet && s.speed > 38 && !!M._findActiveDrsZone(a.d.s);
+        if ((k + i) % 200 === 0) { a.wish.grip = a.wish.mul = tyreFeel(a.car, args.wet, !!(sim.features() & 64)); if (a.laps.length) { a.tyres += a.wish.mul; a.looks++; } }
+        const o = a.d.step(s, a.car.rpm(), a.car.gear(), a.wish);
+        a.car.drive(o.steer, o.throttle, o.brake, o.flags);
+        if (a.laps.length) { a.line[a.d.idx] += a.d.lat; a.speed[a.d.idx] += a.d.v; a.seen[a.d.idx]++; }
+        if (a.laps.length && a.d.brake > 0.1 && !a.onIt && a.d.v > 30) a.hits.push(a.d.s);
+        a.onIt = a.d.brake > 0.1;
+        a.still = k > 8000 && s.speed < 1 ? a.still + 1 : 0;
+        if (a.still > 1500) a.lost = `stands at sample ${a.d.idx}, ${a.d.lat.toFixed(1)} m from the middle, doing ${a.d.doing}`;
+      }
+      if (a.laps.length && (k + i) % (400 / HZ) === 0) note(a.t, a.d.brake, a.d.gas, a.d.steer * CAR.steeringLockDeg * RACK, a.d.v);
     }
-    if (gas > 0.9 && Math.abs(steer) * v < 3) flags |= FLAG.DRS;
-    const status = sim.step(Math.round(steer * 32767), Math.round(gas * 65535), Math.round(brake * 65535), flags);
-    s = sim.state();
-    if (status & STATUS.LAP_COMPLETE) { laps.push((k - started) / 400); started = k; }
-    if (laps.length && k % (400 / HZ) === 0) note(t, brake, gas, steer * CAR.steeringLockDeg * RACK, v);
-    if (k > 4000 && v < 2) break; // he lost it
+    sim.stepCars();
+    sim.step(0, 0, 65535, 0);
+    for (const a of all) {
+      if (a.laps.length >= laps || a.lost) continue;
+      const status = a.car.status();
+      if (a.laps.length && status & STATUS.OFF_TRACK) { a.away++; a.where.set(a.d.idx, (a.where.get(a.d.idx) ?? 0) + 1); }
+      if (status & STATUS.LAP_COMPLETE) { if (a.laps.length && status & STATUS.LIMITS) a.limits++; a.laps.push((k - a.last) / 400); a.last = k; }
+      else if (status & STATUS.LAP_INVALID && a.d.idx < 20 && k - a.last > 8000) { a.laps.push(NaN); a.last = k; }
+    }
   }
-  return { t, lap: Math.min(...laps.slice(1)), plan: p.lapMs / 1000, astray: at(astray, 0.95) };
+  for (const a of all) for (let i = 0; i < S; i++) if (a.seen[i]) { a.line[i] /= a.seen[i]; a.speed[i] /= a.seen[i]; } else { a.line[i] = a.line[(i + S - 1) % S]; a.speed[i] = a.speed[(i + S - 1) % S]; }
+  return { M, g, all };
 }
 
 const figure = (x, unit) => !Number.isFinite(x) ? "-" : unit === "deg/s" ? x.toFixed(0) : unit === "km/h" || unit === "m" ? x.toFixed(1) : x.toFixed(2);
@@ -134,9 +146,18 @@ if (modes.includes("hands")) {
   for (const level of levels) for (const way of args.kernel ? ["model", "physics"] : ["model"]) {
     const all = {}, laps = [];
     for (const { name, track } of tracks) {
-      const r = way === "model" ? modelLap(track, level) : await kernelLap(track, level), h = handsOf(r.t);
-      for (const key in h) (all[key] ??= []).push(...h[key]);
-      laps.push(`${name} ${r.lap.toFixed(1)} s, plan ${r.plan.toFixed(1)}${r.astray ? `, within ${r.astray.toFixed(2)} m of the line` : ""}`);
+      if (way === "model") {
+        const r = modelLap(track, level), h = handsOf(r.t);
+        for (const key in h) (all[key] ??= []).push(...h[key]);
+        laps.push(`${name} ${r.lap.toFixed(1)} s, plan ${r.plan.toFixed(1)}`);
+        continue;
+      }
+      for (const a of physicsField(track, level, 3, +args.laps + 1).all) {
+        const h = handsOf(a.t), flying = a.laps.slice(1), plan = a.plan.lapMs / 1000 * (1 + a.plan.sens * (a.tyres / a.looks - 1)), off = (x) => `${(100 * (x / plan - 1)).toFixed(2)} %`;
+        for (const key in h) (all[key] ??= []).push(...h[key]);
+        laps.push(`\n    ${name} ${a.c.profile.code}: ${flying.map((x) => x.toFixed(2)).join(" ")}, plan with these tyres ${plan.toFixed(2)}, mean ${off(flying.reduce((x, y) => x + y, 0) / flying.length)}, last ${off(flying.at(-1))}, share ${a.d.share.toFixed(3)}, `
+          + `${a.away} ticks beyond the road${[...a.where].slice(0, 6).map(([at, n]) => ` ${at}x${n}`).join("")}, ${a.limits} laps struck off, ${a.d.spins} spins${a.lost ? ", LOST: " + a.lost : ""}`);
+      }
     }
     columns.push({ level, way, laps, figures: Object.fromEntries(Object.entries(all).map(([k, a]) => [k, spread(a)])) });
   }
@@ -146,22 +167,31 @@ if (modes.includes("hands")) {
   result.push({ mode: "hands", columns });
 }
 
-if (modes.includes("between")) for (const level of levels) {
+// A braking point: from here the speed falls by more than 20 km/h. `v` is a plan, or what somebody really drove
+function brakingPoints(v, S, step) {
+  const o = [], q = (i) => v[((i % S) + S) % S], far = Math.ceil(40 / step);
+  for (let i = 0; i < S; i++) if (q(i) < q(i - 1) - 0.02 && q(i - 2) <= q(i - 1) + 0.02 && q(i) - q(i + far) > 5.5) o.push(i);
+  return o;
+}
+if (modes.includes("between")) for (const level of levels) for (const way of args.kernel ? ["model", "physics"] : ["model"]) {
   const gaps = { line: [], brake: [], speed: [] };
   for (const { track } of tracks) {
-    const { M, g } = field(track, level, +args.cars, 4, 7), step = g.totalLen / g.S, plans = M.cars.map((c) => planOf(M, c));
-    // A braking point: the plan falls by more than 20 km/h from here
-    const points = plans.map(({ plan }) => { const o = []; for (let i = 0; i < g.S; i++) { const a = plan[(i - 1 + g.S) % g.S], b = plan[i], c = plan[(i + Math.ceil(40 / step)) % g.S]; if (b < a - 0.02 && plan[(i - 2 + g.S) % g.S] <= a + 0.02 && b - c > 5.5) o.push(i); } return o; });
-    for (let a = 0; a < plans.length; a++) for (let b = a + 1; b < plans.length; b++) {
+    const physics = way === "physics" && physicsField(track, level, +args.cars, +args.laps + 1), { M, g } = physics || field(track, level, +args.cars, 4, 7), step = g.totalLen / g.S;
+    const drawn = physics ? physics.all.map((a) => ({ line: a.line, v: a.speed })) : M.cars.map((c) => { const p = planOf(M, c); return { line: p.line.off, v: p.plan }; });
+    const points = drawn.map(({ v }) => brakingPoints(v, g.S, step));
+    for (let a = 0; a < drawn.length; a++) for (let b = a + 1; b < drawn.length; b++) {
       let line = 0, speed = 0;
-      for (let i = 0; i < g.S; i++) { line += Math.abs(plans[a].line.off[i] - plans[b].line.off[i]); speed += Math.abs(plans[a].plan[i] - plans[b].plan[i]) * 3.6; }
+      for (let i = 0; i < g.S; i++) { line += Math.abs(drawn[a].line[i] - drawn[b].line[i]); speed += Math.abs(drawn[a].v[i] - drawn[b].v[i]) * 3.6; }
       gaps.line.push(line / g.S); gaps.speed.push(speed / g.S);
-      for (const i of points[a]) { const near = points[b].map((j) => Math.abs(((i - j + g.S * 1.5) % g.S) - g.S / 2) * step).sort((x, y) => x - y)[0]; if (near < 60) gaps.brake.push(near); }
+      if (physics) { // where the foot goes down, lap after lap, against where the other one's does on average
+        const L = g.totalLen, way = (x, y) => ((x - y + 1.5 * L) % L) - L / 2;
+        for (const s of physics.all[a].hits) { const his = physics.all[b].hits.map((h) => way(h, s)).filter((d) => Math.abs(d) < 40); if (his.length) gaps.brake.push(Math.abs(his.reduce((x, y) => x + y, 0) / his.length)); }
+      } else for (const i of points[a]) { const near = points[b].map((k) => Math.abs(((i - k + g.S * 1.5) % g.S) - g.S / 2) * step).sort((x, y) => x - y)[0]; if (near < 60) gaps.brake.push(near); }
     }
   }
   const figures = Object.fromEntries(Object.entries(gaps).map(([k, a]) => [k, spread(a)]));
-  console.log(`\nBetween drivers, ${level}: ` + Object.entries(people.between).map(([k, ref]) => `${ref.name.replace("Two drivers' ", "")} ${cell(figures[k], ref)} ${ref.unit}, people ${ref.low}-${ref.high}`).join("; "));
-  result.push({ mode: "between", level, figures });
+  console.log(`\nBetween drivers, ${level}${way === "physics" ? ", full physics" : ""}: ` + Object.entries(people.between).map(([k, ref]) => `${ref.name.replace("Two drivers' ", "")} ${cell(figures[k], ref)} ${ref.unit}, people ${ref.low}-${ref.high}`).join("; "));
+  result.push({ mode: "between", level, way, figures });
 }
 
 if (modes.includes("pack")) for (const level of levels) {
@@ -198,17 +228,18 @@ if (modes.includes("pack")) for (const level of levels) {
 }
 
 if (modes.includes("cost")) {
-  const { track } = tracks[0], { M, aside } = field(track, levels[0], +args.cars, 5, 3, buildWorldLayout(track).worldColliders);
-  for (let k = 0; k < 4000; k++) M.stepPhysics(DT, null, aside, false, 0);
-  let t = performance.now();
-  for (let k = 0; k < 8000; k++) M.stepPhysics(DT, null, aside, false, 0);
-  const model = (performance.now() - t) / 8, sims = [];
-  for (let i = 0; i < +args.cars; i++) { const s = await Sim.instantiate(module); s.loadTrack(track.bytes, args.wet); sims.push(s); }
-  for (let k = 0; k < 800; k++) for (const s of sims) s.step(0, 30000, 0, 0);
-  t = performance.now();
-  for (let k = 0; k < 1200; k++) for (const s of sims) s.step(k % 400 < 200 ? 900 : -900, 22000, 0, 0);
-  const physics = (performance.now() - t) / 1.2, share = (us) => `${us.toFixed(1)} us a step, ${(us * 400 / 10000).toFixed(1)} % of one thread`;
-  console.log(`\nCost of ${M.cars.length} rivals: as they are ${share(model)}; on the full physics ${share(physics)}, ${(sims.reduce((s, x) => s + x.e.memory.buffer.byteLength, 0) / 1e6).toFixed(0)} MB`);
-  result.push({ mode: "cost", cars: M.cars.length, model, physics });
+  const { track } = tracks[0], walls = buildWorldLayout(track).worldColliders, share = (us) => `${us.toFixed(0)} us a tick, ${(us * 400 / 10000).toFixed(1)} % of one thread`;
+  const timed = (n, step) => { const t = performance.now(); for (let k = 0; k < n; k++) step(k); return (performance.now() - t) * 1000 / n; };
+  const today = field(track, levels[0], +args.cars, 5, 3, walls);
+  for (let k = 0; k < 4000; k++) today.M.stepPhysics(DT, null, today.aside, false, 0);
+  const model = timed(8000, () => today.M.stepPhysics(DT, null, today.aside, false, 0));
+  // The same field with realRivals: racecraft, drivers and kernel, then the drivers and the kernel alone in the same race
+  const real = field(track, levels[0], +args.cars, 5, 3, walls, true), run = () => real.M.stepPhysics(DT, null, real.aside, false, 0);
+  for (let k = 0; k < 8000; k++) run();
+  const whole = timed(8000, run), seats = real.M.field.seats;
+  const drivers = timed(2000, (k) => { for (const q of seats) if ((k + q.c.idx) % EVERY === 0) { const o = q.driver.step(q.state, q.car.rpm(), q.car.gear(), q.wish); q.car.drive(o.steer, o.throttle, o.brake, o.flags); } });
+  const kernel = timed(2000, () => sim.stepCars());
+  console.log(`\nCost of ${real.M.cars.length} rivals: as they are ${share(model)}; on the full physics ${share(whole)}, of that kernel ${share(kernel)}, drivers ${share(drivers)}`);
+  result.push({ mode: "cost", cars: real.M.cars.length, model, whole, kernel, drivers });
 }
 if (args.json) writeFileSync(args.json, JSON.stringify(result, null, 1));

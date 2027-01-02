@@ -12367,9 +12367,12 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
         const heaveA = -(v0 + v1 + v2 + v3) * 0.25;
         const rollV = ((v1 + v3) - (v0 + v2)) * 0.5;
         const pitchV = ((v0 + v1) - (v2 + v3)) * 0.5;
-        const aY = -440 * helmetJoltY - 30 * helmetJoltYVel + heaveA * 0.9;
-        helmetJoltYVel += aY * telDt;
-        helmetJoltY = THREE.MathUtils.clamp(helmetJoltY + helmetJoltYVel * telDt, -0.011, 0.011);
+        // In steps of 1/60 s at most: this spring blows up in steps longer than 1/21 s, and then a parked car's driver bobs up and down
+        const parts = Math.ceil(telDt * 60), hJ = telDt / parts;
+        for (let k = 0; k < parts; k++) {
+          helmetJoltYVel += (-440 * helmetJoltY - 30 * helmetJoltYVel + heaveA * 0.9) * hJ;
+          helmetJoltY = THREE.MathUtils.clamp(helmetJoltY + helmetJoltYVel * hJ, -0.011, 0.011);
+        }
         const jDecay = Math.exp(-16 * telDt);
         helmetJoltRoll = THREE.MathUtils.clamp(helmetJoltRoll * jDecay - rollV * 0.018, -0.075, 0.075);
         helmetJoltPitch = THREE.MathUtils.clamp(helmetJoltPitch * jDecay - pitchV * 0.014, -0.055, 0.055);

@@ -10,13 +10,14 @@ import { CAR } from "./rival-pace.js";
 import { CLUB_REVISION, ClubDriver } from "./club-driver.js";
 import { OnlineBot } from "./online-bots.js";
 import { OnlinePedals, pedalStamp } from "./online-pedals.js";
-import { RACE_REVISION, hasPedalAids, isMultiRevision, raceLaps, raceTicks } from "./online-format.js";
+import { RACE_REVISION, ROOM_REVISION, hasPedalAids, isMultiRevision, raceLaps, raceTicks } from "./online-format.js";
+import { STOP_TICKS, damageOf, decodeRace, limitFlags, stopsOf, wearOf } from "./online-rules.js";
 import { onlineGridSlot } from "./online-grid-layout.js";
 import { fnv1a64 } from "./world-colliders.js";
 
 const clamp = x => Math.max(0, Math.min(1, x));
 
-function place(sim, track, seat, count) {
+function place(sim, track, seat, count, rules = null) {
   if (sim.wet || !sim.e.sim_set_grid_pose || !sim.e.sim_apply_car_contact) {
     throw new Error("Online races require the current car on a dry track.");
   }
@@ -28,7 +29,9 @@ function place(sim, track, seat, count) {
   // TRK1 stores the spawn index and exact f32 yaw after its triangle indices.
   const yaw = new DataView(track.tris.buffer, track.tris.byteOffset + track.tris.byteLength + 4, 4).getFloat32(0, true);
   sim.setCompound(COMPOUND.MEDIUM);
-  sim.setWear(rankedWear(sim)); // none on older circuits, real life where the circuit has it; the same on every machine
+  // A room with rules: the same factor everywhere, from the rules and the metres of this circuit
+  sim.setWear(rules ? wearOf(rules, track, sim) : rankedWear(sim)); // none on older circuits, real life where the circuit has it; the same on every machine
+  if (rules && !sim.setDamage(damageOf(rules))) throw new Error("Online rules require the current car.");
   sim.setGridPose(p[0] + .9*u[0] + x*side, p[1] + .9*u[1] + y*side, p[2] + .9*u[2] + z*side, yaw);
   sim.setSetup(STOCK);
   return gridState(sim);
@@ -57,8 +60,13 @@ function wake(leader, dx, dz, fx, fz, aligned) {
 }
 
 export class OnlineWorld {
-  constructor(sims, track, revision = RACE_REVISION, pitLane = null) {
+  // `block`: rules and grid of a room with rules, as the referee sent them with the start
+  constructor(sims, track, revision = RACE_REVISION, pitLane = null, block = null) {
     const n = sims.length;
+    const race = revision === ROOM_REVISION ? decodeRace(block, n) : null;
+    if (!race !== (revision !== ROOM_REVISION)) throw new Error("This race has rules your game does not know. Reload the page.");
+    const rules = this.rules = race?.rules ?? null;
+    this.block = race ? block : "";
     const multi = isMultiRevision(revision);
     if (new Set(sims).size !== n) throw new Error("Two to eight distinct cars required.");
     if (multi) {
@@ -70,8 +78,8 @@ export class OnlineWorld {
     this.revision = revision;
     this.humans = multi ? n : 2;
     this.pedals = hasPedalAids(revision) ? Array.from({ length: this.humans }, () => new OnlinePedals(revision)) : null;
-    this.laps = raceLaps(revision);
-    this.endTick = raceTicks(revision);
+    this.laps = rules?.laps ?? raceLaps(revision);
+    this.endTick = raceTicks(revision, rules);
     this.completedLaps = new Uint8Array(n);
     this.lastLapTick = new Uint32Array(n);
     this.ghosted = new Uint8Array(n);
@@ -83,7 +91,10 @@ export class OnlineWorld {
       sims.map(() => new PitLaneManager(pitLane, { serviceEnabled: true })) : null;
     this.pitInput = { throttle: 0, brake: 0 };
     this.ahead = { gapM: Infinity, speed: 0 };
-    this.states = sims.map((s, i) => place(s, track, i, n));
+    this.states = sims.map((s, i) => place(s, track, race ? race.grid[i] : i, n, rules));
+    this.stops = rules ? stopsOf(rules, !!this.pits) : 0;
+    // Who crosses the line with a stop missing gets the flag 30 s later for each. 0: has not crossed it so.
+    this.flagTick = rules ? new Uint32Array(n) : null;
     const Driver = revision === 1 ? OnlineBot : ClubDriver;
     this.bots = !multi && n === 4 ? [new Driver(track, 2), new Driver(track, 3)] : [];
     this.inputs = sims.map(() => ({ steer: 0, throttle: 0, brake: 0, flags: 0 }));
@@ -104,6 +115,7 @@ export class OnlineWorld {
 
   stamp() {
     const r = this.result;
+    if (this.rules) return this.ruleStamp();
     if (isMultiRevision(this.revision)) {
       const n = this.sims.length;
       const buf = new ArrayBuffer(n * (this.pits ? 44 : 12) + this.damageAfter.length * 4);
@@ -161,11 +173,44 @@ export class OnlineWorld {
       ...this.bots.map(b => b.stamp()), r ? r.winner : "", r?.reason ?? ""].join("/");
   }
 
+  // Revision 9: as 7 and 8, with the rules and the grid in front, room for races beyond 11 minutes, and the late flags.
+  ruleStamp() {
+    const n = this.sims.length, r = this.result, pits = this.pits;
+    const dv = new DataView(new ArrayBuffer(n * (pits ? 52 : 20) + this.damageAfter.length * 4));
+    let o = 0, ghostMask = 0;
+    const u32 = value => { dv.setUint32(o, value >>> 0, true); o += 4; };
+    for (let i = 0; i < n; ++i) {
+      u32(this.status[i]);
+      u32(this.completedLaps[i]);
+      u32(this.lastLapTick[i]);
+      u32(this.out[i] ? 1 : 0);
+      u32(this.flagTick[i]);
+      if (this.ghosted[i]) ghostMask |= 1 << i;
+      if (!pits) continue;
+      const p = pits[i];
+      u32(p.pitVisits);
+      u32(p.speedingPenaltyCount);
+      dv.setFloat64(o, p.serviceRemaining, true);
+      dv.setFloat64(o + 8, p.serviceDuration, true);
+      o += 16;
+      u32(Number(p.servicedThisVisit) | (p.onPitAsphalt << 1) | (p.limiterActive << 2) |
+        (p.unsafeReleaseHold << 3) | ((p.state === "servicing") << 4));
+      dv.setFloat32(o, p.unsafeHoldElapsed, true);
+      o += 4;
+    }
+    for (const tick of this.damageAfter) u32(tick);
+    return this.revision + ":" + [this.block, this.tick, ...this.sims.map(s => s.stateHash().toString(36)), pedalStamp(this.pedals),
+      fnv1a64(new Uint8Array(dv.buffer)).toString(36), ghostMask.toString(36), r ? r.winner : "", r?.reason ?? ""].join("/");
+  }
+
+  /** Required stops this driver has not made yet. */
+  stopsDue(i) { return Math.max(0, this.stops - (this.pits?.[i].pitVisits ?? 0)); }
+
   step(inputs, onRepeatImpact, onContact, staleMask = 0) {
     if (this.result) return this.result;
     const multi = isMultiRevision(this.revision);
     if (multi) {
-      for (let i = 0; i < this.sims.length; ++i) this.ghosted[i] = (staleMask & (1 << i)) ? 1 : 0;
+      for (let i = 0; i < this.sims.length; ++i) this.ghosted[i] = (staleMask & (1 << i)) || this.flagTick?.[i] ? 1 : 0; // nobody is in the way while his time runs
     }
     if (this.tick % 10 === 0) for (const bot of this.bots) {
       if (!this.out[bot.seat]) bot.decide(this);
@@ -188,7 +233,7 @@ export class OnlineWorld {
       applied.throttle = q.throttle;
       applied.brake = q.brake;
       applied.flags = q.flags;
-      if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], q, applied);
+      if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], this.limited(q), applied);
       const pit = this.pits?.[i];
       if (pit?.onPitAsphalt) {
         const raw = this.pitInput;
@@ -210,7 +255,13 @@ export class OnlineWorld {
       // Reversing across the line resets the kernel clock. Reject a shortened lap.
       const finished = status & STATUS.LAP_COMPLETE;
       const invalidClock = finished && sim.lapTimeTicks() !== this.tick - this.lastLapTick[i];
-      if (invalidClock || (status & (STATUS.LAP_INVALID | STATUS.LIMITS))) {
+      const flag = this.flagTick?.[i];
+      if (flag) {
+        // Crossed the line with a stop missing. The result stands when the added time is over, whatever he does now.
+        ++remaining;
+        last = i;
+        if (this.tick >= flag) { ++finishers; first = i; }
+      } else if (invalidClock || (status & (STATUS.LAP_INVALID | STATUS.LIMITS))) {
         const kind = invalidClock ? "Invalid lap clock" : status & STATUS.LIMITS ? "Track limits" : "Missed checkpoint";
         this.out[i] = true;
         this.incidents.push({ tick: this.tick, kind, seats: [i] });
@@ -222,7 +273,11 @@ export class OnlineWorld {
         last = i;
         if (finished) {
           this.lastLapTick[i] = this.tick;
-          if (++this.completedLaps[i] === this.laps) { ++finishers; first = i; }
+          if (++this.completedLaps[i] === this.laps) {
+            const due = this.stops && this.stopsDue(i);
+            if (due) this.flagTick[i] = this.tick + due * STOP_TICKS;
+            else { ++finishers; first = i; }
+          }
         }
       }
     }
@@ -244,6 +299,14 @@ export class OnlineWorld {
       return null;
     }
     return this.result = { winner, reason, tick: this.tick };
+  }
+
+  // The host's limit for driving help holds in everybody's world, whatever a page has sent.
+  limited(q) {
+    const help = this.rules?.help;
+    if (!help || help === "own") return q;
+    const flags = limitFlags(q.flags, help);
+    return flags === q.flags ? q : { steer: q.steer, throttle: q.throttle, brake: q.brake, flags };
   }
 
   updatePits() {
@@ -310,7 +373,7 @@ export class OnlineWorld {
     applied.throttle = q.throttle;
     applied.brake = q.brake;
     applied.flags = q.flags;
-    if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], q, applied);
+    if (i < this.humans && this.pedals) this.pedals[i].apply(sim, this.states[i], this.limited(q), applied);
     const status = this.status[i] = sim.step(applied.steer, applied.throttle, applied.brake, applied.flags);
     this.states[i] = sim.state();
     if (status & (STATUS.ERROR | STATUS.LAP_COMPLETE | STATUS.LAP_INVALID | STATUS.LIMITS)) return false;

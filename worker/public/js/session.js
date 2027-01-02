@@ -95,7 +95,15 @@ export function loadingCircuit(track, hash) {
   const p = place.id ? place : placeOfTrack(track, hash);
   const map = $("loadMap"), d = p.route.path(p.route.points) + "Z";
   map.setAttribute("viewBox", p.route.viewBox);
-  for (const line of map.children) line.setAttribute("d", d);
+  const [bed, road, dot] = map.children;
+  bed.setAttribute("d", d); road.setAttribute("d", d);
+  // A lap round the map, slower in the bends. Ready-made steps, so that it goes on while the page is busy
+  const at = Array.from({ length: 73 }, (_, i) => p.route.points[Math.round(i / 72 * p.route.points.length) % p.route.points.length]), turn = (i) => {
+    const [a, b, c] = [at[(i + 70) % 72], at[i % 72], at[(i + 2) % 72]], t = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return Math.abs(Math.atan2(Math.sin(t), Math.cos(t)));
+  };
+  let sum = 0; const when = at.map((_, i) => i ? sum += 1 + 1.6 * turn(i) : 0);
+  dot?.animate?.(at.map(([x, y], i) => ({ transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`, offset: when[i] / sum })), { duration: 9000, iterations: Infinity });
   $("loadName").textContent = p.name;
   $("loadFacts").textContent = `${(p.lengthM / 1000).toFixed(2)} km \u00b7 ${p.turns} turns`;
   $("loadKeys").replaceChildren(...keyLine(device()));

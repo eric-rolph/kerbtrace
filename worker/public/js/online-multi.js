@@ -7,7 +7,8 @@
 //   - Ephemeral driver names for lobby, live standings, and podium
 //   - Compact binary sealed group stream with zero stalling on slower peers
 import { RETIRE } from "./online-pedals.js";
-import { MULTI_REVISION, MULTI_THREE_LAP_REVISION, raceLaps, raceTicks } from "./online-format.js";
+import { MULTI_REVISION, MULTI_THREE_LAP_REVISION, ROOM_REVISION, raceLaps, raceTicks } from "./online-format.js";
+import { decodeRace, decodeRules, encodeRules, limitFlags } from "./online-rules.js";
 import {
   GROUP_MS,
   GROUP_TICKS,
@@ -31,10 +32,13 @@ export function roomClassification(race) {
     const out = !!world?.out[i], done = world?.completedLaps[i] ?? 0;
     const finished = !out && done >= laps;
     const length = route?.length || 1;
-    const distance = finished ? laps * length : !state ? 0 :
+    // Who waits for the time of a missing stop stands where he would be with that time still to drive.
+    const flag = world?.flagTick?.[i] || 0, wait = finished && flag ? Math.max(0, flag - result.tick) : 0;
+    const distance = finished ? laps * length * (1 - wait / Math.max(1, flag)) : !state ? 0 :
       route?.length ? route.at(state, done) : done + state.lapProgress;
-    return { ...s, won: result.winner === i, out, finished, distance, progress: distance / length,
-      finishTick: finished ? world.lastLapTick[i] : Infinity };
+    return { ...s, won: result.winner === i, out, finished: finished && !wait, distance, progress: distance / length,
+      stopsDue: world?.stops && !out ? world.stopsDue(i) : 0,
+      finishTick: finished && !wait ? flag || world.lastLapTick[i] : Infinity };
   });
   rows.sort((a, b) => b.won - a.won || a.out - b.out || b.finished - a.finished ||
     a.finishTick - b.finishTick || b.distance - a.distance || a.seat - b.seat);
@@ -52,7 +56,7 @@ const MAX_CATCHUP_GROUPS = 24;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 export class OnlineMultiRace {
-  constructor({ event, name = "", sendText, sendBinary, sample, change, laps = 1, now = () => performance.now() }) {
+  constructor({ event, name = "", sendText, sendBinary, sample, change, laps = 1, rules = null, now = () => performance.now() }) {
     Object.assign(this, { event, sendText, sendBinary, sample, change, now });
     this.isMulti = true;
     this.requests = [];
@@ -65,6 +69,11 @@ export class OnlineMultiRace {
     this.cars = 2;
     this.laps = laps === 3 ? 3 : 1;
     this.revision = this.laps === 3 ? MULTI_THREE_LAP_REVISION : MULTI_REVISION;
+    // What the host asks for when he creates the room, then what the room has. Null in a room without rules.
+    this.rules = null;
+    this.block = "";
+    if (rules) this.takeRules({ revision: ROOM_REVISION, rules: encodeRules(rules) });
+    this.tape = null;
     this.seats = [];
     this.phase = "pairing"; // pairing | lobby | lights | live | done | void
     this.error = null;
@@ -107,7 +116,36 @@ export class OnlineMultiRace {
     this.desyncTick = null;
   }
 
-  get maxGroups() { return raceTicks(this.revision) / GROUP_TICKS; }
+  get maxGroups() { return raceTicks(this.revision, this.rules) / GROUP_TICKS; }
+
+  // Revision, laps and rules of a message. False when this page cannot read the rules.
+  takeRules(msg) {
+    this.revision = msg.revision;
+    this.rules = null;
+    if (msg.revision !== ROOM_REVISION) {
+      this.laps = msg.laps;
+      return true;
+    }
+    this.rules = decodeRules(msg.rules);
+    if (!this.rules) {
+      this.fail("This room has rules your game does not know. Reload the page.");
+      return false;
+    }
+    this.laps = this.rules.laps;
+    return true;
+  }
+
+  // The start fixes rules and grid in one block. The rules of the lobby have to be the same.
+  takeBlock(msg) {
+    this.block = "";
+    if (msg.revision !== ROOM_REVISION) return true;
+    if (!decodeRace(msg.block, msg.cars) || !msg.block.startsWith(msg.rules)) {
+      this.fail("The start of this race cannot be read. Reload the page.");
+      return false;
+    }
+    this.block = msg.block;
+    return true;
+  }
   get remaining() { return this.zero - this.now(); }
   get nextInputAt() {
     if (!this.world || this.terminal) return Infinity;
@@ -118,7 +156,8 @@ export class OnlineMultiRace {
   }
 
   open(create = false) {
-    this.sendText({ t: create ? "create" : "join", event: this.event, laps: this.laps, name: this.name });
+    this.sendText({ t: create ? "create" : "join", event: this.event, laps: this.laps, name: this.name, v: ROOM_REVISION,
+      ...(create && this.rules ? { rules: encodeRules(this.rules) } : {}) });
     this._sendPing();
   }
 
@@ -214,6 +253,12 @@ export class OnlineMultiRace {
     }
   }
 
+  setRules(rules) {
+    if (this.phase === "lobby" && this.seat === this.host) {
+      this.sendText({ t: "rules", rules: encodeRules(rules) });
+    }
+  }
+
   requestRematch() {
     if (this.phase === "done") {
       this.sendText({ t: "rematch", zeroMs: this.serverZeroMs });
@@ -252,23 +297,21 @@ export class OnlineMultiRace {
         this.change(this);
         break;
       case "welcome":
+        if (!this.takeRules(msg)) return;
         this.code = msg.code;
         this.seat = msg.seat;
         this.host = msg.host;
         this.rejoinToken = msg.token || null;
         this.name = msg.name || this.name;
-        this.laps = msg.laps;
-        this.revision = msg.revision;
         this.clockOffsetMs = msg.serverNow - this.now();
         this.phase = "lobby";
         this.change(this);
         break;
       case "rejoined":
+        if (!this.takeRules(msg) || !this.takeBlock(msg)) return;
         this.code = msg.code;
         this.seat = msg.seat;
         this.host = msg.host;
-        this.revision = msg.revision;
-        this.laps = msg.laps;
         this.cars = msg.cars;
         if (Array.isArray(msg.names)) this.names = msg.names;
         this.sealWaitMs = msg.sealWaitMs ?? this.sealWaitMs;
@@ -291,10 +334,9 @@ export class OnlineMultiRace {
         if (this.phase !== "done") this.change(this);
         break;
       case "lobby":
+        if (!this.takeRules(msg)) return;
         this.code = msg.code;
         this.host = msg.host;
-        this.laps = msg.laps;
-        this.revision = msg.revision;
         if (Number.isFinite(msg.sealWaitMs)) this.sealWaitMs = msg.sealWaitMs;
         this.seats = Array.isArray(msg.seats) ? msg.seats : [];
         this.names = this.seats.map((s, i) => s.name || ("Driver " + (i + 1)));
@@ -315,10 +357,10 @@ export class OnlineMultiRace {
         }
         break;
       case "start":
+        if (!this.takeRules(msg) || !this.takeBlock(msg)) return;
         this.requests = [];
         this.code = msg.code;
-        this.revision = msg.revision;
-        this.laps = raceLaps(msg.revision);
+        if (!this.rules) this.laps = raceLaps(msg.revision);
         this.cars = msg.cars;
         if (Array.isArray(msg.names)) this.names = msg.names;
         this.sealWaitMs = msg.sealWaitMs ?? 75;
@@ -382,9 +424,14 @@ export class OnlineMultiRace {
     while (this.next < maxG && this.next * GROUP_MS <= elapsed && this.next - confirmedGroup < MAX_CATCHUP_GROUPS) {
       const g = this.next++;
       const latest = this.next === maxG || this.next * GROUP_MS > elapsed;
-      const q = this.retiring
+      let q = this.retiring
         ? { steer: 0, throttle: 0, brake: 0, flags: RETIRE }
         : this.sample(GROUP_MS / 1000, this.zero + g * GROUP_MS, latest);
+      const help = this.rules?.help;
+      if (help && !this.retiring) {
+        const flags = limitFlags(q.flags, help);
+        if (flags !== q.flags) q = { ...q, flags };
+      }
       this.ownInputs.set(g, q);
       if (!this.retiring) this.latest = q;
       this.sendBinary(encodeClientInput(g, q));
@@ -422,6 +469,7 @@ export class OnlineMultiRace {
       return null;
     }
     this.budget = Math.max(0, this.budget - STEP_MS);
+    if (this.world.tick % GROUP_TICKS === 0) this.tape?.record(frame, this.world);
     this.world.step(frame.inputs, undefined, undefined, frame.staleMask);
     if (this.world.tick % GROUP_TICKS === 0) {
       this.lastConfirmedInputs = frame.inputs.map(q => (q.flags === RETIRE ? NEUTRAL_INPUT : q));
@@ -441,7 +489,8 @@ export class OnlineMultiRace {
     this.result = result;
     this.phase = "done";
     if (this.world?.result && !this.nextGrid) {
-      this.sendText({ t: "chk", final: true, tick: this.world.tick, stamp: this.world.stamp(), zeroMs: this.serverZeroMs });
+      this.sendText({ t: "chk", final: true, tick: this.world.tick, stamp: this.world.stamp(), zeroMs: this.serverZeroMs,
+        ...(this.rules ? { order: roomClassification(this).map(row => row.seat) } : {}) });
     }
     this.change(this);
     // Let the caller finish lap timing and reconcile the old world first.

@@ -23,7 +23,7 @@ import {
   readNormalizedPad,
   resetPadTrackers,
 } from "./gamepad-profiles.js";
-import { DEFAULT_LEVEL, DEVICES, LEVEL_AIDS, LevelButtons, LEVELS, LevelStore, nearestLevel, offerHelp, SpinWatch } from "./assist-levels.js";
+import { DEFAULT_LEVEL, DEVICES, LEVEL_AIDS, LevelButtons, LEVELS, LevelStore, limitAids, nearestLevel, offerHelp, SpinWatch } from "./assist-levels.js";
 import { Bindings, BindingsPanel } from "./bindings.js";
 import { Stability, stickCurve, stickLimit, advanceStick, MAX_STICK_GAIN } from "./stick-steering.js";
 import { CAR, steeringAt } from "./car-data.js";
@@ -998,13 +998,24 @@ export class Input {
     return rimDemand(this.readChannel("steer", true, this._pads), this.steerSettings);
   }
 
-  setOnlineDriving(enabled) {
+  /** `help`: the most driving help the host of a room allows, "own", "normal" or "pro" (online-rules.js). Nothing of
+   *  it is stored: the driver's own choice is back with the next race. */
+  setOnlineDriving(enabled, help = "own") {
+    this.onlineHelp = enabled ? help : "own";
     this.rimActive = false;
     this.onlineControls = enabled ? new OnlineControls(this._touch) : null;
     this.queuedBrake = enabled ? new QueuedKeyBrake() : null;
   }
 
   sampleOnline(dt, state, at, latest) {
+    if ((this.onlineHelp ?? "own") === "own") return this._sampleOnline(dt, state, at, latest);
+    const own = [this.kbAssist, this.padAssist, this.touchAssist, this.wheelAssist];
+    [this.kbAssist, this.padAssist, this.touchAssist, this.wheelAssist] = own.map((aids, i) => limitAids(aids, this.onlineHelp, !i));
+    try { return this._sampleOnline(dt, state, at, latest); }
+    finally { [this.kbAssist, this.padAssist, this.touchAssist, this.wheelAssist] = own; }
+  }
+
+  _sampleOnline(dt, state, at, latest) {
     const clock = this.onlineControls;
     if (!clock) return this.sample(dt, state, at);
     this._liveTouch = this._touch;
@@ -1012,7 +1023,7 @@ export class Input {
     this._deferPedals = true;
     try {
       const out = this.sample(dt, state, at, clock.pads);
-      const pressed = out.source === "keyboard" && this.levels.get("keyboard") === "pro" &&
+      const pressed = out.source === "keyboard" && (this.onlineHelp === "pro" || this.levels.get("keyboard") === "pro") &&
         this.stockSetup && this.simHandle?.wet === false && !this.gearAuto && !out.onlineAids &&
         !this.kFine && !out.handbrake && this.bindings.pressed(this.keys, "brake");
       const limit = this.queuedBrake.limit(dt, state, pressed, this.sim()?.brakeFront?.() ?? 0);

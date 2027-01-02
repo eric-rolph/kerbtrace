@@ -1,13 +1,13 @@
 # Apex · Private racing
 
-**Online rooms (2–8 drivers) and direct duels (2 friends, with room for two AI drivers).** Race one or three dry laps in stock AR-01s through a room code or a direct connection. All cars share the track and can collide. Results are unranked.
+**Online rooms (2–8 drivers) and direct duels (2 friends, with room for two AI drivers).** Race dry laps in stock AR-01s: in a room by the rules the host chooses, in a direct duel one or three laps. All cars share the track and can collide. Results are unranked.
 
 ## Race in a room (up to 8 drivers)
 
 1. Open [Apex](https://sttr-referee.ericrolph.workers.dev/) and select **Online → Room (up to 8 drivers)**.
 2. Give yourself a name (up to 16 characters). Select **Create room** and share its six-character code, **Copy link**, **QR code** or **Share** if available. Your guest opens the link, checks the room and chooses **Join room**. Approve each expected driver by name. Anyone with the code can *ask*, so check with your friend if a name looks unfamiliar.
-3. The host can switch between **1 lap** and **3 laps** and press **Start now** with at least two connected drivers. This starts everyone, even drivers who have yet to press **Ready**. If everyone marks themselves ready, the race starts automatically.
-4. Room traffic goes through a Cloudflare SQLite Durable Object (`/api/room/<CODE>`, `RaceRoom`) with WebSocket Hibernation, so drivers do not exchange IP addresses with each other. The room keeps a 30-second catch-up buffer and expires automatically after 15 minutes (or clears from storage once empty in the lobby). Results stay unranked.
+3. The host chooses the rules: **Arcade**, **Sport** or **Grand Prix**, the length, and single rules under **Adjust rules**. Everybody sees them in the invitation, while waiting and in the lobby. A change takes back every **Ready**. **Start now** works with at least two connected drivers and starts everyone, even drivers who have yet to press **Ready**. If everyone is ready, the race starts by itself. [The rules in detail](#the-rules-of-a-room)
+4. Room traffic goes through a Cloudflare SQLite Durable Object (`/api/room/<CODE>`, `RaceRoom`) with WebSocket Hibernation, so drivers do not exchange IP addresses with each other. The room keeps a 30-second catch-up buffer and expires by itself (15 minutes, longer for a long race) or clears from storage once empty in the lobby. Results stay unranked.
 5. Each browser runs local 400 Hz WASM rollback with selective car rollback and an adaptive input-seal wait (45–110 ms, 150 ms cap). A car without fresh input for 250 ms becomes a contact-immune translucent ghost until 100 ms of fresh inputs return. An unexpected drop holds the seat for 15 seconds so the driver can reconnect.
 6. The fast lane passes the shared working box. Stop at **27** and obey the release light. The room applies the limiter and fits medium tyres. The confirmed race and the local prediction both simulate the stop and approaching traffic.
 7. The first driver across the finish line ends the race. Other active drivers are classified by distance on that tick, ahead of retirements. There are no extrapolated finish times. One remaining driver wins by elimination. A rematch request from another driver leaves your results on screen until you return to the grid or a new race starts.
@@ -15,9 +15,54 @@
 A retired car shows its distance as a percentage and keeps its original seat in the classification, even if the host leaves and the room assigns new seats. If the room disconnects after sending the finish, the result stays available and the rematch button clears. Clients include the start time of their race in state checks and rematch requests. This prevents a late message from deciding a later race. Older clients without a time can finish existing sessions.
 8. For local testing, `tools/multi-hub.mjs` runs the same shared room state machine (`worker/public/js/online-room-protocol.js`).
 
+### The rules of a room
+
+`online-rules.js` has the rules of a room in the words of the [rulebook](recipes/rules.md), and only those that every computer in the room works out alike.
+
+| Rule | Values | How it is the same everywhere |
+|---|---|---|
+| Length | 1, 3, 5, 10 laps, or 15 minutes | Laps are in the block. The host's page turns minutes into laps |
+| Tyre wear | Off, for the distance, real | One factor from laps and metres of the circuit, `Sim.setWear`. Circuits without tyre life do not show the rule |
+| Damage | Off, light, real | `Sim.setDamage` with 0, 0.25 or 1 |
+| Grid | Mixed, as joined, last race reversed | The referee draws it and sends every seat its place. Reversed: only if all pages saw the same order at the finish. New drivers start at the back |
+| Pit stops | Free, 1, 2 or 3 stops | `PitLaneManager` counts in every world. Each missing stop adds 30 s: who crosses the line without it gets the flag that much later, and is in nobody's way until then. Three laps for a stop and one more, as in a local race |
+| Driving help | Your own, Normal at most, Pro only | Traction control, ABS and steering help are flags of every command. The referee refuses a command with more help, and every world takes it out as well |
+
+Grand Prix means one stop here, because two compounds need a choice of tyres. Late braking help, wing and battery by themselves are worked out in the driver's own page. The game switches them off under a limit, but nobody else can check that. Gears stay everybody's own choice.
+
+**Not online yet:** qualifying, choice of tyres, penalties, breakdowns, safety car, formation lap and rolling start. Speeding in the pit lane is counted in the state, but costs nothing.
+
+### How long
+
+The longest planned race is 15 minutes, and every race is over after three minutes a lap or 20 minutes at the latest. The first finish ends it.
+
+- **Messages** set this limit. Each driver sends 40 commands a second. Eight drivers send 288,000 in 15 minutes. Cloudflare counts 20 of them as one request ([prices](https://developers.cloudflare.com/durable-objects/platform/pricing/), read on 1 January 2027): 14,400, and with clock and state messages about 15,100 of the 100,000 that the free plan has for a day. That is six full rooms of 15 minutes, or 26 of them with two drivers. The page does not say whether 20 for one holds for the free plan. If not, the day is over after about 40 driver minutes, with the three laps we had before as well. Look at the first long race in the dashboard.
+- **Time of the object:** 20 minutes at 128 MB are 150 of 13,000 GB-s a day.
+- **Memory of the referee:** always the last 30 seconds, 89 KB with eight drivers.
+- **Memory of a page:** the controls for the file, 65 bytes every 25 ms with eight drivers, 2.3 MB in 15 minutes.
+- **Laps:** 30 at most, 15 minutes on our shortest circuit (31 s).
+
+### The block, and what goes over the wire
+
+Revision 9 is a room with rules. Revisions 7 and 8 stay for rooms made by an older page, 1 to 6 for duels and old reviews.
+
+- The rules are eight bytes, written as 16 hexadecimal digits: version of the block, style, laps, wear, damage, grid, stops, help. One set of rules has one block, and everything else is refused.
+- `create` carries `rules`, `join` carries `v: 9`, and the host changes them with `rules`. `waiting`, `welcome`, `lobby`, `start` and `rejoined` say what counts. A page without `v: 9` is asked to reload.
+- `start` and `rejoined` also carry `block`: the rules and one byte for each seat, its place on the grid. The block is in front of every state stamp, so two computers with different rules part at the first check.
+- The final check carries the order the page saw. It only decides a reversed grid.
+- The link has `&rules=` for the preview. The room itself says what counts.
+
+**Stored room.** The class and its storage key are unchanged. A room with rules adds `rules`, `block` and `seats[].last` to its snapshot, a room without them is stored as before. Snapshots of the version before can be read. An older version cannot read a room with rules: after a rollback such rooms are lost.
+
+**The room stays** for the longest its race can take and six minutes more, 15 minutes at least, counted from the start. The link works as long.
+
+### A race as a file
+
+**Save file** at the result keeps the controls of everybody, the block and a state stamp every ten seconds (`online-room-tape.js`). It has no names and no room code. **Open replay** drives the race once more and says whether it comes out the same. Watching such a file is not built yet: the review viewer knows two human drivers.
+
 ### What the link does
 
-The hosted game builds a fresh HTTPS URL with just `?room=` and the code. The local QR encoder uses the identical URL. No QR service sees the link. When the browser refuses clipboard access, the game selects the text for manual copying. A different origin can use the code entry field.
+The hosted game builds a fresh HTTPS URL with `?room=` and the code, and the rules of the room. The local QR encoder uses the identical URL. No QR service sees the link. When the browser refuses clipboard access, the game selects the text for manual copying. A different origin can use the code entry field.
 
 Opening a link shows a preview. It cannot create a room, ask for a seat or take a driver's place. Join requests last up to 45 seconds. Leaving, changing host or starting the race cancels pending requests. Closing the last lobby connection ends that room. If another driver remains after a host leaves, the new host controls new requests. Stale links cannot open a new room. A browser reconnects through its separate seat credential, which is never included in the invitation.
 
@@ -32,6 +77,7 @@ node tools/room-live-check.mjs gp.json gp --idle
 node tools/room-live-check.mjs club.json club
 node tools/room-live-check.mjs weekly.json week-902651
 node tools/room-distance-check.mjs finish.json
+node tools/room-rules-check.mjs screenshots
 node tools/room-browser-check.mjs screenshots
 ```
 
