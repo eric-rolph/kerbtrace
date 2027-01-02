@@ -155,6 +155,7 @@ export class RivalDriver {
    *   cap    m/s he must not exceed here, whatever the plan says
    *   lane   metres left of the middle where he wants to be, or NaN for his line
    *   quick  he has to be there at once
+   *   late   metres he brakes later than on his own, in a fight
    *   drs, boost   the wing and the battery, as far as racecraft allows them
    *   hold   wait: somebody is coming while he stands across the road
    */
@@ -238,7 +239,7 @@ export class RivalDriver {
     // Where he ran off or came in much too fast he is a little more careful from then on
     if ((off > 0.3 || this.over > 0.9) && !this.error && !this.warned) { this.warned = true; this.fear.set(corner, Math.max(0.9, (this.fear.get(corner) ?? 1) - 0.02)); }
     // When he gets it wrong he aims at what the tyres hold at the very most, and that six metres late or a little faster
-    const late = wrong === ERROR.LATE, bold = wrong === ERROR.FAST, shift = late ? LATE_M : this.shift, brave = late || bold ? 2 : mul;
+    const late = wrong === ERROR.LATE, bold = wrong === ERROR.FAST, shift = late ? LATE_M : this.shift + (wish.late > 0 ? wish.late * clamp(((corner - i + S) % S) * R.step / 40, 0, 1) : 0), brave = late || bold ? 2 : mul;
     const hold = wish.grip * (late ? this.wet ? 1 : 1.15 : bold ? this.wet ? 1.07 : 1.2 : this.fear.get(corner) ?? 1);
     const at = (d) => { let k = along + d, m = i; while (k > R.seg[m]) { k -= R.seg[m]; m = m + 1 === S ? 0 : m + 1; } const q = Math.max(0, k) / R.seg[m]; const e = m + 1 === S ? 0 : m + 1; return Math.min((P.v[m] + (P.v[e] - P.v[m]) * q) * brave, (P.most[m] + (P.most[e] - P.most[m]) * q) * hold); };
     const d0 = Math.max(0, 0.1 * v + 1 - shift), reach = Math.max(4, 0.12 * v), v0 = at(d0), v1 = at(d0 + reach), v2 = at(d0 + 2 * reach);
