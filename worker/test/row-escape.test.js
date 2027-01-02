@@ -55,6 +55,47 @@ describe("movement in a threatened row", () => {
     expect(m.active).toBe(0);
   });
 
+  it("keeps an orderly return to the seats after the crew has left", () => {
+    const { v, m, advance, value } = rig(0, 1, 32);
+    const path = { floor: 0, lo: -2.42, hi: 2.16, split: 0 };
+    m.reserve(v, path, true);
+    for (let t = 0; t < 180; t++) advance(1/30);
+    m.reserve(v, path, false);
+    let guarded = 0, voluntary = 0;
+    const back = new Map();
+    for (let t = 0; t < 400; t++) {
+      advance(1/30);
+      for (let i = 0; i < 32; ++i) {
+        if (value(i, 2) > .01) guarded++;
+        if (Math.abs(value(i)) < .05 || value(i) * value(i, 1) >= -.15) continue;
+        if (!back.has(i)) back.set(i, t);
+        if (value(i, 2) < 0) voluntary++;
+      }
+    }
+    expect(guarded).toBe(0);
+    expect(voluntary).toBeGreaterThan(100);
+    expect(Math.max(...back.values()) - Math.min(...back.values())).toBeGreaterThan(13);
+    expect(m.active).toBe(0);
+  });
+
+  it.each([24, 30, 60, 120])("reverses a voluntary step when danger arrives from ahead at %i Hz", hz => {
+    const { v, m, value, advance, circles } = rig(0, 1, 3);
+    // Isolate one moving adult. A stopped car now blocks the aisle
+    // they were heading for. Brake before moving away from it.
+    v.count = 1;
+    m.reserve(v, { floor: 0, lo: -1.62, hi: 1.47, split: -1 }, true);
+    for (let t = 0; t < 2.25 * hz; t++) advance(1/hz);
+    const start = value(0);
+    expect(start).toBeGreaterThan(.78);
+    Object.assign(circles[0], { x: .655 - start - .24, y: 1.8, z: .76, w: 1 });
+    advance(1/hz);
+    expect(value(0,2)).toBeGreaterThanOrEqual(0);
+    let peak = start;
+    for (let t = 0; t < hz; t++) { advance(1/hz); peak = Math.max(peak, value(0)); }
+    expect(peak - start).toBeLessThan(.13);
+    expect(value(0)).toBeLessThan(start - .39);
+  });
+
   it("steps aside in turn and gives a new threat priority over access", () => {
     const { v, advance, value, m, circles } = rig(0, 1, 28);
     m.reserve(v, { floor: 0, lo: -2, hi: 2, split: 0 }, true);

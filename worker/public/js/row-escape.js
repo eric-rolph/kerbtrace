@@ -5,7 +5,9 @@ import { notice } from "./stand-witness.js";
 
 export const ROW_SLOTS = 8192;
 export const STEP_WIDTH = 256;
-const STRIDE = 8;
+// Displacement, speed, goal, age, wait, cover, the previous and
+// next footfall and the origin of a direct escape from a moving row.
+const STRIDE = 9;
 const fract = v => v - Math.floor(v);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -265,7 +267,11 @@ export class RowEscape {
       if (!(fl & F.PERSON)) continue;
       const open = (fl & F.MODE) >= 2, chair = fl & F.WHEELS;
       const seed = r[o + 4];
-      const pos = a[k];
+      const pos = a[k], voluntary = a[k + 5] < 0;
+      // A new threat can arrive from the side where someone was
+      // making room. Choose from their current position, then retain
+      // that origin as the vehicle moves. No chasing its centre.
+      const origin = voluntary ? pos : a[k + 8];
       let goal = a[k + 2], age = a[k + 3];
       let stay = a[k + 4], brace = Math.max(0, a[k + 5]);
       let wanted = 0;
@@ -273,7 +279,7 @@ export class RowEscape {
         const s = circles[j];
         if (s.w < .004 || s.z < .1) continue;
         const x = r[o] - s.x, z = r[o + 2] - s.y;
-        const along = x * rx + z * rz, depth = Math.max(0, Math.abs(x * rz - z * rx) - (open ? 0 : .3));
+        const along = x * rx + z * rz + origin, depth = Math.max(0, Math.abs(x * rz - z * rx) - (open ? 0 : .3));
         if (depth >= s.z) continue;
         const half = Math.sqrt(s.z * s.z - depth * depth);
         // The car needs a narrow passage. A destroyed seat stays empty.
@@ -284,21 +290,24 @@ export class RowEscape {
       }
       const lane = path && path[i];
       if (!lane && !wanted && !age && !pos) continue;
-      const yielding = lane && !wanted;
+      const yielding = !wanted && (lane || voluntary && (pos || goal));
       const delay = yielding ? .28 + .85 * fract(seed * 71.6) + (fl & 1 ? 0 : .22) + (wait?.[i] || 0)
         : .14 + .18 * fract(seed * 57.31) + (fl & 1 ? 0 : .08);
       age += dt;
       if (wanted) {
         // Hold a gap behind a passing car. Crossing the centre of the
         // moving circle must never reverse a person in mid-stride.
-        if (!goal) goal = pos ? Math.sign(pos) * Math.abs(wanted) : wanted;
-        else if (Math.abs(wanted) > Math.abs(goal)) goal = Math.sign(goal) * Math.abs(wanted);
+        a[k + 8] = origin;
+        const was = goal - origin;
+        if (voluntary || !was) goal = origin + wanted;
+        else if (Math.abs(wanted) > Math.abs(was)) goal = origin + Math.sign(was) * Math.abs(wanted);
         stay = .68 + .47 * fract(seed * 31.73);
       } else if (lane) {
-        goal = lane; stay = .74;
+        goal = lane; stay = .51 + .91 * fract(seed * 31.73);
+        a[k + 8] = 0;
       } else {
         stay = Math.max(0, stay - dt);
-        if (!stay) goal = 0;
+        if (!stay) { goal = 0; a[k + 8] = 0; }
       }
       // Some shuffle through in one go. Others check on the person
       // after a step or two. A direct threat cancels the hesitation.
@@ -308,7 +317,7 @@ export class RowEscape {
       const step = limit * clamp(age - delay, 0, dt);
       const next = a[k + 6];
       a[k + 7] = next + clamp(goal - next, -step, step);
-      const guard = age > .68 * delay && stay && (!lane || wanted) && Math.abs(pos) < .34 ? 1 : 0;
+      const guard = age > .68 * delay && stay && !yielding && Math.abs(pos - origin) < .34 ? 1 : 0;
       brace += clamp(guard - brace, -3.1 * dt, 6.4 * dt);
       a[k + 2] = goal; a[k + 3] = age; a[k + 4] = stay;
       // Negative marks a voluntary step. A real intrusion takes
