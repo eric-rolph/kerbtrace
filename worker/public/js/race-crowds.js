@@ -3,6 +3,10 @@
 const clamp = x => Math.min(1, Math.max(0, x));
 const smooth = x => { const t = clamp(x); return t * t * (3 - 2 * t); };
 
+// Local replay signal. The low byte is the strength, the next bits
+// distinguish a drive through the pack from a victory and a caution.
+export const CHARGE = 256, HONOUR = 512, CAUTION = 1024;
+
 function driver() {
   return { x: 0, y: 0, z: 0, speed: 0, rank: 0, lastLap: false, finished: false, distance: NaN,
     present: false, running: false, duelling: false, charge: 0, passedAt: -Infinity };
@@ -15,7 +19,7 @@ function driver() {
 export class RaceSupport {
   constructor(capacity) {
     this.field = Array.from({ length: capacity }, driver);
-    this.interest = new Uint8Array(capacity);
+    this.interest = new Uint16Array(capacity);
     const pairs = capacity * capacity;
     this.ahead = new Int8Array(pairs);
     this.since = new Float64Array(pairs);
@@ -81,7 +85,7 @@ export class RaceSupport {
     }
     for (let i = 0; i < n; i++) {
       const a = this.field[i];
-      let level = 0;
+      let level = 0, event = 0;
       if (a.present && !quiet) {
         const speed = smooth((a.speed - 4) / 33);
         const front = a.rank === 1, leader = front && this.time > 3;
@@ -91,10 +95,14 @@ export class RaceSupport {
         const podium = a.rank === 2 || a.rank === 3 ? .13 : 0;
         level = (.38 + .15 * speed + podium + battle + surge + comeback) * smooth((a.speed - 3) / 14);
         // A slow lap of honour is the loudest the crowd gets.
-        if (a.finished) level = (front ? 1.50 : .66 + podium) * smooth((a.speed - 1.5) / 6);
-        else if (leader) level = Math.max(level, (a.lastLap ? 1.28 : 1.03) * smooth((a.speed - 4) / 13));
+        if (a.finished) {
+          level = (front ? 1.50 : .66 + podium) * smooth((a.speed - 1.5) / 6);
+          if (front) event = HONOUR;
+        } else if (a.charge >= 2 && this.time - a.passedAt < 52) event = CHARGE;
+        if (leader && !a.finished) level = Math.max(level, (a.lastLap ? 1.28 : 1.03) * smooth((a.speed - 4) / 13));
       }
-      this.interest[i] = Math.round(Math.min(1.5, level) * 128);
+      const strength = Math.round(Math.min(1.5, level) * 128);
+      this.interest[i] = quiet ? CAUTION : strength ? strength | event : 0;
     }
     return this.interest;
   }
@@ -139,7 +147,8 @@ export class Audience {
   }
 
   _block(zone, x, y, z, fx, fz, half) {
-    this.blocks.push({ zone, x, y, z, fx, fz, half, fast: 0, slow: 0, eyes: 0 });
+    this.blocks.push({ zone, x, y, z, fx, fz, half,
+      fast: 0, slow: 0, eyes: 0, rise: 0, charge: 0, honour: 0, hold: 0 });
   }
 
   /** Just two texels per block. Store the exact half length here in
@@ -166,7 +175,7 @@ export class Audience {
     const data = this.texture?.image.data;
     for (let i = 0; i < this.blocks.length; i++) {
       const s = this.blocks[i];
-      s.fast = s.slow = s.eyes = 0;
+      s.fast = s.slow = s.eyes = s.rise = s.charge = s.honour = s.hold = 0;
       if (data) { data.fill(0, i*8, i*8+3); data.fill(0, i*8+4, i*8+8); }
     }
     if (this.texture) this.texture.needsUpdate = true;
@@ -185,17 +194,19 @@ export class Audience {
     // The moving spectators use the same ordered entrants as the stands.
     this.cars = cars;
     this.interest = interest;
+    quiet ||= !!(interest[0] & CAUTION);
     this.count = quiet ? 0 : count;
     const rise = 1 - Math.exp(-dt * 5.8), fade = 1 - Math.exp(-dt * 1.16);
     const lag = 1 - Math.exp(-dt * 2.65), turn = 1 - Math.exp(-dt * 8);
+    const linger = 1 - Math.exp(-dt * .85);
     const glance = 1 - Math.exp(-dt * 5.5), step = 1.85 * dt;
     const data = this.texture?.image.data;
     this.levels.fill(0);
     for (let k = 0; k < this.blocks.length; k++) {
       const s = this.blocks[k], j = k * 8;
-      let loudest = 0, car = null;
+      let loudest = 0, event = 0, car = null;
       if (!quiet) for (let i = 0; i < count; i++) {
-        const power = interest[i] / 128;
+        const power = (interest[i] & 255) / 128;
         if (!(power > loudest)) continue;
         const a = cars[i], dx = a.x - s.x, dz = a.z - s.z;
         if (Math.abs(dx) > 87 || Math.abs(dz) > 87) continue;
@@ -205,12 +216,22 @@ export class Audience {
         const d = dx*dx + dz*dz + 2*dy*dy + 1.75*along*along;
         if (d > 87*87) continue;
         const loud = power * smooth((87 - Math.sqrt(d)) / 63);
-        if (loud > loudest) { loudest = loud; car = a; }
+        if (loud > loudest) { loudest = loud; car = a; event = interest[i] & ~255; }
       }
       // After the last clap, release the inaudible tail more quickly.
       const release = s.fast < .055 ? lag : fade;
       s.fast += (loudest - s.fast) * (loudest > s.fast || quiet ? rise : release);
       s.slow += (s.fast - s.slow) * (quiet ? rise : lag);
+      // A person on a blanket has to complete the effort of getting
+      // up. Keep the commitment through the trailing cars in a pack.
+      if (quiet) s.hold = 0;
+      else if (loudest > .77) s.hold = event === HONOUR ? 1.85 : 1.22;
+      else s.hold = Math.max(0, s.hold - dt);
+      s.rise = clamp(s.rise + (s.hold ? dt / 1.09 : -dt / 1.28));
+      const surge = event === CHARGE ? smooth((loudest - .28) / .67) : 0;
+      const salute = event === HONOUR ? smooth((loudest - .22) / .74) : 0;
+      s.charge += (surge - s.charge) * (quiet || surge > s.charge ? rise : fade);
+      s.honour += (salute - s.honour) * (quiet ? rise : salute > s.honour ? lag : linger);
       const fresh = !s.eyes;
       const watch = (Math.min(1, loudest * 1.55) - s.eyes) * glance;
       s.eyes += Math.min(step, Math.max(-step, watch));
@@ -220,6 +241,9 @@ export class Audience {
       if (data) {
         data[j] = s.fast; data[j+1] = s.slow;
         data[j+2] = s.eyes;
+        // Three smooth channels in the spare component. All 24 bits
+        // are represented exactly in the existing float texture.
+        data[j+7] = Math.round(255 * s.rise) + 256 * Math.round(255 * s.charge) + 65536 * Math.round(255 * s.honour);
         if (car) {
           // Look across to the next driver instead of whipping heads
           // through a whole pack when two cars trade the strongest cue.

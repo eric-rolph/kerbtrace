@@ -3012,7 +3012,7 @@ export class CrowdLife {
       const c = this._passing[i] ??= new Car();
       if (i >= field.count || !field.interest[i]) { c.on = false; continue; }
       if (dt < 0 || dt > .25) c.on = false;
-      c.support = field.interest[i] / 128;
+      c.support = (field.interest[i] & 255) / 128;
       this._followCar(c, field.cars[i], 0, c.on ? dt : .033, NaN);
     }
   }

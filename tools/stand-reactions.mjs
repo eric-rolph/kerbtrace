@@ -595,7 +595,7 @@ export async function checkRaceCrowds(gl, probe, source) {
     }
     return { power, speed, people, together, jump, neck, totalClaps: clapping.size, totalRaised: loud.size, totalUp: up.size };
   }
-  const answer = { seats, routine: run(68, 55), leader: run(132, 55), comeback: run(159, 55), winner: run(192, 18), close: run(132, 55, true) };
+  const answer = { seats, routine: run(68, 55), leader: run(132, 55), comeback: run(159 | 256, 55), winner: run(192 | 512, 18), close: run(132, 55, true) };
   gl.deleteTexture(t);
   gl.activeTexture(gl.TEXTURE0);
   return answer;

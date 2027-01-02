@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as THREE from "../public/vendor/three.module.js";
 import { LocalRaceRecorder } from "../public/js/race-incidents.js";
 import { GRID_MAX } from "../public/js/ai-race.js";
-import { Audience, RaceSupport } from "../public/js/race-crowds.js";
+import { Audience, RaceSupport, CHARGE, HONOUR, CAUTION } from "../public/js/race-crowds.js";
 import { LocalRaceFrames } from "../public/js/local-race-motion.js";
 
 function field() {
@@ -15,7 +15,7 @@ function field() {
       race.car(i, row, row.totalDist, 0, 0, speed, last, false);
     }
     race.score(quiet);
-    return race.interest[0] / 128;
+    return (race.interest[0] & 255) / 128;
   }
   return { race, drive };
 }
@@ -34,8 +34,9 @@ describe("what the stands know", () => {
     expect(race.field[0].charge).toBe(0);
     expect(drive(10.9, GRID_MAX - 4)).toBeGreaterThan(1);
     expect(race.field[0].charge).toBe(4);
+    expect(race.interest[0] & CHARGE).toBe(CHARGE);
     drive(11, GRID_MAX - 4, { winner: true, speed: 9 });
-    expect(race.interest[1]).toBe(192);
+    expect(race.interest[1]).toBe(HONOUR | 192);
     expect(race.interest[1]).toBeGreaterThan(race.interest[0]);
     const us = drive(11.1, 1, { winner: true, speed: 9 });
     expect(us).toBe(1.5);
@@ -59,7 +60,7 @@ describe("what the stands know", () => {
       expect(race.field[0].charge).toBe(0);
     }
     expect(drive(12, 1, { quiet: true })).toBe(0);
-    expect(race.interest.some(Boolean)).toBe(false);
+    expect(race.interest.every(v => v === CAUTION)).toBe(true);
   });
 
   it("separates a wheel-to-wheel fight from cars on different laps and forgets the result on a rewind", () => {
@@ -143,12 +144,30 @@ describe("individual sections", () => {
     expect(a.strength).toBeGreaterThan(.9);
   });
 
+  it("lets people on a blanket finish rising and sit back down after the pack", () => {
+    const a = stands(), cars = [{ x: -240, y: 0, z: 0 }];
+    const bank = a.blocks[2];
+    for (let k = 0; k < 120; k++) a.follow(k/60, cars, [k < 21 ? CHARGE | 144 : 0]);
+    expect(bank.rise).toBeGreaterThan(.5);
+    for (let k = 120; k < 226; k++) a.follow(k/60, cars, [0]);
+    expect(bank.rise).toBe(0);
+    for (let k = 226; k < 346; k++) a.follow(k/60, cars, [HONOUR | 192]);
+    expect(bank.honour).toBeGreaterThan(.95);
+    expect(bank.charge).toBeLessThan(.01);
+    const w = a.texture.image.data[2*8+7];
+    expect(w & 255).toBe(255);
+    expect(w >> 16).toBeGreaterThan(240);
+    for (let k = 346; k < 425; k++) a.follow(k/60, cars, [CAUTION]);
+    expect(bank.honour).toBeLessThan(.002);
+    expect(bank.rise).toBe(0);
+  });
+
   it("rebuilds a genuine pass after a seek, a wrapped recording and a copied incident", () => {
     const a = stands(), rec = new LocalRaceRecorder(100);
     const car = { pos: [0, 0, 0], speed: 40 };
     for (let i = 0; i < 165; i++) {
       car.pos[0] = (i - 120) * 40 / 30;
-      rec.recordFrame(i/30, car, [], null, null, null, null, [i < 136 ? 192 : 0]);
+      rec.recordFrame(i/30, car, [], null, null, null, null, [i < 136 ? HONOUR | 192 : 0]);
     }
     const clip = new LocalRaceFrames(90);
     clip.copyWindow(rec, 2.3, 5);
@@ -161,6 +180,7 @@ describe("individual sections", () => {
         return Math.max(...a.levels);
       }
       const loud = show(4.3);
+      expect(Math.max(...a.blocks.map(b => b.honour))).toBeGreaterThan(.6);
       expect(loud).toBeGreaterThan(1);
       expect(show(4.3)).toBe(loud);
       expect(show(2.4)).toBeLessThan(loud * .4);

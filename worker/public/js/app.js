@@ -27,7 +27,7 @@ import { travelSlip, WheelContact } from "./wheel-contact.js";
 import { RotorTelemetry } from "./rotor-telemetry.js";
 import { bendAhead, gazeFrom, gazeTo, gearLabel, leanTaken, rimDeg, signedSpeed, steadyRim } from "./onboard-motion.js";
 import { chaseFrame, stepChase } from "./chase-framing.js";
-import { RaceSupport } from "./race-crowds.js";
+import { RaceSupport, HONOUR } from "./race-crowds.js";
 import { AIRaceManager, GRID_MAX, CAR_MASS, DEFAULT_RACE_SETTINGS, computeCircuitDrsZones, buildLocalFallbackGrid, hasDrsWings } from "./ai-race.js";
 import { GhostPath, RaceReplayRecorder, WorldLog } from "./replay.js";
 import { LocalRaceRecorder, incidentList, raceTime } from "./race-incidents.js";
@@ -4452,7 +4452,7 @@ function drawFinishFilm(now, dtMs) {
     car.userData.updateTelemetry?.(t);
   }
   film.frame(dt, car, camera);
-  welcomeLevel[0] = Math.round(Math.min(192, film.result.joy * 152));
+  welcomeLevel[0] = Math.round(Math.min(192, film.result.joy * 152)) | (film.result.level >= 3 ? HONOUR : 0);
   audience.follow(time, welcomeCar, welcomeLevel);
   scene.userData.apexCockpit = false;
   lighting.update(time, camera, false, false);

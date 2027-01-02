@@ -113,10 +113,10 @@ class LocalMotion {
 export class LocalRaceFrames extends RaceReplayRecorder {
   _interval = {};
   _detail = null;
-  // One byte of support per car, indexed like the local body samples.
+  // Two bytes per car, indexed like the local body samples.
   // The network and verified time trial formats stay untouched.
   _support = null;
-  _backers = new Uint8Array(this.maxCars);
+  _backers = new Uint16Array(this.maxCars);
   motion = null;
 
   reset() {
@@ -133,7 +133,7 @@ export class LocalRaceFrames extends RaceReplayRecorder {
     if (!super.recordFrame(time, player, rivals)) return false;
     const slot = (this._writeIdx + this.maxFrames - 1) % this.maxFrames;
     if (support) {
-      this._support ??= new Uint8Array(this.maxFrames * this.maxCars);
+      this._support ??= new Uint16Array(this.maxFrames * this.maxCars);
       const start = slot * this.maxCars;
       for (let i = 0; i < this.maxCars; i++) this._support[start+i] = support[i] ?? 0;
     } else this._support?.fill(0, slot * this.maxCars, (slot + 1) * this.maxCars);
@@ -147,7 +147,7 @@ export class LocalRaceFrames extends RaceReplayRecorder {
   }
   copyMotion(source, first, last, offset) {
     if (source._support) {
-      this._support ??= new Uint8Array(this.maxFrames * this.maxCars);
+      this._support ??= new Uint16Array(this.maxFrames * this.maxCars);
       this._support.set(source._support.subarray(first * this.maxCars, last * this.maxCars), offset * this.maxCars);
     }
     if (!source._detail) return;
@@ -165,7 +165,7 @@ export class LocalRaceFrames extends RaceReplayRecorder {
       this._past ??= RaceReplayRecorder.createSamplePool(this.maxCars);
       const n = this.maxFrames, oldest = this._frameCount < n ? 0 : this._writeIdx;
       let slot = at;
-      while (slot !== oldest && seconds - this._times[slot] < 2.8) slot = (slot + n - 1) % n;
+      while (slot !== oldest && seconds - this._times[slot] < 4.2) slot = (slot + n - 1) % n;
       for (; slot !== at; slot = (slot + 1) % n) {
         const t = this._times[slot];
         if (t - audience.time < .095 || seconds - t < .02) continue;

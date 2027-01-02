@@ -257,6 +257,11 @@ function buildNearBody() {
       [-0.255, 0.042, 0.045, 0, 0.22, S.FOREARM], [-0.165, 0.045, 0.048, 0, 0, S.FOREARM],
       [-0.165, 0.051, 0.055, 0, 0, S.SLEEVE], [-0.050, 0.055, 0.061, 0, 0, S.SLEEVE], [-0.008, 0.045, 0.054, -0.001, 0, S.SLEEVE], [0.018, 0.022, 0.030, -0.002, 0, S.SLEEVE],
     ], 6, { chain, capTop: true, capBottom: true });
+    // The thumb projects on the palm side, above the fingers when
+    // the hands come together. Keep the wrist narrow on the sleeve.
+    b.tube([[-.626, .008, .010, .049, 1, S.HAND], [-.603, .013, .016, .040, 1, S.HAND],
+      [-.574, .011, .012, .024, 1, S.HAND]], 5,
+    { chain, cx: chain === CH.ARM_L ? -.014 : .014, capTop: true, capBottom: true });
   }
   for (const chain of [CH.LEG_L, CH.LEG_R]) {
     b.tube([
@@ -304,15 +309,16 @@ function buildMidBody() {
   b.tube([
     [-0.12, 0.120, 0.095, 0, 0, S.THIGH], [-0.02, 0.166, 0.120, -0.006, 0, S.THIGH],
     [-0.02, 0.174, 0.128, -0.006, 0, S.SHIRT, 0], [0.13, 0.154, 0.116, 0.002, 0.85, S.SHIRT, 0.31], [0.400, 0.206, 0.112, 0.002, 1, S.SHIRT, 0.85], [0.480, 0.088, 0.070, -0.006, 1, S.SHIRT, 1],
-  ], 6, { chain: CH.TORSO, seam: true, capTop: true });
-  b.tube([[-0.03, 0.050, 0.054, 0.004, 0.6, S.HEAD, 0.05], [0.075, 0.066, 0.082, 0.018, 1, S.HEAD, 0.18], [0.200, 0.076, 0.095, 0.003, 1, S.HEAD, 0.74]], 6, { chain: CH.HEAD, seam: true });
+  ], 5, { chain: CH.TORSO, seam: true, capTop: true });
+  b.tube([[-0.03, 0.050, 0.054, 0.004, 0.6, S.HEAD, 0.05], [0.075, 0.066, 0.082, 0.018, 1, S.HEAD, 0.18], [0.200, 0.076, 0.095, 0.003, 1, S.HEAD, 0.74]], 5, { chain: CH.HEAD, seam: true });
   b.tube([[0, 0.086, 0.106, 0.004, 1, S.HAT, 0], [0.226, 0.073, 0.092, 0, 1, S.HAT, 0.5]], 6,
     { chain: CH.HEAD, vis: VIS.CROWN, apex: 0.270, shape: (p, a, y) => { if (y === 0) p[1] = 0.150 + 0.044 * Math.cos(a); } });
   b.patch(1, 1, (a, r) => [(a - 0.5) * (0.150 - 0.03 * r), 0.190 - 0.026 * r, 0.090 + 0.085 * r], { chain: CH.HEAD, bw: 1, slot: S.TRIM, vis: VIS.VISOR, flip: true });
   b.patch(5, 1, (a, r) => { const t = a * Math.PI * 2; return [Math.sin(t) * (0.076 + 0.062 * r), 0.186 - 0.030 * r, Math.cos(t) * (0.094 + 0.058 * r)]; }, { chain: CH.HEAD, bw: 1, slot: S.HAT, vis: VIS.BRIM, flip: true });
   b.tube([[-0.080, 0.074, 0.052, -0.040, 0.45, S.HAIR], [0.18, 0.085, 0.104, 0.002, 1, S.HAIR]], 3, { chain: CH.HEAD, vis: VIS.LONG_HAIR, from: Math.PI * 0.42, to: Math.PI * 1.58 });
   for (const chain of [CH.ARM_L, CH.ARM_R]) {
-    b.tube([[-0.660, 0.022, 0.032, 0, 1, S.FOREARM], [-0.29, 0.046, 0.048, 0, 0.5, S.FOREARM], [-0.29, 0.051, 0.054, 0, 0.5, S.SLEEVE], [0.000, 0.058, 0.064, 0, 0, S.SLEEVE]], 3, { chain, capTop: true, capBottom: true });
+    b.tube([[-0.661, 0.042, 0.050, 0.007, 1, S.HAND], [-0.56, 0.024, 0.033, 0, 1, S.HAND],
+      [-0.56, 0.024, 0.033, 0, 1, S.FOREARM], [-0.29, 0.046, 0.048, 0, 0.5, S.FOREARM], [-0.29, 0.051, 0.054, 0, 0.5, S.SLEEVE], [0.000, 0.058, 0.064, 0, 0, S.SLEEVE]], 3, { chain, capTop: true, capBottom: true });
   }
   for (const chain of [CH.LEG_L, CH.LEG_R]) {
     b.tube([[-0.82, 0.046, 0.052, 0, 1, S.SHIN], [-0.39, 0.066, 0.070, 0, 0.5, S.SHIN], [-0.39, 0.068, 0.072, 0, 0.5, S.THIGH], [0.02, 0.090, 0.098, 0, 0, S.THIGH]], 3, { chain, from: -Math.PI + 0.001, to: Math.PI - 0.001 + 0.01, seam: true });
@@ -858,9 +864,18 @@ void crowdDrive(float seed, int fl, float scl) {
   // film the pass or stay seated. Ignore a race cue during an alarm.
   int block = int(-iD.z) - 1;
   vec4 section = block < 0 ? vec4(0.0, 0.0, 0.0, iD.z) : texelFetch(uCrowdSections, ivec2(0, block), 0);
+  vec4 raceFocus = block < 0 ? vec4(0.0) : texelFetch(uCrowdSections, ivec2(1, block), 0);
+  int action = int(raceFocus.w);
+  float standUp = float(action & 255) / 255.0;
+  float pursuit = float((action >> 8) & 255) / 255.0;
+  float welcome = float((action >> 16) & 255) / 255.0;
   float lag = holder ? h5 : .64 * h3 + .36 * fract(iB.y * 37.0);
   float backing = mix(section.x, section.y, lag) * response.z;
   backing *= (holder ? 1.0 : (.60 + .40 * burst)) * (mobile ? .85 : 1.0);
+  // A charge draws attention down the row. On the lap of honour
+  // the late joiners keep applauding after the car has gone by.
+  float relay = pursuit * (.38 + .62 * h8);
+  backing = max(backing, max(relay * .92, welcome * (.68 + .53 * h3)) * response.z);
   float cheer = max(max(broadcast, response.y), backing) * interest, hush = clamp(-uCrowdCheer, 0.0, 1.0);
   // Somebody has been badly hurt: silence spreads from there, and after a while people sit down.
   float mourn = clamp(uCrowdMourn.w, 0.0, 1.0) * (1.0 - smoothstep(uCrowdMourn.z - 16.0, uCrowdMourn.z, distance(wp.xz, uCrowdMourn.xy) + 12.0 * h5));
@@ -890,7 +905,7 @@ void crowdDrive(float seed, int fl, float scl) {
   }
   // The nearest four cars may be a long way behind the leader.
   if (section.z > .005) {
-    vec3 at = texelFetch(uCrowdSections, ivec2(1, block), 0).xyz;
+    vec3 at = raceFocus.xyz;
     vec3 d = at + vec3(0.0, .60, 0.0) - eye;
     float weight = section.z * (.48 + 1.7 * backing);
     look += d * (weight / max(1.0, length(d)));
@@ -1094,7 +1109,13 @@ void crowdDrive(float seed, int fl, float scl) {
   float act = smoothstep(0.26 + 0.56 * h5, 0.46 + 0.56 * h5, excite);
   float eager = h4 * 0.95 + (mode == 2 ? 0.22 : 0.0);
   float seatRise = mode == 1 || mode == 3 ? 1.0 : 0.0;
-  seatRise = max(seatRise, smoothstep(.08 + eager * .58, .77 + eager * .58, max(follow * .55 * yellow * (1.0 - still), cheer * .85)));
+  if (mode == 2) {
+    // Rising from a blanket takes a whole effort, even when the car
+    // has already passed. Most people watch from where they are.
+    float beginRise = .012 + .265 * h1;
+    if ((h4 < .32 && interest > .48) || (fl & ${F.FLAG}) != 0)
+      seatRise = smoothstep(beginRise, beginRise + .71, standUp);
+  } else seatRise = max(seatRise, smoothstep(.08 + eager * .58, .77 + eager * .58, max(follow * .55 * yellow * (1.0 - still), cheer * .85)));
   // Give the legs a longer lead than the hands. At full speed the
   // crest travels 11.5 metres per second and is four metres wide.
   float riseCue = smoothstep(0.15, 0.55, wave);
@@ -1112,7 +1133,7 @@ void crowdDrive(float seed, int fl, float scl) {
   seatRise = max(seatRise, max(run, openGround ? smoothstep(0.25, 0.7, shift) : stepOut));
   if (wheels) { seatRise = 0.0; act *= 0.8; }
   float flagAction = (fl & ${F.FLAG}) != 0 ? (1.0 - still * 0.75) * (1.0 - afraid) * (1.0 - smoothstep(0.0, 0.6, gPut)) : 0.0;
-  if (flagAction > 0.0) seatRise = max(seatRise, smoothstep(0.1, 0.3, excite));
+  if (flagAction > 0.0 && mode != 2) seatRise = max(seatRise, smoothstep(0.1, 0.3, excite));
   if (holder) seatRise = max(seatRise, 1.0 - smoothstep(0.7, 1.0, gPut));
 
   // ---- Where to look
@@ -1225,6 +1246,16 @@ void crowdDrive(float seed, int fl, float scl) {
     float hi = mix(0.62, 1.0, seatRise);
     if (jh < 0.58) { aL = vec4(2.68 * hi + 0.20 * pump, 0.135 + 0.061 * half2, 0.36 + 0.24 * fore, 0.0); aR = vec4(2.68 * hi + 0.18 * off, 0.135 - 0.061 * half2, 0.36 + 0.22 * sin(pp - 1.5 - h3) * vigour, 0.0); }
     else { aR = vec4(2.25 + 0.40 * pump, 0.14, 1.10 - 0.62 * fore, 0.2); aL = vec4(0.7, 0.10, 1.6, 0.4); }
+  }
+  if (!mobile && !holder && jh >= .36) {
+    // Point a friend towards the pass, or reach up to wave at the
+    // winner. The caller, her neighbours and the next group differ.
+    float point = relay * smoothstep(.30, .67, h6);
+    aR = mix(aR, vec4(1.38 + .15 * fore, clamp(gTwist + gTurn - ly, -.48, .86), .20, .0), point);
+    aL = mix(aL, vec4(.62, .11, 1.17 + .28 * pump, .20), point);
+    float waveBack = welcome * smoothstep(.39, .74, h8);
+    aR = mix(aR, vec4(2.51 + .21 * half2, .20 + .11 * off, .56 + .27 * fore, .05), waveBack);
+    aL = mix(aL, vec4(1.26 + 1.17 * h3, .12, 1.14 - .76 * h3 + .16 * pump, .11), waveBack);
   }
   gArmL = mix(gArmL, aL, jenv);
   gArmR = mix(gArmR, aR, jenv);
@@ -1544,9 +1575,9 @@ void crowdDrive(float seed, int fl, float scl) {
   } else {
     gFilm *= (1.0 - max(crouch, run)) * (1.0 - smoothstep(0.02, 0.25, shift));
   }
-  if (gClose) {
+  if (gClose || (uCrowdKind == 1.0 && jh < .36 && jenv > .0)) {
     gGrip.y = mix(gGrip.y, 0.64, gFilm);
-    if (!openGround && !holder) {
+    if (gClose && !openGround && !holder) {
       // Let hands settle separately. A drink or a phone occupies the
       // right hand only. Rising and bracing take priority over rest.
       float settle = (1.0 - smoothstep(0.0, 0.61, seatRise)) * (1.0 - smoothstep(0.0, 0.12, afraid))
@@ -1659,6 +1690,33 @@ void crowdDrive(float seed, int fl, float scl) {
   }
   gTurn += bodyYaw - yaw;
   gShoeTurn = 0.0;
+  if (openGround && !wheels && !holder) {
+    // The ankle that takes the weight stays planted. Pull the other
+    // foot in, rock forward, then rise. Reverse it to sit down again.
+    // Work in the frame of the bank so looking along the fence does
+    // not swing a shoe through the ground.
+    float hold = 1.0 - smoothstep(.0, .40, max(max(afraid, shift), max(crouch, run)));
+    float width = .098 + .034 * h6, lead = h3 < .5 ? -1.0 : 1.0;
+    float tuck = smoothstep(.015, .39, seatRise);
+    float up = smoothstep(.25, .99, seatRise);
+    float lz = lead > 0.0 ? .152 : mix(.38 + .26*h7, .028, tuck);
+    float rz = lead < 0.0 ? .152 : mix(.38 + .26*h6, .028, tuck);
+    float stepUp = sin(tuck * 3.14159) * .074;
+    vec3 l = vec3(width, .070 - su*width - so*lz + (lead < 0.0 ? stepUp : 0.0), lz);
+    vec3 r = vec3(-width, .070 + su*width - so*rz + (lead > 0.0 ? stepUp : 0.0), rz);
+    float stepIn = smoothstep(.05, .56, seatRise);
+    vec3 hip = vec3(.016 * sway * up, mix(.109, legs, up), mix(-.018, .091, stepIn));
+    hip.y = min(hip.y - hip.z * so, min(l.y, r.y) + .764);
+    mat3 root = cMy(-gTurn);
+    gAnkL = mix(gAnkL, root*l, hold);
+    gAnkR = mix(gAnkR, root*r, hold);
+    gShoeTurn = -gTurn * hold;
+    gToe = hold * vec2(atan(so + .16*su), atan(so - .16*su));
+    gHip = mix(gHip, root * hip, hold);
+    gKneeOut = mix(gKneeOut, mix(.49 + .24*h5, .13, up), hold);
+    float rock = smoothstep(.01, .35, seatRise) * (1.0 - smoothstep(.43, .96, seatRise));
+    gBend += hold * (.64 * rock - .585 * rising);
+  }
   if (!openGround && !wheels && !holder) {
     // Keep the soles in the frame of the tread while the hips and
     // shoulders turn towards the track. Release for the existing aisle
