@@ -946,9 +946,11 @@ export function fairground(parent, layout, style, vb, builder, steel, led, site 
     if (supports) supports.instanceMatrix.needsUpdate = true;
     if (cars.visible) for (const guests of batches) guests.instanceMatrix.needsUpdate = true;
   }
-  function focus(camera, quality = 1) {
+  // Keep the projected-size switch independent of the tyre quality
+  // setting. Changing the graphics preset must not exchange cabins.
+  function focus(camera) {
     const zoom = Math.max(.65,Math.min(3,(camera.projectionMatrix?.elements[5] || 1.8)/1.8));
-    const threshold = (cars.visible ? 115 : 101) * zoom * quality;
+    const threshold = (cars.visible ? 115 : 101) * zoom;
     const near = camera.position.distanceToSquared(hub.position) < threshold*threshold;
     if (near === cars.visible) return;
     cars.visible = fittings.visible = near;

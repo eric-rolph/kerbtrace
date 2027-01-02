@@ -9612,7 +9612,7 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
     if (camera?.position) {
       camPos.copy(camera.position);
       venues.lod(camPos, 120 * step.tyres);
-      venues.fair?.focus(camera, step.tyres);
+      venues.fair?.focus(camera);
       tyreLod(camPos);
     }
     verge?.(camera);
