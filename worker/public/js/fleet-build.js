@@ -7,6 +7,7 @@ import { LOOK } from "./fleet-look.js";
 import { bag, bottle, dome, hung, jerry, longTools, sandBoards, sceneLight, wedge } from "./fleet-gear.js";
 import { apron, arch, cabin, doorIron, glazing, grille, grip, headLamp, lid, lining, mirrorPod, pocket, rocker, shell, spline, tailLamp, upper } from "./fleet-body.js";
 import { SUIT, aerial, arrows, archFlare, battenburg, beaconPot, bumper, cab, chevrons, doorCard, doorHandle, doorMirror, extinguisher, firstAid, flasher, glasshouse, hull, lampUnit, lightBar, marker, mud, mudFlap, numberPlate, paneSeal, shut, sticker, strapOver, underbody, wheel, wiper, workLight, cones } from "./fleet-parts.js";
+import { runningGear } from "./fleet-chassis.js";
 
 const sides = (fn) => { fn("L", -1, 1); fn("R", 1, -1); }; // face, sign of u against z, side
 
@@ -26,7 +27,7 @@ export function firePickup(M, S) {
   });
   const bonnet = spline([[0.95, 1.248], [1.5, 1.232], [2.0, 1.190], [2.4, 1.125], [2.62, 1.082]]); lid(M, sh, 0.98, bonnet, W, { crest: 0.016 }); apron(M, sh, -1.06, 1.02, W, doors);
   for (const k of [0, 1]) arch(M, sh, k, { w: 0.075, out: 0.034, pt: C.plastic }); rocker(M, sh, 1.13, -0.94, { y0: 0.43, y1: 0.56 });
-  underbody(M, 1.1, 0.34, 0.50, -2.55, 2.45, [{ z: S.axF, r: 0.50 }, { z: S.axR, r: 0.50 }], 0.86);
+  underbody(M, 1.1, 0.34, 0.50, -2.55, 2.45, [{ z: S.axF, r: 0.50 }, { z: S.axR, r: 0.50 }], 0.86); runningGear(M, S, { live: true });
   const g = { levels: [{ y: 1.17, zF: 1.135, zR: -1.085, w: 0.888 }, { y: 1.248, zF: 1.050, zR: -1.085, w: 0.872 }, { y: 1.46, zF: 0.780, zR: -1.085, w: 0.818 }, { y: 1.655, zF: 0.520, zR: -1.085, w: 0.756 }, { y: 1.690, zF: 0.470, zR: -1.085, w: 0.742 }], glass: [1, 3], roof: { r: 0.115, crown: 0.028, b: 0.20 }, front: { x: 0.105, z: 0.16 }, rear: { x: 0.05, z: 0.03 }, bow: 0.065, bowR: 0.015, posts: [-0.04, -0.975], post: 0.085, panes: ["door", "door"], pillar: C.blackGloss, doors, paint: () => W, frame: W };
   const up = upper(M, g); M.shell(0);
   if (!M.far) {
@@ -87,7 +88,7 @@ export function firePickup(M, S) {
   M.smooth(); both((s) => { M.tube([[s * 0.80, 1.22, -1.13], [s * 0.76, 1.78, -1.13], [s * 0.735, 1.835, -1.13], [s * 0.68, 1.86, -1.13], [0, 1.865, -1.13]], 0.030, C.blackGloss, 9); M.tube([[s * 0.77, 1.72, -1.13], [s * 0.83, 1.24, -1.80]], 0.024, C.blackGloss, 8); beaconPot(M, s * 0.62, 1.885, -1.13, BLUE, s > 0 ? 1 : 0, 0.055, 0.10); });
   workLight(M, 0.16, 1.945, -1.16, 0.20, 0.10, -1); workLight(M, -0.16, 1.945, -1.16, 0.20, 0.10, -1); aerial(M, 0.52, 1.79, -0.72, 0.36); aerial(M, -0.52, 1.79, -0.80, 0.22, 0.05); dome(M, 0, 1.765, 0.24);
   lightBar(M, 1.835, -0.02, 1.24, [BLUE, BLUE, AMBER, CLEAR, AMBER, BLUE, BLUE]); mirrorPod(M, doors[0], 0.890, 1.322, 0.80, { w: 0.195, h: 0.18 });
-  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, r, z, 0.265, { rimR: 0.232, style: "steel", rim: C.rimDark, nuts: 6 });
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, r, z, 0.265, { rimR: 0.232, style: "steel", rim: C.rimDark, nuts: 6, tread: "allTerrain" });
 }
 Object.assign(C, {
   guard: tinted(C.white2, { rough: 0.5, r: 0.10, g: 0.105, b: 0.11 }),
@@ -112,7 +113,7 @@ export function medicalCar(M, S) {
   });
   const bonnet = spline([[1.04, 1.128], [1.5, 1.112], [2.0, 1.050], [2.4, 0.875]]); lid(M, sh, 1.04, bonnet, W); apron(M, sh, B - 2, 1.10, W, doors);
   for (const k of [0, 1]) arch(M, sh, k, { w: 0.050, out: 0.012, pt: C.plastic }); rocker(M, sh, 1.10, -0.915, { y0: 0.33, y1: 0.50 });
-  underbody(M, 1.1, 0.22, 0.38, -2.28, 2.24, [{ z: S.axF, r: 0.47 }, { z: S.axR, r: 0.47 }], 0.86);
+  underbody(M, 1.1, 0.22, 0.38, -2.28, 2.24, [{ z: S.axF, r: 0.47 }, { z: S.axR, r: 0.47 }], 0.86); runningGear(M, S);
   const g = { levels: [{ y: 1.07, zF: 1.225, zR: -2.385, w: 0.895 }, { y: 1.128, zF: 1.145, zR: -2.365, w: 0.885 }, { y: 1.37, zF: 0.805, zR: -2.285, w: 0.827 }, { y: 1.598, zF: 0.475, zR: -2.165, w: 0.750 }, { y: 1.632, zF: 0.420, zR: -2.14, w: 0.736 }], glass: [1, 3], roof: { r: 0.105, crown: 0.028 }, front: { x: 0.105, z: 0.16 }, rear: { x: 0.12, z: 0.17 }, bow: 0.07, rearGlass: C.tint, posts: [-0.03, -0.98], post: 0.085, panes: ["door", "door", "glass"], pillar: C.blackGloss, doors, paint: () => W, frame: W };
   const up = upper(M, g); M.shell(0);
   if (!M.far) {
@@ -150,7 +151,7 @@ export function medicalCar(M, S) {
   chevrons(M, 0, 0.70, 0.645, 0.785, C.reflRed, C.reflYellow, { miss: 2.40, size: 0.10 }); shut(M, "B", [[-0.72, 1.05], [-0.72, 0.632], [0.72, 0.632], [0.72, 1.05]], { miss: 2.38 }); M.onPlane(2.424, () => numberPlate(M, "B", 0, 0.90, "M1")); M.onPlane(2.446, () => numberPlate(M, "F", 0, 0.435, "M1")); M.box(0, 0.435, 2.425, 0.48, 0.12, 0.036, C.ink, { skip: "Z" });
   M.flat().box(0, 1.690, -2.09, 1.12, 0.032, 0.22, C.blackGloss, { ch: 0.012 }); M.box(0, 1.695, -2.205, 0.40, 0.020, 0.012, C.lensRed); aerial(M, 0.30, 1.735, -1.62, 0.16); aerial(M, -0.30, 1.735, -1.50, 0.34); dome(M, 0, 1.69, 0.14);
   lightBar(M, 1.785, -0.18, 1.18, [AMBER, BLUE, AMBER, GREEN, AMBER, BLUE, AMBER]); mirrorPod(M, doors[0], 0.895, 1.215, 0.86, { w: 0.19, pt: W, n: 18 });
-  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.255, { rimR: 0.262, rim: C.rim });
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.255, { rimR: 0.262, rim: C.rim, tread: "touring" });
 }
 Object.assign(C, { bagRed: tinted(C.red, { rough: 0.85, dirt: 0 }), bagGreen: tinted(C.green, { rough: 0.85, dirt: 0, retro: 0 }) });
 
@@ -168,7 +169,7 @@ export function courseCar(M, S) {
     paint: (i, j, q) => (!M.far && ((j === 4 && q.u > F + lamp[0] && q.u < F + lamp[1]) || (j === 1 && (q.u > F + 0.60 || (q.u > F + 0.24 && q.u < F + 0.42))) || (j === 4 && q.u < B - tail[0] && q.u > B - tail[1])) ? null : q.arch ? W : j === 0 || (j === 1 && q.u < B) ? C.blackGloss : W),
   });
   const bonnet = spline([[0.95, 0.962], [1.5, 0.925], [1.96, 0.824], [2.2, 0.718], [2.38, 0.604]]); lid(M, sh, 1.02, bonnet, W, { crest: 0.006 }); lid(M, sh, -1.39, spline([[-2.38, 0.955], [-2.0, 1.012], [-1.3, 1.020]]), W, { dir: -1, crest: 0.004 }); apron(M, sh, -1.42, 1.06, W);
-  arch(M, sh, 0, { w: 0.052, out: 0.024, pt: W }); arch(M, sh, 1, { w: 0.056, out: 0.026, pt: W }); rocker(M, sh, 1.04, -0.965, { y0: 0.175, y1: 0.292, out: 0.022, pt: C.blackGloss }); underbody(M, 1.1, 0.15, 0.30, -2.2, 2.15, [{ z: S.axF, r: 0.42 }, { z: S.axR, r: 0.42 }], 0.82);
+  arch(M, sh, 0, { w: 0.052, out: 0.024, pt: W }); arch(M, sh, 1, { w: 0.056, out: 0.026, pt: W }); rocker(M, sh, 1.04, -0.965, { y0: 0.175, y1: 0.292, out: 0.022, pt: C.blackGloss }); underbody(M, 1.1, 0.15, 0.30, -2.2, 2.15, [{ z: S.axF, r: 0.42 }, { z: S.axR, r: 0.42 }], 0.82); runningGear(M, S, { top: 0.30 });
   const g = { levels: [{ y: 0.885, zF: 1.180, zR: -1.985, w: 0.862 }, { y: 0.955, zF: 1.055, zR: -1.850, w: 0.846 }, { y: 1.12, zF: 0.760, zR: -1.560, w: 0.784 }, { y: 1.272, zF: 0.465, zR: -1.255, w: 0.712 }], glass: [1, 3], roof: { r: 0.115, crown: 0.030, f: 2.4, b: 2.4 }, front: { x: 0.12, z: 0.20 }, rear: { x: 0.15, z: 0.26 }, bow: 0.075, rearGlass: C.tint, posts: [-0.18], post: 0.085, panes: ["glass", "glass"], pillar: C.blackGloss, paint: () => W, frame: W }, up = upper(M, g); M.shell(0);
   if (!M.far) {
     cabin(M, S, { w: 0.80, wf: 0.76, fire: 1.12, dash: { z: 0.62, y: 0.880, h: 0.24 }, foot: [1.06, 0.950], back: -1.50, wall: 0, belt: 0.94, frame: W, drive: 1, reach: 0.40, reachY: 0.34, tilt: 0.36, wheelR: 0.175, hump: 0.2 });
@@ -194,5 +195,5 @@ export function courseCar(M, S) {
   M.box(0, 1.235, -2.24, 1.60, 0.028, 0.28, C.blackGloss, { ch: 0.008, rx: -0.12 }); numberPlate(M, "B", 0, 0.60, "S1", { miss: 2.38 }); M.onPlane(2.394, () => chevrons(M, 0.27, 0.62, 0.52, 0.62, C.reflOrange, C.reflYellow, { size: 0.10 })); shut(M, "B", [[-0.86, 0.72], [0.86, 0.72]], { miss: 2.38 }); shut(M, "B", [[-0.60, 0.93], [-0.60, 0.72]], { miss: 2.38 }); shut(M, "B", [[0.60, 0.93], [0.60, 0.72]], { miss: 2.38 });
   lightBar(M, 1.455, -0.30, 1.12, [AMBER, AMBER, GREEN, CLEAR, GREEN, AMBER, AMBER], { d: 0.24 }); aerial(M, 0.42, 1.355, -0.98, 0.12); aerial(M, -0.42, 1.355, -0.98, 0.12); dome(M, 0, 1.335, 0.06, 0.042);
   if (!M.far) M.onPlane(2.394, () => { M.decals(1, () => M.rect("B", 0, 0.778, 0.86, 0.082, tinted(C.black, { rough: 0.25 }), { lift: 0.002 })); M.decals(3, () => M.text("B", "SAFETY CAR", 0, 0.752, 0.054, C.ledText, { gap: 3, lift: 0.004 })); }); M.fine(() => { M.smooth().tube([[0.50, 0.21, 2.33], [0.50, 0.215, 2.47], [0.50, 0.185, 2.49], [0.50, 0.175, 2.36]], 0.012, C.red, 5); M.flat(); }); mirrorPod(M, { left: 0, right: 0 }, 0.868, 1.020, 0.74, { w: 0.180, h: 0.115, deep: 0.13, arm: 0.105, drop: 0.030, pt: W });
-  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.265, { rimR: 0.248, rim: C.rimDark });
+  for (const [b, x, z] of [[1, 1, S.axF], [2, -1, S.axF], [3, 1, S.axR], [4, -1, S.axR]]) wheel(M, b, x * S.track / 2, S.wheelR, z, 0.265, { rimR: 0.248, rim: C.rimDark, tread: "sport" });
 }

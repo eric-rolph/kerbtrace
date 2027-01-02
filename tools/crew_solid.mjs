@@ -23,6 +23,7 @@ export class Solid {
   constructor(tris, h = 0.03, panel = false) {
     const lo = [FAR, FAR, FAR], hi = [-FAR, -FAR, -FAR];
     for (let i = 0; i < tris.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], tris[i]); hi[k] = Math.max(hi[k], tris[i]); }
+    if (Math.abs(lo[1]) < 0.002) lo[1] = 0; // it stands on the road, whatever the pattern of its tyres: else the cells move with every tread
     for (let k = 0; k < 3; k++) lo[k] -= 2.5 * h;
     const [nx, ny, nz] = [0, 1, 2].map((k) => Math.ceil((hi[k] - lo[k]) / h) + 4), N = nx * ny * nz, g = new Uint8Array(N);
     Object.assign(this, { h, lo, hi, nx, ny, nz });
@@ -181,7 +182,7 @@ export function depthInVehicle(models, cl, a, v) {
         for (let i = 0; i < P.length; i += 3) {
           const X = M[o] * P[i] + M[o + 4] * P[i + 1] + M[o + 8] * P[i + 2] + M[o + 12] - e[12], Y = M[o + 1] * P[i] + M[o + 5] * P[i + 1] + M[o + 9] * P[i + 2] + M[o + 13] - e[13], Z = M[o + 2] * P[i] + M[o + 6] * P[i + 1] + M[o + 10] * P[i + 2] + M[o + 14] - e[14];
           const d = solid.depth(e[0] * X + e[1] * Y + e[2] * Z, e[4] * X + e[5] * Y + e[6] * Z, e[8] * X + e[9] * Y + e[10] * Z);
-          if (d > best.deep) { best.deep = d; best.what = `${PART[m]}${two ? (s ? " R" : " L") : ""} in ${k ? "the door" : "the body"} of ${v.kind}`; }
+          if (d > best.deep) { best.deep = d; best.at = [e[0] * X + e[1] * Y + e[2] * Z, e[4] * X + e[5] * Y + e[6] * Z, e[8] * X + e[9] * Y + e[10] * Z].map((q) => +q.toFixed(2)); best.what = `${PART[m]}${two ? (s ? " R" : " L") : ""} in ${k ? "the door" : "the body"} of ${v.kind}`; }
         }
       }
     }
