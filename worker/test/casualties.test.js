@@ -7,7 +7,7 @@ import { CrowdLife } from "../public/js/crowd-life.js";
 import { JOB_NAME, PHASE_NAME, Solids, _test as K } from "../public/js/casualties.js";
 import { REGION, STATE } from "../public/js/injury.js";
 import { CH } from "../public/js/crew-space.js";
-import { Person, readPerson } from "../../tools/crew_clip.mjs";
+import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 
 // People who are hurt beside the track: who can be, how they come to rest, who helps, and that it all ends.
 
@@ -912,6 +912,9 @@ describe("help from the public", () => {
     camera(R, p, 14); run(R, .2);
     const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, ais: 5, breathing: false, vx: 0, vz: 0 });
     const q = h.signs, phone = new Set(), workers = new Set();
+    const patient = new Person(), relief = new Person();
+    let room = Infinity, separation = Infinity, support = 0, rising = 0;
+    const other = new Person();
     let helper = false, team = false, caller, prop, hand = 0;
     const contacts = new Set();
     let reach = 0;
@@ -922,6 +925,19 @@ describe("help from the public", () => {
       assists = Math.max(assists, C.response.assists);
       transfers = Math.max(transfers, C.response.transfers);
       const medic = h.who[K.MEDIC], first = C.help.find(w => w.on && w.id === q.owner);
+      if (medic?.k > 0 && !q.breathing && medic.a.posed && h.a.posed) {
+        const a = readPerson(R.cl, medic.a, relief).C;
+        const b = readPerson(R.cl, h.a, patient).C;
+        const partner = h.who[K.MEDIC2];
+        if (partner?.a.posed && partner.k > 0) {
+          const c = readPerson(R.cl, partner.a, other).C;
+          separation = Math.min(separation, segSeg(a, 0, c, 0) - a[6] - c[6]);
+        }
+        // Both boots, shins and thighs stay clear of the patient's
+        // hands and forearms on the way in, including the first lean.
+        for (let i = 70; i < 112; i += 7) for (const j of [35, 42, 56, 63])
+          room = Math.min(room, segSeg(a, i, b, j) - a[i + 6] - b[j + 6]);
+      }
       if (first && medic && first !== medic && medic.k > .2 && first.a.posed && medic.a.posed) {
         // The medic on the far side keeps clear until the helper
         // rises, including during the first part of the handover.
@@ -954,6 +970,18 @@ describe("help from the public", () => {
           phone.add(w.phone.stage);
           expect(caller.propR).toBe(prop);
         }
+        if (w.on && w.stepUp && w.a.posed) {
+          // A shin bears weight until the other foot arrives. Include
+          // the knees, and the toes when the boot is turned under.
+          const f = readPerson(R.cl, w.a, other).C;
+          let nearest = Infinity;
+          for (let i = 70; i < 112; i += 7) for (const j of [i, i + 3]) {
+            const height = f[j + 1] - R.ground(f[j], f[j + 2]) - f[i + 6];
+            nearest = Math.min(nearest, height);
+          }
+          support = Math.max(support, nearest);
+          rising++;
+        }
         if (!w.on || w.id !== q.owner || q.last !== C.time) continue;
         workers.add(w.id);
         expect(w.job === K.AID || w.job === K.MEDIC).toBe(true);
@@ -971,6 +999,12 @@ describe("help from the public", () => {
     expect(workers.size).toBe(2);
     expect(beside).toBeGreaterThan(10);
     expect(least).toBeGreaterThan(.15);
+    expect(Number.isFinite(room)).toBe(true);
+    expect(room).toBeGreaterThan(.01);
+    expect(Number.isFinite(separation)).toBe(true);
+    expect(separation).toBeGreaterThan(.01);
+    expect(rising).toBeGreaterThan(50);
+    expect(support).toBeLessThan(.018);
     expect(helper && team).toBe(true);
     expect(q.bystander).toBeGreaterThan(q.checked - DT);
     expect(q.recovered).toBeGreaterThan(q.bystander);

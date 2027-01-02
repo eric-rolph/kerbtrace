@@ -485,8 +485,8 @@ function stackArms(tg, a) {
     a.skinBody === 5 ? .27 : a.skinBody === 6 ? .21 : Math.max(0, 2 * a.skinGirth);
   tg[LR] = .818 + .376 * room; tg[LA] = -.139 + .070 * room;
   tg[LE] = 1.725 + .033 * room; tg[LT] = 1.337 + .129 * room;
-  tg[RR] = .48 + .469 * room; tg[RA] = -.023 + .005 * room;
-  tg[RE] = 1.337 + .024 * room; tg[RT] = 1.394 + .126 * room;
+  tg[RR] = .48 + .425 * room; tg[RA] = -.023 + .005 * room;
+  tg[RE] = 1.337 + .274 * room; tg[RT] = 1.394 - .024 * room;
 }
 
 // A stationary celebration. The pose chooses the effort, while the
@@ -10756,6 +10756,7 @@ export class CrowdLife {
     } else if (!fixed && a.gestureWrist >= 0 && act === A_ARMS_CROSSED && shape === HANDS.TUCK) {
       const easeOff = a.skinBody === 3 ? .55 : a.skinBody === 4 ? .79 : 1;
       turn = (side ? -.51 : -.617) * easeOff; bend = (side ? -.225 : -.294) * easeOff;
+      if (side && a.skinBody === 3) { turn = -.72; bend = .195; }
     } else if (!fixed && !shape) {
       const G = a.tread, t = a.time, seed = a.seed;
       // The wrist trails the swing of this forearm. When the elbow stops, there is
@@ -10770,6 +10771,14 @@ export class CrowdLife {
       turn += 0.22 * forward - 0.021 * speed + 0.08 * relax;
       bend += 0.022 * speed - 0.09 * forward - 0.085 * relax;
       curl += close; tip += 1.18 * close; thumb += 0.55 * close;
+      const contact = a.experience.contact;
+      if (contact && contact.offeredAt === this._time && sign * contact.offer > 0) {
+        // A loose open palm faces the other person for just the
+        // invitation. The response does not inherit the hand shape.
+        const open = Math.abs(contact.offer);
+        turn = mix(turn, -.99, open); bend = mix(bend, .2, open);
+        curl = mix(curl, .065, open); tip = mix(tip, .095, open); thumb = mix(thumb, -.04, open);
+      }
       if (act === A_TALK && side) {
         const open = smooth01(0.5 + 0.55 * Math.sin(t * 1.9 + seed * 7 + 0.42));
         turn -= 0.88 * open; bend += 0.21 * open;

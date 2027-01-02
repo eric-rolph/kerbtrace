@@ -10,6 +10,8 @@ it("keeps the boot outside the tyre when the driver scuffs the gravel", async ()
   const track = m.parseTrack(Uint8Array.from(readFileSync(new URL("../../assets/tracks/gp/track.bin", import.meta.url))).buffer);
   const rig = makeRig(m, { track, layout: m.buildWorldLayout(track), seed: 6 });
   const drivers = rig.rd.drivers;
+  // Here he has made way for a lorry up to the tyre. Today he keeps a boot's length away (next test); the scuff has to be safe even so.
+  for (const a of drivers.actors) a.roomForFeet = () => {};
   const body = new Float64Array(64 * 7), piece = new Float64Array(8);
   const rightBoot = 15 * 7;
   let margin = Infinity, seen = 0, travel = 0, x, z;
@@ -32,4 +34,12 @@ it("keeps the boot outside the tyre when the driver scuffs the gravel", async ()
   expect(seen).toBeGreaterThan(50);
   expect(travel).toBeGreaterThan(.12);
   expect(margin).toBeGreaterThan(0.005);
+}, 30000);
+
+// The same crash as it runs today: a lorry comes at him while he looks at the wheel. His hips kept clear of it, his boot did not.
+it("keeps both boots out of the wheel when he makes way beside the wreck", async () => {
+  const m = await loadModules();
+  const track = m.parseTrack(Uint8Array.from(readFileSync(new URL("../../assets/tracks/gp/track.bin", import.meta.url))).buffer);
+  const r = measure(makeRig(m, { track, layout: m.buildWorldLayout(track), seed: 6 }), 11, { seconds: 48 });
+  expect(r.faults.filter((f) => f.group === "driver alone").map((f) => f.what)).toEqual([]);
 }, 30000);

@@ -15,7 +15,7 @@ const trait = (seed, salt) => (seed * salt + .157) % 1;
 // not the slot. News and relationships never survive a change of cast.
 export class Experience {
   constructor() {
-    this.pair = { other: null, gen: -1, first: false, start: 0, release: 0, end: 0 };
+    this.pair = { other: null, gen: -1, first: false, start: 0, release: 0, end: 0, offer: 0, offeredAt: -1 };
     this.reset();
   }
   reset() {
@@ -164,6 +164,7 @@ export function exchange(a, b, now, released = false) {
   for (const [self, other, first] of [[a, b, true], [b, a, false]]) {
     const e = self.experience;
     const pair = e.pair;
+    pair.offer = 0; pair.offeredAt = -1;
     pair.other = other; pair.gen = other.gen; pair.first = first; pair.released = released;
     // A reply follows the first turn. One looks back at the incident
     // while the other is still watching for reassurance. Keep the
@@ -213,6 +214,7 @@ export function bearing(a, p, now, worker, folded = false) {
   }
   const c = m.contact;
   if (!c) return;
+  c.offer = 0;
   const b = c.other;
   if (c.end <= now || !b.active || b.gen !== c.gen || b.moving || b.dodge || b.panicStage || b.experience?.working ||
       Math.hypot(a.x - b.x, a.z - b.z) > 3) { forgetContact(a); return; }
@@ -238,9 +240,11 @@ export function bearing(a, p, now, worker, folded = false) {
     const offer = f * (c.first ? pulse(local, .36, 1.18, 2.85) : .55 * pulse(local, 1.02, 1.59, 2.83));
     p[SB] += offer * .062;
     if (!folded && !a.hands && !(a.propL >= 0 || a.propR >= 0)) {
-      p[side > 0 ? LR : RR] += offer * .37;
+      c.offer = side * offer;
+      c.offeredAt = now;
+      p[side > 0 ? LR : RR] += offer * .42;
       p[side > 0 ? LA : RA] += offer * .20;
-      p[side > 0 ? LE : RE] += offer * .96;
+      p[side > 0 ? LE : RE] += offer * 1.11;
       p[side > 0 ? LT : RT] += offer * .26;
     }
   }

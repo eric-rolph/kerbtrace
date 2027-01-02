@@ -244,7 +244,7 @@ describe("movement between reactions", () => {
     // in the moving torso's frame. Body 3 is about 245 mm deep at
     // the waist and narrows above the belt.
     const f = a.fr;
-    let front = Infinity, frames = 0;
+    let front = Infinity, lower = Infinity, frames = 0;
     act(FOLD, 1.9, t => {
       a.skinBody = 3;
       if (t < 1.5) return;
@@ -254,9 +254,13 @@ describe("movement between reactions", () => {
           z += (f[k+9+j] + .14 * f[k+3+j] - f[33+j]) * f[30+j];
         front = Math.min(front, z / (a.scale * a.scale));
       }
+      // The lower wrist is supported on the sleeve. In its frame
+      // +Y points back to the elbow, which should be a little lower.
+      lower = Math.min(lower, -.236 * f[64] / a.scale);
       frames++;
     });
     expect(front).toBeGreaterThan(.217);
+    expect(lower).toBeGreaterThan(.02);
     expect(frames).toBeGreaterThan(20);
     expect(report.limits).toBe(0);
   });

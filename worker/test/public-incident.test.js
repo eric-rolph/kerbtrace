@@ -108,6 +108,9 @@ describe("individual reactions to a serious incident", () => {
     bearing(a, p, m.start + 1.19, false);
     bearing(b, q, n.start + 1.25, false, true);
     expect(p[CH.LE]).toBeGreaterThan(.8);
+    expect(m.offer).toBeGreaterThan(.95);
+    expect(m.offeredAt).toBe(m.start + 1.19);
+    expect(n.offer).toBe(0);
     expect(q[CH.HP]).toBeGreaterThan(.13);
     expect(q[CH.RE]).toBe(0);
     const t = Math.min(m.release, n.release) + .01;
@@ -115,6 +118,7 @@ describe("individual reactions to a serious incident", () => {
     bearing(a, p, t, false); bearing(b, q, t, false);
     expect(Math.abs(p[CH.HY] + q[CH.HY])).toBeGreaterThan(.56);
     expect(m.other).toBe(b);
+    expect(m.offer).toBe(0);
     bearing(b, q, n.end + .1, false);
     expect(m.other).toBeNull();
     expect(n.other).toBeNull();

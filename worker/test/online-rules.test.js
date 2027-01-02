@@ -21,6 +21,8 @@ async function grid(rules, places, track = club) {
   return new OnlineWorld(sims, track, ROOM_REVISION, lanes.get(track), R.encodeRace(rules, places));
 }
 const rules = (style, laps, more) => ({ ...R.roomRules({ style, laps }), ...more });
+// As rooms were before version 2 of the rules: saved races and rooms that are open during an update
+const old = (style, laps, more) => { const { limits, tyres, ...rest } = rules(style, laps, more); return { ...rest, limits: "out", tyres: "medium", v: 1 }; };
 
 describe("the rules of a room", () => {
   it("writes one block for one set of rules and reads nothing else", () => {
@@ -28,17 +30,23 @@ describe("the rules of a room", () => {
     for (const style of Object.keys(STYLES)) for (const laps of [1, 3, R.MAX_ROOM_LAPS])
       for (const wear of ["off", "matched", "real"]) for (const damage of ["off", "light", "real"])
         for (const order of ["random", "joined", "reversed"]) for (const pits of ["free", "stop1", "stop3"]) for (const help of ["own", "normal", "pro"]) {
-          const book = { style, laps, wear, damage, order, pits, help }, text = R.encodeRules(book);
+          const book = { style, laps, wear, damage, order, pits, help, limits: ["free", "time", "out"][seen.size % 3], tyres: ["medium", "free", "two"][(seen.size >> 2) % 3] }, text = R.encodeRules(book);
           expect(R.decodeRules(text)).toEqual(book);
           seen.add(text);
         }
     expect(seen.size).toBe(3 * 3 * 3 ** 5);
     const good = R.encodeRules(R.roomRules());
-    for (let i = 0; i < 16; i += 2) expect(R.decodeRules(good.slice(0, i) + "ff" + good.slice(i + 2)), "byte " + i / 2).toBeNull();
-    for (const bad of [good + "00", good.slice(2), good.toUpperCase().replace(/^01/, "0A"), "", null, undefined, 7, [good], " " + good, good.slice(0, 4) + "00" + good.slice(6)])
+    for (let i = 0; i < 20; i += 2) expect(R.decodeRules(good.slice(0, i) + "ff" + good.slice(i + 2)), "byte " + i / 2).toBeNull();
+    for (const bad of [good + "00", good.slice(2), good.toUpperCase().replace(/^02/, "0A"), "", null, undefined, 7, [good], " " + good, good.slice(0, 4) + "00" + good.slice(6)])
       expect(R.decodeRules(bad)).toBeNull();
     for (const bad of [null, {}, { ...R.roomRules(), laps: 0 }, { ...R.roomRules(), laps: 2.5 }, { ...R.roomRules(), laps: R.MAX_ROOM_LAPS + 1 }, { ...R.roomRules(), damage: "none" }])
       expect(() => R.encodeRules(bad)).toThrow();
+    // Version 1, as it was written until 2 January 2027
+    const before = R.decodeRules("0101050102000100");
+    expect(before).toEqual({ style: "sport", laps: 5, wear: "matched", damage: "real", order: "random", pits: "stop1", help: "own", limits: "out", tyres: "medium", v: 1 });
+    expect(R.encodeRules(before)).toBe("0101050102000100");
+    expect(R.decodeRace("0101050102000100" + "0100", 2)).toEqual({ rules: before, grid: [1, 0] });
+    for (const bad of ["01011f0102000100", "0201050102000100", "010105010200010001"]) expect(R.decodeRules(bad)).toBeNull();
   });
 
   it("takes every seat to one place on the grid, and refuses a grid that does not", () => {
@@ -61,24 +69,25 @@ describe("the rules of a room", () => {
   });
 
   it("takes its styles and words from the rulebook and its limits from the numbers in the documentation", () => {
-    expect(R.styleRules("arcade")).toMatchObject({ wear: "off", damage: "light", pits: "free", help: "own" });
-    expect(R.styleRules("gp")).toMatchObject({ wear: "real", damage: "real", pits: "stop1" });
-    for (const style of Object.keys(STYLES)) expect(R.encodeRules({ style, laps: 3, ...R.styleRules(style) })).toMatch(/^01/);
+    expect(R.styleRules("arcade")).toMatchObject({ wear: "off", damage: "light", pits: "free", help: "own", limits: "free", tyres: "free" });
+    expect(R.styleRules("gp")).toMatchObject({ wear: "real", damage: "real", pits: "free", limits: "time", tyres: "two" });
+    for (const style of Object.keys(STYLES)) expect(R.encodeRules({ style, laps: 3, ...R.styleRules(style) })).toMatch(/^02/);
     expect(R.ROOM_RULES.wear[1]).toBe(RULES.wear[1]);
     expect(R.roomName(rules("sport", 3))).toBe("Sport");
     expect(R.roomName(rules("sport", 3, { damage: "light" }))).toBe("Sport, 1 change");
     expect(R.roomLines(rules("sport", 10, { damage: "light" })).map((x) => x.slice(1).join("|"))).toEqual([
-      "Length|10 laps|false", "Tyre wear|Scaled|false", "Damage|Light|true", "Grid|Mixed|false", "Pit stops|Free|false", "Driving help|Your own|false"]);
+      "Length|10 laps|false", "Tyre wear|Scaled|false", "Damage|Light|true", "Grid|Mixed|false", "Pit stops|Free|false", "Driving help|Your own|false", "Leaving the track|5 s each|false", "Tyres|Free choice|false"]);
     // A race without room for a stop, and a circuit without tyre life, do not show the rule at all
-    expect(R.roomLines(rules("gp", 3), { life: false }).map((x) => x[0])).toEqual(["laps", "damage", "order", "help"]);
+    expect(R.roomLines(rules("gp", 3), { life: false }).map((x) => x[0])).toEqual(["laps", "damage", "order", "help", "limits", "tyres"]);
     expect([1, 3, 4, 7, 10].map((laps) => R.stopsOf(rules("gp", laps, { pits: "stop3" })))).toEqual([0, 0, 1, 2, 3]);
     expect(R.stopsOf(rules("gp", 10), false)).toBe(0);
-    expect(R.lengthsFor(90_000).map((x) => x[0])).toEqual([1, 3, 5, 10]);
-    expect(R.lengthsFor(60_000).at(-1)).toEqual([15, "15 min, 15 laps"]);
-    expect(R.lengthsFor(31_000).at(-1)[0]).toBe(29);
+    expect(R.lengthsFor(90_000).map((x) => x[0])).toEqual([1, 3, 5, 10, 20]);
+    expect(R.lengthsFor(60_000).slice(-2)).toEqual([[15, "15 min, 15 laps"], [30, "30 min, 30 laps"]]);
+    expect(R.lengthsFor(31_000).at(-1)[0]).toBe(58);
     expect(R.lengthsFor(20_000).at(-1)[0]).toBe(R.MAX_ROOM_LAPS);
-    expect(R.lengthsFor(106_000).map((x) => x[0])).toEqual([1, 3, 5, 8]);
-    expect([1, 3, 6, 7, 30].map((n) => R.ruleTicks(n) / 400)).toEqual([180, 540, 1080, 1200, 1200]);
+    expect(R.lengthsFor(106_000).map((x) => x[0])).toEqual([1, 3, 5, 8, 10, 16]);
+    expect([1, 3, 6, 7, 30].map((laps) => R.ruleTicks({ laps, v: 1 }) / 400)).toEqual([180, 540, 1080, 1200, 1200]);
+    expect([1, 3, 13, 14, 60].map((laps) => R.ruleTicks({ laps }) / 400)).toEqual([180, 540, 2340, 2400, 2400]);
     expect(raceTicks(MULTI_REVISION)).toBe(72000);
     expect(raceTicks(MULTI_THREE_LAP_REVISION)).toBe(216000);
     expect(lapsOf(R.MAX_ROOM_LAPS)).toBe(R.MAX_ROOM_LAPS);
@@ -169,7 +178,7 @@ describe("one race on several computers", () => {
   }, 30000);
 
   it("counts a stop in the box, the same in prediction and confirmed race", async () => {
-    const book = rules("gp", 5), worlds = [await grid(book, [0, 1]), await grid(book, [0, 1])], lane = lanes.get(club), box = lane.playerBox;
+    const book = rules("gp", 5, { pits: "stop1" }), worlds = [await grid(book, [0, 1]), await grid(book, [0, 1])], lane = lanes.get(club), box = lane.playerBox;
     for (const w of worlds) {
       const y = w.states[0].pos[1] + .2, at = (k) => lane.base[k] + box.along * lane.th0[k] + box.zOff * lane.fwdOut[k];
       w.sims[0].setGridPose(at(0), y, at(2), Math.atan2(lane.th0[0], lane.th0[2]));
@@ -183,8 +192,8 @@ describe("one race on several computers", () => {
     expect(b.stamp()).toBe(a.stamp());
   }, 30000);
 
-  it("gives the flag 30 s later for a missing stop, and the one who stopped wins", async () => {
-    const book = rules("gp", 5);
+  it("version 1: gives the flag 30 s later for a missing stop, and the one who stopped wins", async () => {
+    const book = old("gp", 5, { pits: "stop1" });
     const play = async (stopped) => {
       const w = await grid(book, [0, 1]), predicted = await grid(book, [0, 1]), drivers = w.sims.map((sim, i) => pilot(club, sim, i * 1600));
       w.completedLaps.fill(4);
@@ -242,7 +251,7 @@ describe("the referee of a room with rules", () => {
     expect(h.send("ann", { t: "rules", rules: light })).toBe(true);
     for (const id of ["ann", "bob"]) expect(h.last(id, "lobby")).toMatchObject({ rules: light, laps: 5 });
     expect(h.last("bob", "lobby").seats[1].ready).toBe(false); // agreed to other rules
-    for (const bad of ["", light + "00", light.slice(0, 4) + "ff" + light.slice(6), 5, null]) expect(h.send("ann", { t: "rules", rules: bad })).toBeUndefined();
+    for (const bad of ["", light + "00", light.slice(0, 4) + "ff" + light.slice(6), light.slice(0, 16), 5, null]) expect(h.send("ann", { t: "rules", rules: bad })).toBeUndefined();
     h.send("ann", { t: "laps", laps: 1 });
     expect(h.last("bob", "lobby")).toMatchObject({ rules: light, laps: 5 });
     h.join("cat", "ann");
@@ -321,11 +330,11 @@ describe("the referee of a room with rules", () => {
   it("stays as long as the race may take, and the link stays good", () => {
     const h = hall();
     h.create("ann", { rules: R.encodeRules(rules("gp", 15)) }); h.join("bob", "ann");
-    expect(h.core.lifetimeMs).toBe(26 * 60_000);
+    expect(h.core.lifetimeMs).toBe(46 * 60_000);
     h.at(ROOM_MAX_LIFETIME_MS - 1000);
     h.send("ann", { t: "start" });
-    expect(h.core.exportSnapshot()).toMatchObject({ maxGroups: 48000 });
-    expect(h.core.exportSnapshot().inviteUntil).toBe(1000 + ROOM_MAX_LIFETIME_MS - 1000 + 26 * 60_000);
+    expect(h.core.exportSnapshot()).toMatchObject({ maxGroups: 96000 });
+    expect(h.core.exportSnapshot().inviteUntil).toBe(1000 + ROOM_MAX_LIFETIME_MS - 1000 + 46 * 60_000);
     const plain = hall();
     plain.create("old", { laps: 3, v: undefined });
     expect(plain.core.lifetimeMs).toBe(ROOM_MAX_LIFETIME_MS);
