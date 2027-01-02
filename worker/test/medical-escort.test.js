@@ -152,12 +152,12 @@ it.each([
     expect(M.k).toBe(walk);
     expect(M.m.props.helmet.on && M.m.props.helmet.f === AT.HEAD).toBe(true);
     if (HURT[condition].leg) {
-      // At GP #100 the route rises by 25 cm. A stale footprint used to
-      // pull the bent knee and boot through the road as the group climbed.
+      // At GP #100 the route rises by 25 cm: a stale footprint used to pull the boot through the road as the group climbed.
+      // The hurt foot takes a short step of its own now. Held up behind him it left both boots in the air whenever the sound leg swung.
       const m = M.m, side = HURT[condition].leg - 1;
-      const raised = surface(m.body, side, "boot");
-      expect(raised.length).toBeGreaterThan(30);
-      expect(Math.min(...raised.map(([x, y, z]) => y - m.ground(x, z)))).toBeGreaterThan(.035);
+      const low = [side, 1 - side].map(k => { const boot = surface(m.body, k, "boot"); expect(boot.length).toBeGreaterThan(30); return Math.min(...boot.map(([x, y, z]) => y - m.ground(x, z))); });
+      expect(Math.min(...low)).toBeGreaterThan(-.03);
+      expect(Math.min(...low)).toBeLessThan(.025);
       expect(m.body.pelvis[1] - m.ground(m.x, m.z)).toBeGreaterThan(.89);
     }
     if (M.m.speed > .45) moving++;
