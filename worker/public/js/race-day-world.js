@@ -6889,7 +6889,8 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
     const visitor = (x, z, yaw, clip, prop, scale = 1, level = .76) => C.batch.add({
       pos: [fair.x + x * fair.c + z * fair.s, fair.high + level, fair.z - x * fair.s + z * fair.c],
       yaw: fair.yaw + yaw, clip, prop, scale, turns: true, stays: true, look: .34,
-      seed: R(), react: .8,
+      // Reactions occupy whole bits above the sleeve and prop indices.
+      seed: R(), react: prop ? 2 : 1,
       ...((clip === "deskClerk" || clip === "deskHost") && {
         shirt: clip === "deskHost" ? weekend.accent : weekend.body, pants: weekend.ink,
         apron: clip === "deskClerk", hat: V_CAP, bare: 0, react: 0,
@@ -6907,8 +6908,12 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
     visitor(-.57, -4.04, .48, "queue", 0);
     visitor(2.49, -4.12, 1.53, "queue", 0);
     visitor(1.37, -4.01, 1.25, "chat", 0);
-    for (const { x, z, i, high, side, picnic } of fair.pitches) {
+    for (const { x, z, i, high, side, picnic, type } of fair.pitches) {
       const deck = high - fair.high + .123;
+      if (type === "water") {
+        visitor(x-.48*side, z+.32*side, side*1.57, "idle", P_CUP, .98, deck);
+        continue;
+      }
       if (picnic) {
         const group = picnicSeats(weekend.phase);
         for (const [j, place] of group.entries()) {

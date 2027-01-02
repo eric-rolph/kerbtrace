@@ -91,14 +91,16 @@ export function deckParty(pitch, seat, row) {
 const css = hex => "#" + hex.toString(16).padStart(6, "0");
 export function printWeekend(g, width, height, style, venueName) {
   const { region, accent, ink, linen, body } = style;
-  const tile = width / 3, band = height / 4;
+  const tile = width / 3, band = height / 6;
   const place = String(venueName || "KERBTRACE").toUpperCase().replace(/\s+(CIRCUIT|RACEWAY|PARK|RING)$/, "");
   const neighbours = {
     moab: ["MESA", "CANYON"], alpine: ["SUMMIT", "RIDGE"], club: ["CLUB", "PADDOCK"],
     street: ["CENTRAL", "SKYLINE"], eifel: ["FOREST", "VALLEY"],
   }[region];
+  const snack = { moab:"MESA GRILL", alpine:"HOT PRETZELS", eifel:"FOREST GRILL", street:"STREET FOOD", club:"SNACKS" }[region];
   const words = [place, "KERBTRACE", "RACE WEEKEND", "FAN VILLAGE", "TICKETS", "MIDWAY",
-    neighbours[0], neighbours[1], "SUPPORTERS", "GO GO GO!", "FULL SEND", "KERBTRACE"];
+    neighbours[0], neighbours[1], "SUPPORTERS", "GO GO GO!", "FULL SEND", "KERBTRACE",
+    snack, "FAN SHOP", "WATER REFILL", "WASTE", "RECYCLE", "RIDE ENTRY"];
   const polygon = (fill, points) => {
     g.fillStyle = css(fill); g.beginPath(); for (const [x, y] of points) g.lineTo(x, y); g.closePath(); g.fill();
   };
@@ -152,7 +154,7 @@ export function printWeekend(g, width, height, style, venueName) {
 // Read from the road (local -Z). The sewn upper edge stays on the
 // railing, the lower edge floats forward. Use narrow strips for folds.
 export function drape(vb, fr, cell, x, top, z, w, h, sag, reverse = false, kind = "rally") {
-  const u = cell % 3, v = 3 - Math.floor(cell / 3), n = sag ? 12 : 1;
+  const u = cell % 3, v = 5 - Math.floor(cell / 3), n = sag ? 12 : 1;
   const at = (t, a) => {
     const bow = Math.sin(Math.PI * t), fold = Math.sin(6 * Math.PI * t);
     return [x + (reverse ? 1 : -1) * (t - .5) * w, top - h * a - sag * bow * (.75 + .25 * a),
@@ -161,6 +163,6 @@ export function drape(vb, fr, cell, x, top, z, w, h, sag, reverse = false, kind 
   for (let i = 0; i < n; i++) {
     const a = i / n, b = (i + 1) / n;
     vb.quad(kind, fr, at(a, 1), at(b, 1), at(b, 0), at(a, 0), 0xffffff,
-      { rect: [(u + .009 + .982 * a) / 3, (v + .037) / 4, (u + .009 + .982 * b) / 3, (v + .963) / 4], both: true });
+      { rect: [(u + .009 + .982 * a) / 3, (v + .037) / 6, (u + .009 + .982 * b) / 3, (v + .963) / 6], both: true });
   }
 }

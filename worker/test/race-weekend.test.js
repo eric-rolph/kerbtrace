@@ -195,10 +195,11 @@ describe("touring fair", () => {
     material.dispose();
   });
 
-  it.each([["wheel", 16, 61], ["zipper", 12, 30]])(
+  it.each([["wheel", 16, 61], ["zipper", 12, 120]])(
     "keeps every %s pivot separated, clears the deck and closes the cycle", (kind, count, period) => {
       const m = fairMotion(kind), wheel = kind === "wheel";
       expect(m.count).toBe(count);
+      expect(m.angleAt(wheel ? 61 : 8)).toBeCloseTo(2 * Math.PI, 8);
       const seats = Array.from({ length: count }, () => ({})), last = {};
       let low = Infinity, gap = Infinity, spin = 0, speed = 0;
       for (let i = 0; i < count; i++) {
@@ -213,14 +214,19 @@ describe("touring fair", () => {
         speed = Math.max(speed, Math.hypot(p.x - last.x, p.y - last.y) * 60);
         const d = p.roll - last.roll;
         spin = Math.max(spin, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 60);
-        const bottom = (wheel ? 13.51 : 9.41) + p.y -
+        const bottom = (wheel ? 13.51 : 9.23) + p.y -
           (wheel ? 2.03 : .7) * Math.abs(Math.cos(p.roll)) - (wheel ? .95 : .66) * Math.abs(Math.sin(p.roll));
         low = Math.min(low, bottom);
         for (let k = 0; k < i; k++) gap = Math.min(gap, Math.hypot(p.x - seats[k].x, p.y - seats[k].y));
       }
       expect(gap).toBeGreaterThan(wheel ? 4 : 2.3);
       expect(spin).toBeLessThan(wheel ? .01 : 10);
-      expect(speed).toBeLessThan(wheel ? 1.1 : 9);
+      // The projecting arms sweep faster around the two return wheels.
+      expect(speed).toBeLessThan(wheel ? 1.1 : 9.55);
+      if (!wheel) {
+        expect(speed).toBeGreaterThan(9.45);
+        expect(spin).toBeGreaterThan(8);
+      }
       expect(low - .76).toBeGreaterThan(.21);
     });
 });

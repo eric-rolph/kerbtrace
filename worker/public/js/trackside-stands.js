@@ -1104,7 +1104,7 @@ export function buildVenues(parent, layout, { mats, glowMaterials, venueName, dr
   const fair = weekend.ride ? fairground(parent, layout, weekend, vb, venueBuilder,
     venueMaterial({ color: 0xffffff, envMapIntensity: 1.0 }, { ...wreck, dir: { value: Array.from({ length: WRECK_SLOTS }, () => new THREE.Vector4(0, 1, 0, 0)) } }, { steel: true }), led, midway) : null;
   const rally = venueMaterial({
-    map: draw.printPanel(1536, 512, (g, w, h) => printWeekend(g, w, h, weekend, venueName)),
+    map: draw.printPanel(1536, 768, (g, w, h) => printWeekend(g, w, h, weekend, venueName)),
     roughness: .86, metalness: 0,
   }, wreck, {});
   // The light boxes use the same print sheet as the cloth. Only the

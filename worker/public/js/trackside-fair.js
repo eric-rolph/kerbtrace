@@ -1,3 +1,4 @@
+import { rideLights } from "./ride-lights.js";
 import { drape } from "./race-weekend.js";
 import * as THREE from "../vendor/three.module.js";
 
@@ -41,29 +42,39 @@ function pitches(layout, site, style, groundAt) {
   const pitches = [], { x, z, c, s, walk } = site;
   const point = (a, b) => [x + a * c + b * s, z - a * s + b * c];
   const first = style.phase % 2 ? -1 : 1;
-  let stalls = 0, rest = false;
-  for (let i = 5; i + 2 < walk.length && stalls < 2; i += 2) {
-    let opposite = false;
+  // Leave room for the customer as well as the vendor. A drinks
+  // station has no service staff or back room so it will fit on a
+  // smaller apron. Keep the four kinds of pitch in the same cluster.
+  function place(i, side, type) {
     const [a, b, level] = walk[i];
-    for (const side of [first, -first]) {
-      if (opposite && rest) break;
-      const [px, pz] = point(a + side * 4.46, b);
-      if (!layout.clearOfTrack(px, pz, 21) || !layout.clearOfBuildings(px, pz, 4.6) ||
-          !layout.clearOfProps(px, pz, 4.6) || layout.land?.nearPath?.(px, pz, 4.6) ||
-          layout.land?.inSight?.(px, pz, 4.6) ||
-          !apron(layout, { x:px, z:pz, c, s, width:3.43, depth:2.17 })) continue;
-      let high = -Infinity, low = Infinity;
-      for (const u of [1.36, 2.7, 4.3, 5.72, 7.49]) for (const v of [-1.88, 0, 1.88]) {
-        const y = groundAt(...point(a + side * u, b + v));
-        high = Math.max(high, y); low = Math.min(low, y);
-      }
-      if (!(high - low < .28) || Math.abs(level - high) > .18) continue;
-      // A second clear pitch across the aisle becomes a rest stop.
-      pitches.push({ x:a + side * 5.83, z:b, side, high, low, i, picnic: opposite });
-      if (opposite) rest = true;
-      else { stalls++; opposite = true; }
+    const small = type === "water";
+    const reach = small ? 3.20 : 4.46, width = small ? 2.08 : 3.43, depth = small ? 1.68 : 2.17;
+    const [px,pz] = point(a + side * reach,b), r = Math.hypot(width,depth) + .55;
+    if (!layout.clearOfTrack(px,pz,21) || !layout.clearOfBuildings(px,pz,r) ||
+        !layout.clearOfProps(px,pz,r) || layout.land?.nearPath?.(px,pz,r) ||
+        layout.land?.inSight?.(px,pz,r) || !apron(layout,{ x:px, z:pz, c, s, width, depth })) return false;
+    let high = -Infinity, low = Infinity;
+    const edge = small ? 1.48 : 1.88;
+    for (const u of [1.36,reach-width*.5,reach,reach+width*.5,reach+width-.36]) for (const v of [-edge,0,edge]) {
+      const y = groundAt(...point(a + side * u,b + v));
+      high = Math.max(high,y);
+      low = Math.min(low,y);
     }
-    if (opposite) i += 9;
+    if (!(high-low < .28) || Math.abs(level-high) > .18) return false;
+    pitches.push({ x:a+side*(small ? 3.96 : 5.83), z:b, side, high, low, i, type, picnic:type==="shade" });
+    return true;
+  }
+  let food = false, shade = false, shop = false, water = false;
+  for (let i=5; i+2<walk.length; i++) {
+    const before = pitches.length;
+    for (const side of [first,-first]) {
+      if (!food && place(i,side,"food")) food = true;
+      else if (food && !shade && place(i,side,"shade")) shade = true;
+      else if (food && !water && place(i,side,"water")) water = true;
+      else if (food && shade && !shop && i < 24 && place(i,side,"shop")) shop = true;
+    }
+    if (water && shop) break;
+    if (pitches.length > before) i += 4;
   }
   return pitches;
 }
@@ -77,7 +88,6 @@ export function fairSite(layout, style, groundAt = layout.sampleGroundHeight) {
   if (!style.ride || !layout.raceDaySites?.fanZones?.length) return null;
   const width = style.ride === "wheel" ? 12.8 : 10.7, depth = 6.4;
   const fans = layout.raceDaySites.fanZones;
-  let fallback = null;
   for (const dist of [24, 29, 34, 39, 45, 51]) {
     for (let k = 0; k < fans.length; k++) {
       const f = fans[(k + style.phase) % fans.length];
@@ -97,22 +107,27 @@ export function fairSite(layout, style, groundAt = layout.sampleGroundHeight) {
         const site = { x, z, c, s, yaw, width, depth, low, high, pos: [x, high, z], kind: style.ride };
         if (!bad && apron(layout, site)) {
           site.walk = approach(layout, site, skew, dist, groundAt);
-          if (site.walk.length >= 10 || site.walk.length >= 5 && dist === 24) return findPitch(layout, site, style, groundAt);
-          if (site.walk.length >= 5 && (!fallback || fallback.walk.length < site.walk.length)) fallback = site;
+          if (site.walk.length >= 5) return findPitch(layout, site, style, groundAt);
         }
       }
     }
   }
-  return findPitch(layout, fallback, style, groundAt);
+  return null;
 }
 
 // The wheel hangs its cars from the rim. The second ride runs a cable
 // round two return sheaves on a turning boom. Each car has an independent
 // bearing. All angles are in the plane of the ride, in radians.
-const TAU = 2 * Math.PI, RIM = 10.45, HALF = 5.80, SHEAVE = 1.45;
-const LOOP = 4 * HALF + TAU * SHEAVE;
+// The cable pulls a two-roller carriage. On an end wheel the leading
+// roller turns before the trailing one, sweeping the bearing out along
+// an arc. Taking the normal of a single point would give an instant
+// sideways velocity change every time a car entered a bend.
+const TAU = 2 * Math.PI, RIM = 10.45, HALF = 5.34, SHEAVE = 1.005;
+const LOOP = 4 * HALF + TAU * SHEAVE, TRUCK = .43, ARM = 1.11;
+const BOOM = 8, CABLE = 15, CYCLE = 120, PIN_HEIGHT = 9.23;
 function chainAt(d, out) {
   const run = HALF * 2, arc = Math.PI * SHEAVE;
+  d -= Math.floor(d / LOOP) * LOOP;
   if (d < run) { out.x = d - HALF; out.y = -SHEAVE; }
   else if (d < run + arc) {
     const a = (d - run) / SHEAVE;
@@ -126,27 +141,30 @@ function chainAt(d, out) {
 }
 
 function pivot(i, time, out) {
-  const phase = i / 12 + time / 7.5;
-  chainAt((phase - Math.floor(phase)) * LOOP, out);
-  const angle = time * TAU / 10, s = Math.sin(angle), c = Math.cos(angle);
-  const x = out.x, y = out.y;
+  const d = (i / 12 + time / CABLE) * LOOP;
+  chainAt(d - TRUCK, out);
+  const ax = out.x, ay = out.y;
+  chainAt(d + TRUCK, out);
+  const dx = out.x - ax, dy = out.y - ay, inv = 1 / Math.sqrt(dx*dx + dy*dy);
+  const x = (ax + out.x) / 2 + ARM * dy * inv, y = (ay + out.y) / 2 - ARM * dx * inv;
+  const angle = time * TAU / BOOM, s = Math.sin(angle), c = Math.cos(angle);
   out.x = c * x - s * y; out.y = s * x + c * y;
+  out.arm = angle + Math.atan2(dy, dx);
 }
 
-// Integrate the suspended cage under gravity and the acceleration of
-// its moving pin. Take the last loop after the swing settles. The path
-// repeats every 30 s. Neighbouring cars follow that same path with time
-// offsets, so only four independent solutions are needed.
+// Fixed-step pendulum driven by the pin's acceleration. In 40 s
+// the boom turns five times and the cable advances by 32 cars. The
+// four distinct tracks therefore cover all twelve suspended seats.
 function cageSwing(i) {
-  const rate = 60, dt = 1 / rate, n = 30 * rate, sample = new Float32Array(n + 1);
+  const rate = 60, dt = 1 / rate, n = CYCLE * rate, sample = new Float32Array(n + 1);
   let angle = 0, spin = 0;
   const a = {}, p = {}, b = {};
   pivot(i, -dt, a); pivot(i, 0, p);
-  for (let k = 0; k < n * 3; k++) {
+  for (let k = 0; k < n * 2; k++) {
     pivot(i, (k + 1) * dt, b);
     const ax = (a.x - p.x * 2 + b.x) * rate * rate;
     const ay = (a.y - p.y * 2 + b.y) * rate * rate;
-    if (k >= n * 2) sample[k - n * 2] = angle;
+    if (k >= n) sample[k - n] = angle;
     const torque = -(9.81 + ay) * Math.sin(angle) - ax * Math.cos(angle);
     spin += (torque / .61 - spin * 1.88) * dt;
     angle += spin * dt;
@@ -159,7 +177,7 @@ function cageSwing(i) {
 export function fairMotion(kind) {
   const wheel = kind === "wheel", count = wheel ? 16 : 12;
   const swings = wheel ? null : Array.from({ length: 4 }, (_, i) => cageSwing(i));
-  const angleAt = t => t * TAU / (wheel ? 61 : 10);
+  const angleAt = t => t * TAU / (wheel ? 61 : BOOM);
   function seat(i, time, out) {
     if (wheel) {
       const phase = i * TAU / count + angleAt(time);
@@ -168,8 +186,8 @@ export function fairMotion(kind) {
       out.roll = Math.atan2(out.x * omega2, 9.81 - out.y * omega2);
     } else {
       pivot(i, time, out);
-      const swing = swings[i % 4], t = time + Math.floor(i / 4) * 10;
-      const u = (t - 30 * Math.floor(t / 30)) * 60, k = Math.min(swing.length - 2, Math.floor(u));
+      const swing = swings[i % 4], t = time - Math.floor(i / 4) * 40;
+      const u = (t - CYCLE * Math.floor(t / CYCLE)) * 60, k = Math.min(swing.length - 2, Math.floor(u));
       out.roll = swing[k] + (swing[k + 1] - swing[k]) * (u - k);
     }
     return out;
@@ -180,20 +198,122 @@ export function fairMotion(kind) {
 // Merge static pieces with the rest of the grounds. Only the rotor,
 // its lamps and instanced cars and riders move.
 const LOCAL = { o: [0, 0, 0], r: [1, 0], f: [0, 1] }, ZINC = 0xc4cdd0, STEEL = 0x596671;
-function fixtures(vb, fr) {
-  const beam = (a, b, r, colour, sides = 5) => vb.bar("steel", fr, ...a, ...b, r, colour, { sides, metal: colour === ZINC ? 1 : 0 });
-  const box = (x, y, z, w, h, d, colour, opts) => vb.box("steel", fr, x, y, z, w, h, d, colour, opts);
+function fixtures(vb, fr, kind = "steel") {
+  const beam = (a, b, r, colour, sides = 5) => {
+    if (fr !== LOCAL && sides===5 && r<=.045) { r *= 1.13; sides=3; }
+    vb.bar(kind,fr,...a,...b,r,colour,{ sides, metal:colour===ZINC ? 1 : 0 });
+  };
+  const box = (x, y, z, w, h, d, colour, opts) => vb.box(kind, fr, x, y, z, w, h, d, colour, opts);
   const bulb = (x, y, z, w, h, d) => {
-    if (w > .20) return vb.box("led", fr, x, y, z, w, h, d, 0xfff6dc);
-    const r = w * .39;
-    vb.tube("led", fr, [
-      [x, y-r, z, r*.46, d*.19], [x, y, z, r, d*.46], [x, y+r, z, r*.46, d*.19],
-    ], 0xfff6dc, { sides: 6 });
+    if (w > .20) return vb.box("led", fr, x, y, z, w, h, d, 0xfff6dc,{faces:"xXYzZ"});
+    // Lenses on the festoons are only a few pixels wide in a stand
+    // view. A faceted bead has a silhouette overhead and from below.
+    const r = w*.405, up = [x,y+r,z], down = [x,y-r,z];
+    const edge = [[x+r,y,z],[x,y,z+d*.433],[x-r,y,z],[x,y,z-d*.433]];
+    for (let i=0;i<4;i++) {
+      const p=edge[i], q=edge[(i+1)%4];
+      vb.quad("led",fr,up,q,p,up,0xfff6dc);
+      vb.quad("led",fr,down,p,q,down,0xfff6dc);
+    }
   };
   return { box, beam, bulb };
 }
 
-function baseWorks(vb, fr, site, style, h, wheel) {
+// An arched fascia, lettering and two runs of bulbs on the fixed
+// tower. The operator's view of the loading gates stays open below.
+function marquee(vb,fr,h,lamp) {
+  const { beam } = fixtures(vb,fr);
+  const front = -2.46, width = 3.22;
+  const at = (x,y,z) => [-x,4.16+y-.063*x*x,z];
+  for (const x of [-2.63,-1.84,1.84,2.63]) {
+    beam([Math.sign(x)*.61,5.19,-1.63],at(x,.22,front+.13),.052,ZINC);
+    beam([Math.sign(x)*.69,3.12,-1.63],at(x,.14,front+.14),.043,ZINC);
+  }
+  for (let i=0;i<16;i++) {
+    const x = width*(i/8-1), y = x+width/8;
+    function strip(a,b,z,w,color) {
+      vb.quad("steel",fr,at(x,a,z),at(y,a,z),at(y,b,w),at(x,b,w),color,{both:true});
+    }
+    strip(-.18,1.05,front,front,0x271237);
+    for (const edge of [-.18,1.05]) strip(edge,edge,front,front+.165,0xfbd753);
+    strip(-.35,-.18,front,front,0xbb205c);
+    for (let j=0;j<4;j++) {
+      const t=(i+j/4)/16, p=at(width*(2*t-1),-.263,front-.027);
+      lamp(p[0],p[1]-h,p[2],.043,2,t,1);
+    }
+  }
+  // Hand-laid channel letters. Adjacent strokes share the joint bulb.
+  const loop = [[0,0],[0,.86],[.47,.86],[.58,.75],[.58,.54],[.47,.43],[0,.43]];
+  const paths = [
+    [[[0,.86],[.62,.86],[0,0],[.65,0]]],
+    [[[.27,.86],[.27,0]]],
+    [loop], [loop],
+    [[[.59,.86],[0,.86],[0,0],[.59,0]], [[0,.43],[.476,.43]]],
+    [loop,[[.27,.43],[.62,0]]],
+  ];
+  const left = [-2.836,-1.96,-1.177,-.185,.804,1.796];
+  paths.forEach((letter,i) => {
+    const spot = ([x,y]) => at(left[i]+x*1.126+y*.225,y,front-.091);
+    for (const line of letter) {
+      for (let j=1;j<line.length;j++) {
+        const a = spot(line[j-1]), b = spot(line[j]);
+        beam(a,b,.109, i%2 ? 0xe94889 : 0x42c8df, 6);
+        const count = Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/.123);
+        for (let k = j===1 ? 0 : 1; k<=count; k++) {
+          const x = a[0]+(b[0]-a[0])*k/count;
+          lamp(x,a[1]+(b[1]-a[1])*k/count-h,front-.216,.052,2,.5-x/6,i%2);
+        }
+      }
+    }
+  });
+}
+
+// Shallow colour-matched skins on both faces of the portable tower.
+// The back stays leave the loading space clear under the bottom pair.
+function tower(vb, fr, h, lamp) {
+  marquee(vb,fr,h,lamp);
+  const { box, beam } = fixtures(vb,fr), lime = 0x7ac92d, plum = 0xb11c69;
+  // Leave a clear channel between the sign and the trailer for the
+  // pair of tubs that come down together at the bottom of the run.
+  box(0,1.04,3.03,2.27,.52,3.59,STEEL);
+  for (const side of [-1,1]) {
+    const x = side * .93;
+    box(x,.98,3.03,.19,.37,3.54,lime);
+    beam([side*4.64,1.02,4.57], [side*.5,h-.24,1.73], .112, ZINC, 7);
+    beam([side*4.64,1.02,4.57], [x,1.02,1.37], .103, STEEL);
+    beam([x,1.02,4.5], [x*.55,h,1.76], .14, lime, 6);
+    for (const z of [1.54,4.38]) {
+      beam([x,.78,z], [x,1.41,z],.15,ZINC,6);
+      box(x,.809,z,.54,.091,.52,STEEL);
+    }
+    const z = side * 1.612, top = side < 0 ? 5.12 : h;
+    const p = (dir,y) => [dir*(y === top ? .465 : .971),y,z];
+    vb.quad("steel",fr,p(-1,.79),p(1,.79),p(1,top),p(-1,top),side < 0 ? lime : plum,{both:true});
+    for (const dir of [-1,1]) {
+      beam(p(dir,.79), p(dir,top),.091,ZINC);
+      beam([dir*4.72,.846,z], [0,top-.22,z],.015,STEEL,4);
+      beam([dir*4.72,1.02,z], [dir*.87,1.02,z],.098,plum);
+      for (let i=0;i<5;i++) {
+        const t = i/6, u=(i+1)/6;
+        const at = t => [dir*(4.72-4.72*t), .846 + t*(top-1.066), z];
+        const a = at(t), b = at(u);
+        beam(a,b,.047,i%2?lime:plum,4);
+        if (side < 0) for (let k=0;k<8;k++)
+          lamp(a[0]+(b[0]-a[0])*k/8,a[1]-h+(b[1]-a[1])*k/8,z-.06,.041,4,t+k/48,dir);
+      }
+    }
+    if (side>0) beam([0,h,z-.23],[0,h,z+.23],.403,lime,12);
+    for (let i=0;i<(side < 0 ? 3 : 7);i++) for (const dir of [-1,1]) {
+      const y = 2.28+i*.93;
+      beam([0,y,z+side*.038],[dir*.46,y-.47,z+side*.038],.066,plum,4);
+      for (let k=0;k<6;k++) lamp(dir*(k+.5)*.077,y-h-(k+.5)*.078,z+side*.108,.046,4,i/5,0,side);
+    }
+  }
+  beam([0,h,-.96], [0,h,1.96], .327, STEEL, 12);
+  beam([0,h,1.79], [0,h,2.06], .244, ZINC, 10);
+}
+
+function baseWorks(vb, fr, site, style, h, wheel, lamp) {
   const { box, beam, bulb } = fixtures(vb, fr), { body, accent, linen, ink } = style;
   const half = site.width - .48, rise = site.high - site.low;
   box(0, .27 - rise / 2, 0, half * 2, .92 + rise, 9.9, 0x333c40);
@@ -201,11 +321,12 @@ function baseWorks(vb, fr, site, style, h, wheel) {
   // A deep skirt conceals the levelling jacks on the downhill side.
   for (let i = -4; i <= 4; i++) {
     const x = half * 2 * i / 9;
-    box(x, .27 - rise / 2, -4.965, half * 2 / 9 - .02, .79 + rise, .06, i % 2 ? body : ink);
-    box(x, .51, -5, half * 2 / 9 - .02, .14, .04, accent);
+    box(x, .27 - rise / 2, -4.965, half * 2 / 9 - .02, .79 + rise, .06, i % 2 ? body : ink,{faces:"xXyZ"});
+    box(x, .51, -5, half * 2 / 9 - .02, .14, .04, accent,{faces:"xXyYZ"});
   }
-  const spread = wheel ? 6.55 : 4.8;
-  for (const z of wheel ? [-1.96, 1.96] : [1.5, 2.6]) {
+  if (!wheel) tower(vb,fr,h,lamp);
+  const spread = 6.55;
+  if (wheel) for (const z of [-1.96, 1.96]) {
     for (const side of [-1, 1]) {
       const x = side * spread;
       box(x, .90, z, 1.4, .32, 1, ink);
@@ -217,15 +338,16 @@ function baseWorks(vb, fr, site, style, h, wheel) {
         beam([x * t, h + (.95 - h) * t, z], [x * t + side * .78 * (1 - t), h - .05 + (1 - h) * t, z], .057, body);
       }
     }
-    beam([-spread, 1.43, z], [spread, 1.43, z], .13, body);
+    if (z > 0) beam([-spread, 1.43, z], [spread, 1.43, z], .13, body);
+    else for (const side of [-1,1]) beam([side * spread,1.43,z], [side * 1.38,1.43,z], .13,body);
   }
-  beam([0, h, wheel ? -2.23 : -.35], [0, h, wheel ? 2.23 : 2.88], .44, ink, 12);
+  if (wheel) beam([0,h,-2.23],[0,h,2.23],.44,ink,12);
   // Stop the public at the platform front. Two gated runs to the
   // stairs, a ticket hut, and a separate service rail at the back.
   function rail(x, end, z) {
     for (const y of [1.16, 1.83]) beam([x, y, z], [end, y, z], .042, ZINC);
     const n = Math.ceil((end - x) / 1.25);
-    for (let k = 0; k <= n; k++) box(x + (end - x) * k / n, 1.28, z, .07, 1.08, .07, ink);
+    for (let k = 0; k <= n; k++) box(x + (end - x) * k / n, 1.28, z, .07, 1.08, .07, ink, {faces:"xXzZ"});
   }
   rail(-half, half, 4.89);
   const hut = 4.5;
@@ -243,18 +365,18 @@ function baseWorks(vb, fr, site, style, h, wheel) {
     beam([x, .81, -4.62], [x, 4.39, -4.62], .06, ZINC);
     beam([x, 4.29, -4.62], [x-side*.79, 4.29, -4.62], .044, ZINC);
     for (const arm of [.23, .65]) {
-      box(x-side*arm, 4.21, -4.62, .378, .19, .39, ink);
+      box(x-side*arm, 4.21, -4.62, .378, .19, .39, ink,{faces:"xXyzZ"});
       box(x-side*arm, 4.13, -4.62, .31, .03, .34, ZINC);
       bulb(x-side*arm, 4.094, -4.62, .29, .048, .31);
     }
     for (const y of [1.16, 1.83]) beam([x, y, -4.86], [x, y, 4.89], .042, ZINC);
-    for (let i = -3; i <= 3; i++) box(x, 1.29, i * 1.34, .07, 1.07, .07, ink);
+    for (let i = -3; i <= 3; i++) box(x, 1.29, i * 1.34, .07, 1.07, .07, ink, {faces:"xXzZ"});
   }
   const drop = site.high - site.walk[0][2];
   const n = Math.ceil((.76 + drop) / .18);
   for (let k = 0; k < n; k++) {
     const y = .76 - (.76 + drop) * k / n;
-    box(-2.14, y - .102, -5.02 - k * 1.34 / n, 1.99, .204, 1.34 / n + .02, ZINC);
+    box(-2.14, y - .102, -5.02 - k * 1.34 / n, 1.99, .204, 1.34 / n + .02, ZINC,{faces:"xXyYZ"});
   }
   // A central banister separates arrivals and departures all the way
   // down to the walk. The gate is closed while the ride is turning.
@@ -264,7 +386,7 @@ function baseWorks(vb, fr, site, style, h, wheel) {
     box(x, 2.23, -4.88, .08, 2.95, .08, body);
   }
   beam([-.96, 1.76, -3.36], [.96, 1.76, -3.36], .052, accent);
-  for (let i = -5; i <= 5; i++) box(i * .157, 1.39, -3.36, .05, .74, .05, ZINC);
+  for (let i = -5; i <= 5; i++) box(i * .157, 1.39, -3.36, .05, .74, .05, ZINC, {faces:"xXzZ"});
   box(-2.14, 3.48, -4.89, 2.26, .55, .16, ink);
   for (const dir of [-1, 1]) {
     const x = -2.14 + dir * .507, y = 3.48;
@@ -300,8 +422,8 @@ function baseWorks(vb, fr, site, style, h, wheel) {
   for (let i = 0; i < 6; i++) box(-5.9 + i * .18, 1.22, -2.51, .10, .38, .04, STEEL);
 }
 
-function bigWheel(vb, style) {
-  const { beam, bulb } = fixtures(vb, LOCAL), { linen, body, ink, accent } = style;
+function bigWheel(vb, style, lamp) {
+  const { beam } = fixtures(vb, LOCAL), { linen, body, ink, accent } = style;
   const tip = (a, r, z) => [Math.cos(a) * r, Math.sin(a) * r, z];
   for (const side of [-1, 1]) {
     const z = side * 1.28;
@@ -317,33 +439,91 @@ function bigWheel(vb, style) {
       beam(tip(a, 2.04, z), tip(mid, 3.88, z), .092, accent);
       beam(tip(mid, 3.88, z), tip(b, 2.04, z), .092, accent);
       beam(tip(a, .65, z), tip(b, .65, z), .20, body);
-      for (const u of [.06, .28, .5, .72, .94]) {
-        bulb(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, z + side * .12, .125, .125, .095);
+      for (let j = 0; j < 23; j++) {
+        const u = j / 23;
+        lamp(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u,
+          z + side * .145, .077, 3, (i + u)/16, side, side);
       }
-      if (!(i % 2)) for (const r of [2, 4, 6, 8]) bulb(...tip(a, r, z + side * .09), .139, .139, .08);
+      for (let j = 0; j < 31; j++)
+        lamp(...tip(a,.9+j*.307,z+side*.106), .064, 4, j/31, i/8, side);
     }
   }
 }
 
-function boom(vb, style) {
-  const { beam, box, bulb } = fixtures(vb, LOCAL), { linen, body, accent, ink } = style;
-  box(0, 0, 0, HALF * 2.08, .52, .83, body);
+// The display sits outside the running gear. There is a return wheel
+// at each end and a rubber drive tyre bearing on the inside edge.
+function boom(vb, lamp) {
+  const { beam, box } = fixtures(vb, LOCAL);
+  const lime = 0x6ac62e, face = 0x13202f;
+  const z = -1.216;
   for (const side of [-1, 1]) {
-    beam([side * HALF, 0, -.36], [side * HALF, 0, .36], 1.27, ink, 18);
-    beam([side * HALF, 0, -.47], [side * HALF, 0, -.36], .51, accent, 12);
+    const hub = HALF * side;
+    beam([hub,0,-1.05], [hub,0,1.05], .122, ZINC, 8);
+    beam([hub,0,z-.029], [hub,0,z+.26], .222, lime, 10);
     const y = side * SHEAVE;
-    beam([-HALF, y, 0], [HALF, y, 0], .12, linen);
-    for (let i = 0; i < 10; i++) {
-      const x = HALF * (i / 5 - 1);
-      beam([x, i % 2 ? 0 : y, 0], [x + HALF / 5, i % 2 ? y : 0, 0], .097, body);
-      bulb(x, y, -.13, .50, .14, .08);
+    for (const rail of [-.924,.924]) {
+      beam([-HALF,y,rail], [HALF,y,rail], .038, 0x313a41);
+      beam([-HALF,y*.87,rail], [HALF,y*.87,rail], .066, lime);
+      for (let i = 0; i < 8; i++) {
+        const x = HALF * (i / 4 - 1);
+        beam([x,i % 2 ? 0 : y*.87,rail], [x+HALF/4,i % 2 ? y*.87 : 0,rail], .049, ZINC, 4);
+      }
+      const at = i => [side*(HALF+SHEAVE*Math.sin(i*Math.PI/12)), SHEAVE*Math.cos(i*Math.PI/12), rail];
+      for (let i = 0; i < 12; i++) beam(at(i), at(i+1), .047, lime, 4);
     }
-    for (let k = 0; k < 12; k++) {
-      const tip = a => [side * (HALF + SHEAVE * Math.sin(a)), SHEAVE * Math.cos(a), 0];
-      const p = tip(Math.PI * k / 12), q = tip(Math.PI * (k + 1) / 12);
-      beam(p, q, .14, linen);
-      bulb(p[0], p[1], -.13, .15, .15, .12);
+    for (const x of [-HALF, -HALF/2, 0, HALF/2, HALF]) beam([x,y*.87,-.92], [x,y*.87,.92], .053, lime, 4);
+    const tyre = side * (HALF - 1.13);
+    beam([tyre,.36,-1.21], [tyre,.36,-.93], .224, 0x222632, 10);
+    beam([tyre,.36,-1.24], [tyre,.36,-1.18], .095, ZINC, 7);
+    box(tyre,.36,-.75,.47,.42,.481,STEEL);
+    // Radial bulb strips on the face and narrow running lamps at the
+    // back. The two ends chase in opposite directions.
+    for (let i = 0; i < 12; i++) {
+      const a = i * TAU / 12, point = (r, a, w) => [hub + r * Math.cos(a), r * Math.sin(a), w];
+      beam(point(.15,a,z+.064), point(.97,a,z+.064), .065, ZINC, 4);
+      beam(point(.97,a,z+.064),point(.97,a+TAU/12,z+.064),.058,face,4);
+      beam(point(.782,a,1.049),point(.782,a+TAU/12,1.049),.04,face,4);
+      for (let j = 0; j < 7; j++) {
+        lamp(...point(.244+j*.107,a,z-.03), .044, 1, i/12, side);
+        const b = a + TAU*j/84;
+        lamp(...point(.975,b,z-.022),.032,1,i/12+j/84,-side);
+        if (j%2) lamp(...point(.782,b,1.088),.047,1,i/12+j/84,-side,1);
+      }
     }
+    // Inset double rows on either side of the central hub.
+    for (let i = 0; i < 4; i++) {
+      const x = i * 1.016 + .048;
+      for (const sign of [-1,1]) {
+        const at = (k,w,d) => [side * (x+k*.79+w), k*.795*sign, d];
+        const path = (w,d) => [at(0,-w,d),at(1,-w,d),at(1,w,d),at(0,w,d)];
+        vb.quad("steel", LOCAL, ...path(.242,z+.063), ZINC, { both:true });
+        vb.quad("steel", LOCAL, ...path(.20,z+.028), face, { both:true });
+        for (let k = 0; k < 10; k++) for (const lane of [-1,1])
+          lamp(...at((k+.6)/10, lane*.086, z-.018), .046, 0, i/3+lane*.035, sign);
+      }
+    }
+    for (let j = 0; j < 35; j++) lamp(-4.34+j*.255,y*.778,1.038,.04,0,Math.abs(j-17)/17,side,1);
+  }
+  beam([0,0,z-.095], [0,0,z+.19], .352, ZINC, 16);
+  for (let i = 0; i < 16; i++) {
+    for (const r of [.14,.246,.315]) lamp(r*Math.cos(i*TAU/16),r*Math.sin(i*TAU/16),z-.127,.038,1,i/16,1);
+  }
+}
+
+// The carrier straddles both rails. The suspension pin continues
+// through the cage, turning freely in the two outer bearings.
+function carrier(vb) {
+  const { beam, box } = fixtures(vb, LOCAL);
+  for (const side of [-1,1]) {
+    const z = side * .928;
+    for (const end of [-TRUCK,TRUCK]) {
+      beam([0,0,z], [end,ARM,z], .04, ZINC, 5);
+      beam([end,ARM,z-.077], [end,ARM,z+.077], .105, 0x273742, 7);
+      beam([end,ARM,z-.094], [end,ARM,z+.094], .058, ZINC, 6);
+    }
+    box(0,ARM,z+side*.081, TRUCK*2+.053,.127,.06, 0xc93669);
+    beam([0,0,z-side*.255], [0,0,z+side*.07], .09, STEEL, 7);
+    beam([0,0,z+side*.073], [0,0,z+side*.099], .071, ZINC, 7);
   }
 }
 
@@ -365,8 +545,8 @@ function passengers(vb, wheel, style, party) {
   const tones = [0xf4b790, 0xa66446, 0x86442c, 0xe8b380, 0xd49568, 0x8d5945];
   for (const side of photo ? [1] : [-1, 1]) {
     const k = 2 * party + (side > 0 ? 1 : 0);
-    const x = photo ? .156 : side * (wheel ? .31 : .253), y = bar - .20;
-    const skin = tones[k], cloth = shirts[k], z = wheel ? .02 : .17;
+    const x = photo ? .156 : side * (wheel ? .31 : .30), y = bar - .20;
+    const skin = tones[k], cloth = shirts[k], z = wheel ? .02 : .126;
     const h = [1, .96, .91, 1.06, 1.03, .98][k];
     // One pair turns inwards. Another watches the track below.
     const yaw = wheel ? (photo ? -.4 : (party ? .92 : -.52) * side) : .16 * side;
@@ -420,7 +600,15 @@ function passengers(vb, wheel, style, party) {
       beam([x+lean+hand*.135,y+.305*h,z-.044], elbow, .057, cloth);
       beam(elbow, grip, .04, skin);
       beam(grip, [grip[0],grip[1]-.051,grip[2]-.023], photo ? .03 : .047, skin);
-      if (!wheel) beam([x+hand*.131,y+.37*h,z+.01], [x+hand*.133,bar,post], .031, 0x22242d);
+      if (!wheel) {
+        // Bent knees behind the closing grille. The seat, both hands
+        // and the grab rail rotate together about the two bearings.
+        const knee = [x+hand*.086,y+.046,z-.322], ankle = [x+hand*.09,-.522,z-.349];
+        beam([x+hand*.081,y-.017,z-.047],knee,.076,0x303548,6);
+        beam(knee,ankle,.055,0x343f57,6);
+        box(ankle[0],-.536,ankle[2]-.04,.117,.08,.19,0x454852);
+        beam([x+hand*.131,y+.37*h,z+.01], [x+hand*.133,bar,post], .031, 0x22242d);
+      }
     }
   }
 }
@@ -429,8 +617,8 @@ function cabin(vb, wheel) {
   const { box, beam } = fixtures(vb, LOCAL);
   const shell = 0xffffff, frame = 0xb1c0ca, glass = 0x334d62;
   const post = wheel ? -.53 : -.28, bar = wheel ? -1.21 : .01;
-  beam([-.62, bar, post], [.62, bar, post], .031, frame);
   if (wheel) {
+    beam([-.62, bar, post], [.62, bar, post], .031, frame);
     for (const side of [-1, 1])
       beam([side*.61, bar, post], [side*.61, -1.42, post], .029, frame);
     // Half-height doors, a guard rail and open sides under a peaked hood.
@@ -461,18 +649,66 @@ function cabin(vb, wheel) {
       beam([0, 0, z * 1.04], [0, 0, z * 1.27], .122, STEEL);
     }
   } else {
-    // Pivot through the rear of the roll cage. Leave the front open
-    // enough for both the mesh grille and the shoulder bar to read.
-    beam([0, 0, .58], [0, 0, 1.48], .13, frame, 7);
-    box(0, -.55, 0, 1.24, .30, 1.2, shell);
-    box(0, .55, 0, 1.23, .19, 1.17, shell);
-    box(0, .03, .54, 1.21, .98, .18, glass);
-    box(0, .04, -.38, 1.22, .17, .13, frame);
-    for (const x of [-.585, .585]) {
-      box(x, 0, .08, .10, 1.02, 1.04, shell);
-      beam([x, .47, -.48], [x, -.5, -.62], .069, frame);
+    // Two-abreast curved steel tub, seen side-on from the midway.
+    // The enamel panels stop below the mesh, with a rolled edge
+    // running down each side of the opening and across the toe box.
+    const edge = [[-.44,.04],[-.407,.392],[-.29,.587],[-.122,.648],[.235,.643],
+      [.406,.53],[.511,.315],[.552,.024],[.553,-.513],[.441,-.706],
+      [.027,-.774],[-.294,-.673],[-.387,-.463],[-.44,.04]];
+    const at = (i,z) => [...edge[i],z];
+    for (let i = 0; i + 1 < edge.length; i++) {
+      if (i >= 7 || i < 2) vb.quad("steel",LOCAL,at(i,-.696),at(i,.696),at(i+1,.696),at(i+1,-.696),shell,{both:true});
+      for (const z of [-.714,.714]) {
+        beam(at(i,z), at(i+1,z), .024, frame, 5);
+        if (i >= 7 || i < 2) {
+          const hub = [0,0,z];
+          vb.quad("steel", LOCAL, hub,at(i,z),at(i+1,z),hub,shell,{both:true});
+        }
+      }
     }
-    for (let i = -3; i <= 3; i++) box(i * .143, .03, -.57, .033, .96, .044, STEEL);
+    for (const i of [1,2,3,4,5,6,7,8,9,10,11,12]) beam(at(i,-.72),at(i,.72),.025,frame);
+    // The hinged grille closes across the pair, curving over them.
+    for (let slot = -7; slot <= 7; slot++) {
+      const z = slot*.09;
+      for (const i of [1,2,3,4,5,6,7]) beam(at(i,z),at(i+1,z),.007,frame,3);
+      if (slot === 0 || Math.abs(slot) === 6) {
+        beam(at(9,z),at(10,z),.017,frame,4);
+        beam(at(10,z),at(11,z),.017,frame,4);
+      }
+    }
+    // Wires follow each fold in the top and front of the door.
+    for (let i=2;i<=6;i++) {
+      const n = Math.ceil(Math.hypot(edge[i][0]-edge[i+1][0],edge[i][1]-edge[i+1][1])/.087);
+      for (let j=1;j<n;j++) {
+        const x = edge[i][0]+(edge[i+1][0]-edge[i][0])*j/n;
+        const y = edge[i][1]+(edge[i+1][1]-edge[i][1])*j/n;
+        beam([x,y,-.704],[x,y,.704],.006,frame,3);
+      }
+    }
+    for (const z of [-.717,.717]) {
+      for (let i = 0; i < 7; i++) {
+        const x = -.336+i*.133;
+        beam([x,-.035,z],[x,[.49,.594,.632,.637,.637,.585,.426][i],z],.011,frame,4);
+      }
+      for (let i = 0; i < 4; i++) {
+        const y = i*.122;
+        beam([-.406,y,z],[.55-.022*i*i,y,z],.011,frame,4);
+      }
+      beam([0,0,z],[0,0,z*1.094],.126,STEEL,9);
+      beam([0,0,z*1.096],[0,0,z*1.126],.081,frame,8);
+      beam([-.368,-.49,z],[.522,-.49,z],.022,frame,4);
+      beam([-.395,-.38,z],[.522,-.38,z],.013,frame,4);
+      beam([.55,-.11,z-.03],[.55,-.11,z+.03],.062,frame,7);
+    }
+    for (const z of [-.30,.30]) {
+      box(-.185,-.286,z,.43,.13,.506,glass);
+      box(-.316,.035,z,.119,.598,.49,glass);
+      box(.31,-.611,z,.299,.078,.47,glass);
+    }
+    beam([.287,.01,-.695],[.287,.01,.695],.039,STEEL);
+    beam([.33,-.416,-.695],[.33,-.416,.695],.037,STEEL);
+    box(.547,-.18,0,.092,.14,.28,frame);
+    box(.571,-.18,0,.09,.09,.21,glass);
   }
 }
 
@@ -497,7 +733,8 @@ export function fairLamps(site) {
     light(a, y - high + 3.15, b, 7, 1.55);
   }
   for (const a of site.pitches) {
-    if (a.picnic) {
+    if (a.type === "water") light(a.x - a.side*.58, a.high-high+2.21, a.z, 5.5, 2.9);
+    else if (a.picnic) {
       for (const dir of [-1,1]) light(a.x, a.high - high + 2.34, a.z+dir*.7, 4.7, 3.35);
     } else light(a.x - a.side, a.high - high + 2.45, a.z, 8, 3.6);
   }
@@ -576,36 +813,84 @@ export function fairLanes(site, groundAt) {
   return lanes;
 }
 
+// Keep the roof, seats, dark window and support outline at distance.
+// The same buffer moves the coarse and detailed shells, even in pause.
+function distantCabin(vb,wheel) {
+  const { box, beam } = fixtures(vb,LOCAL);
+  if (wheel) {
+    vb.tube("steel",LOCAL,[[0,-2.03,0,.75,.72],[0,-1.35,0,.93,.91]],0xffffff,{sides:6});
+    vb.tube("steel",LOCAL,[[0,-.52,0,.98,.94],[0,-.23,0,.31,.31]],0xffffff,{sides:6});
+    for (const z of [-1.13,1.13]) beam([0,.02,z],[0,-1.51,z*.71],.084,ZINC,4);
+    for (const x of [-.71,.71]) beam([x,-1.42,0],[x,-.4,0],.049,ZINC,4);
+    box(0,-1.21,0,1.06,.31,.45,0x2e3842);
+  } else {
+    box(.018,-.37,0,.96,.65,1.39,0xffffff);
+    box(-.072,.195,0,.684,.565,1.13,0x394657);
+    for (const z of [-.708,.708]) {
+      beam([-.425,0,z],[-.182,.62,z],.047,ZINC,4);
+      beam([-.182,.62,z],[.277,.56,z],.047,ZINC,4);
+      beam([.277,.56,z],[.547,-.081,z],.047,ZINC,4);
+    }
+  }
+}
+
+function seatsOf(unit,steel,kind,name,count) {
+  const [[,mesh]] = unit.build(new THREE.Group(), { steel:[steel,name] });
+  const batch = new THREE.InstancedMesh(mesh.geometry,steel,count);
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.castShadow = true;
+  batch.name = name;
+  batch.userData.boundingSpherePad = kind === "wheel" ? 2.4 : 8.3;
+  return batch;
+}
+
 export function fairground(parent, layout, style, vb, builder, steel, led, site = fairSite(layout, style)) {
   if (!site) return null;
-  const wheel = site.kind === "wheel", h = wheel ? 13.51 : 9.41;
+  const wheel = site.kind === "wheel", h = wheel ? 13.51 : PIN_HEIGHT;
   const fr = { o: site.pos, r: [site.c, -site.s], f: [site.s, site.c] };
-  baseWorks(vb, fr, site, style, h, wheel);
   trackway(vb, fr, site, layout.sampleGroundHeight, style);
   kiosks(vb, site, style, layout.sampleGroundHeight);
 
   const hub = new THREE.Group(), drive = new THREE.Group();
-  hub.name = wheel ? "Observation wheel" : "Orbit ride";
+  hub.name = wheel ? "Observation wheel" : "Cable ride";
   hub.position.set(site.x, site.high + h, site.z);
   hub.rotation.y = site.yaw;
   parent.add(hub); hub.add(drive);
 
-  const rot = builder(), unit = builder();
-  if (wheel) bigWheel(rot, style);
-  else boom(rot, style);
-  for (const [kind, m] of rot.build(drive, {
-    steel: [steel, "Turntable"], led: [led, "Running lamps"],
-  })) m.castShadow = kind === "steel";
-  cabin(unit, wheel);
-  const [[, shell]] = unit.build(new THREE.Group(), { steel: [steel, "Cabin"] });
-  const m = fairMotion(site.kind), cars = new THREE.InstancedMesh(shell.geometry, steel, m.count);
-  cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  cars.name = "Hanging cars"; cars.castShadow = true;
-  const hues = [style.accent, style.linen, style.body, 0xee6251];
-  for (let i = 0; i < m.count; i++) cars.setColorAt(i, new THREE.Color(hues[(i + style.phase) % hues.length]));
-  // A fixed bound covers every point of the orbit, even when a replay
-  // seeks from horizontal to vertical in one frame.
-  cars.userData.boundingSpherePad = wheel ? 1.8 : 6.6;
+  const show = rideLights();
+  const moving = show.panel(drive, "Running lamps"), fixed = show.panel(hub, "Entrance lamps");
+  baseWorks(vb, fr, site, style, h, wheel, fixed.lamp);
+  const rot = builder();
+  if (wheel) bigWheel(rot, style, moving.lamp);
+  else boom(rot, moving.lamp);
+  for (const [,mesh] of rot.build(drive,{ steel:[steel,"Turntable"] })) mesh.castShadow = true;
+  moving.install();
+  fixed.install();
+  const m = fairMotion(site.kind);
+  const close = builder(), far = builder(), trim = builder();
+  // Only enamel takes the individual cabin colours. Keep the handles,
+  // buckles and frame bright on a dark car.
+  const fixture = {};
+  for (const [method,ix] of [["bar",9],["box",8],["tube",3],["quad",6]]) {
+    fixture[method] = (...args) => (args[ix] === 0xffffff ? close : trim)[method](...args);
+  }
+  cabin(fixture,wheel);
+  distantCabin(far,wheel);
+  const cars = seatsOf(close,steel,site.kind,"Hanging cars",m.count);
+  const fittings = seatsOf(trim,steel,site.kind,"Cabin fittings",m.count);
+  const distant = seatsOf(far,steel,site.kind,"Distant cars",m.count);
+  const hues = wheel ? [style.accent,style.linen,style.body,0xee6251] : [0xdf2268,0x6bc334,0x6046b9,0xffc328];
+  for (let i=0;i<m.count;i++) cars.setColorAt(i,new THREE.Color(hues[(i+style.phase)%hues.length]));
+  distant.visible = false;
+  distant.instanceColor = cars.instanceColor;
+  distant.instanceMatrix = fittings.instanceMatrix = cars.instanceMatrix;
+  let supports;
+  if (!wheel) {
+    const arms = builder();
+    carrier(arms);
+    supports = seatsOf(arms,steel,site.kind,"Cable carriers",m.count);
+    hub.add(supports);
+  }
   // Share each pose across the whole ride. The slot never changes
   // during a seek and a passenger always uses their cabin's transform.
   const groups = seatGroups(site.kind, style.phase);
@@ -614,6 +899,7 @@ export function fairground(parent, layout, style, vb, builder, steel, led, site 
     const seats = builder();
     passengers(seats, wheel, style, party);
     const [[, riders]] = seats.build(new THREE.Group(), { steel: [steel, "Seated guests"] });
+    if (!wheel) riders.geometry.rotateY(-Math.PI/2);
     const guests = new THREE.InstancedMesh(riders.geometry, steel, groups.filter(g => g === party).length);
     guests.name = "Ride passengers";
     guests.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -626,25 +912,47 @@ export function fairground(parent, layout, style, vb, builder, steel, led, site 
     });
     return guests;
   });
-  hub.add(cars, ...batches);
+  hub.add(cars, fittings, distant, ...batches);
   const transform = new THREE.Matrix4(), pose = {};
   const phase = (style.seed % 79) * .39;
   function update(seconds) {
     const time = seconds + phase;
     drive.rotation.z = m.angleAt(time);
+    show.update(seconds);
     for (let i = 0; i < m.count; i++) {
       m.seat(i, time, pose);
       transform.makeRotationZ(pose.roll);
-      transform.setPosition(pose.x, pose.y, wheel ? 0 : -1.44);
+      transform.setPosition(pose.x, pose.y, 0);
       cars.setMatrixAt(i, transform);
       const place = places[i];
-      if (place) place.guests.setMatrixAt(place.row, transform);
+      if (place && cars.visible) place.guests.setMatrixAt(place.row, transform);
+      if (supports) {
+        transform.makeRotationZ(pose.arm).setPosition(pose.x,pose.y,0);
+        supports.setMatrixAt(i,transform);
+      }
     }
     cars.instanceMatrix.needsUpdate = true;
-    for (const guests of batches) guests.instanceMatrix.needsUpdate = true;
+    if (supports) supports.instanceMatrix.needsUpdate = true;
+    if (cars.visible) for (const guests of batches) guests.instanceMatrix.needsUpdate = true;
+  }
+  function focus(camera, quality = 1) {
+    const zoom = Math.max(.65,Math.min(3,(camera.projectionMatrix?.elements[5] || 1.8)/1.8));
+    const threshold = (cars.visible ? 115 : 101) * zoom * quality;
+    const near = camera.position.distanceToSquared(hub.position) < threshold*threshold;
+    if (near === cars.visible) return;
+    cars.visible = fittings.visible = near;
+    distant.visible = !near;
+    for (const guests of batches) guests.visible = near;
+    if (near) for (let i=0;i<m.count;i++) {
+      const place = places[i];
+      if (!place) continue;
+      cars.getMatrixAt(i,transform);
+      place.guests.setMatrixAt(place.row,transform);
+      place.guests.instanceMatrix.needsUpdate = true;
+    }
   }
   update(0);
-  return { site, update, pools: fairLamps(site) };
+  return { site, update, focus, lights:show.update, pools: fairLamps(site) };
 }
 
 // Temporary trackway panels lead back to the fan village. Their ends
@@ -729,19 +1037,96 @@ function restDeck(vb, fr, style) {
   }
 }
 
+// Twin drinking taps and drip trays at different heights. The bins
+// open towards the path, clear of the pad in front of the taps.
+function refill(vb,fr,style) {
+  const { box,beam,bulb } = fixtures(vb,fr,"fine");
+  const blue = 0x176785, { ink, linen } = style;
+  vb.box("steel",fr,0,1.03,.433,2.76,1.819,.18,blue);
+  vb.box("steel",fr,0,2.224,.11,2.92,.14,1.36,linen);
+  for (const x of [-1.30,1.30]) beam([x,.125,.268],[x,2.20,.268],.046,ZINC);
+  box(0,1.981,-.458,2.61,.47,.107,ink);
+  drape(vb,fr,14,0,2.2,-.517,2.55,.44,0,false,"litPrint");
+  bulb(0,1.77,-.377,1.94,.05,.13);
+  for (const i of [0,1]) {
+    const x = -.95 + i*.685, y = .874+i*.194;
+    box(x,.126+(y-.126)/2,.04,.625,y-.126,.618,blue,{ faces:"xXzZ" });
+    box(x,y,.032,.635,.079,.63,ZINC);
+    box(x,y+.04,-.048,.483,.014,.401,0x454d53,{ faces:"y" });
+    box(x,y+.32,.269,.448,.49,.078,linen);
+    beam([x,y+.478,.26],[x,y+.478,-.063],.033,ZINC);
+    beam([x,y+.478,-.066],[x,y+.393,-.066],.033,STEEL);
+    box(x-.154,y+.23,.196,.055,.075,.041,blue);
+  }
+  for (const i of [0,1]) {
+    const x = .407+i*.631, tint = i ? 0x215e51 : 0x42464a;
+    box(x,.575,-.039,.541,.904,.537,tint,{faces:"xXzZ"});
+    box(x,1.047,-.039,.59,.108,.582,i ? 0x64bc97 : 0x8d9492);
+    box(x,1.106,-.039,.362,.026,.267,0x171b21,{faces:"y"});
+    drape(vb,fr,15+i,x,.85,-.315,.50,.15,0);
+  }
+}
+
+// A shaded food counter and, on a longer walk, a second vendor
+// selling souvenirs in the same colours as the grandstand sections.
+function displayGoods(vb,fr,style,shop) {
+  const { box,beam } = fixtures(vb,fr,"fine");
+  const { ink,linen,body,accent } = style;
+  const colors = [body,linen,accent,ink];
+  for (const y of [.72,1.29,1.86]) box(0,y,1.04,2.73,.04,.54,ink);
+  if (shop) {
+    for (let j=0;j<4;j++) {
+      const x=-1+j*.68;
+      for (const level of [.84,1.41,1.98]) {
+        const color = colors[(j+Math.floor(level*2))%4];
+        box(x,level,1.045,.377,.19,.27,color);
+        box(x,level-.072,.838,.377,.052,.20,color);
+      }
+    }
+    for (let i=0;i<5;i++) box(-1.05+i%2*.46,1.2+(i>>1)*.08,-.72,.411,.077,.392,colors[i%4]);
+    return;
+  }
+  // A drinks case, trays under a raised glass guard and two menu
+  // boards. Keep the payment terminal and the collection space free.
+  box(-.059,1.386,1.043,1.15,1.475,.57,0x263c46);
+  for (let i=0;i<6;i++) {
+    for (let j=0;j<3;j++) {
+      const x = -.506+i*.184, y = .775+j*.435;
+      box(x,y+.13,.742,.101,.251,.126,colors[(i+j)%4],{faces:"xXyZ"});
+      box(x,y+.27,.742,.066,.048,.068,linen,{faces:"xXyZ"});
+    }
+  }
+  for (const x of [-.979,.933]) {
+    box(x,1.728,.732,.576,.812,.047,ink);
+    box(x,2.025,.706,.46,.07,.015,accent,{faces:"Z"});
+    for (let i=0;i<5;i++) {
+      box(x+.049,1.899-i*.102,.704,.237+(i%3)*.043,.027,.015,linen,{faces:"Z"});
+      box(x-.185,1.899-i*.102,.704,.062,.038,.015,accent,{faces:"Z"});
+    }
+  }
+  box(-.71,1.22,-.772,1.032,.12,.48,STEEL);
+  for (const x of [-1.189,-.236]) beam([x,1.24,-.882],[x,1.54,-.882],.02,ZINC,4);
+  box(-.71,1.554,-.782,1.042,.058,.382,body);
+  for (const x of [-1.05,-.821,-.592,-.363]) {
+    box(x,1.308,-.771,.19,.057,.226,linen);
+    beam([x-.073,1.378,-.781],[x+.073,1.378,-.781],.056,0xdb9a40,6);
+  }
+  for (const x of [.04,.195]) vb.tube("fine",fr,[[x,1.16,-.71,.049,.049],[x,1.394,-.71,.066,.066]],linen,{sides:6});
+}
+
 function kiosks(vb, site, style, groundAt) {
   const { x, z, c, s, walk } = site;
-  let vendors = 0;
   for (const stall of site.pitches) {
-    const index = vendors;
+    const index = stall.type === "shop" ? 1 : 0;
     const { side, high, low, i } = stall;
     const fr = { o:[x + stall.x*c + stall.z*s, high, z - stall.x*s + stall.z*c],
       r:[-side*s,-side*c], f:[side*c,-side*s] };
     const { box, beam, bulb } = fixtures(vb, fr);
     const ink = style.ink, fabric = index ? style.body : style.accent, trim = style.linen;
     const height = high - low + .16;
-    box(0, .09 - height/2, 0, 3.48, height, 3.19, 0x443a35);
-    box(0, .10, 0, 3.49, .044, 3.2, 0x97897b);
+    const water = stall.type === "water", d = water ? .925 : 1.595, width = water ? 2.91 : 3.48;
+    box(0,.09-height/2,0,width,height,d*2,0x443a35,{ faces:"xXzZ" });
+    box(0,.10,0,width+.01,.044,d*2+.01,0x97897b,{ faces:"xXyzZ" });
     // Three pairs of vertices tie the branch into both edges of the
     // nearest path panels. Match the height on the bend and the slope.
     const end = j => {
@@ -750,13 +1135,16 @@ function kiosks(vb, site, style, groundAt) {
     };
     for (let t = -1; t < 1; t++) {
       const a = end(i+t), b = end(i+t+1);
-      vb.quad("steel", fr, a, b, [b[0], .12, -1.595], [a[0], .12, -1.595], 0x9a927f, { both:true });
+      vb.quad("steel", fr, a, b, [b[0], .12, -d], [a[0], .12, -d], 0x9a927f, { both:true });
+    }
+    if (water) {
+      refill(vb,fr,style);
+      continue;
     }
     if (stall.picnic) {
       restDeck(vb, fr, style);
       continue;
     }
-    vendors++;
     for (const u of [-1, 1]) for (const v of [-1, 1]) {
       const a = u * 1.5, b = v * 1.38;
       box(a, .245, b, .29, .25, .29, ink);
@@ -768,7 +1156,7 @@ function kiosks(vb, site, style, groundAt) {
       const a = j * .54 - 1.62, b = a + .54, colour = j % 2 ? trim : fabric;
       for (const dir of [-1,1]) vb.quad("steel", fr,
         [a,2.64,dir*1.55],[b,2.64,dir*1.55],[b*.89,3.41,0],[a*.89,3.41,0],colour,{both:true});
-      box(a + .27, 2.51, -1.535, .54, .255, .04, colour);
+      box(a + .27, 2.51, -1.535, .54, .255, .04, colour,{faces:"yYzZ"});
     }
     for (const dir of [-1,1]) {
       vb.quad("steel", fr, [dir*1.62,2.64,-1.55],[dir*1.44,3.41,0],
@@ -776,22 +1164,14 @@ function kiosks(vb, site, style, groundAt) {
       box(dir*1.48, 1.14, .54, .044, 2.03, 1.63, fabric);
     }
     box(0, 1.31, 1.37, 2.96, 2.34, .044, ink);
-    drape(vb, fr, index ? 1 : 3, 0, 2.47, -1.57, 2.22, .45, 0, false, "litPrint");
+    drape(vb, fr, index ? 13 : 12, 0, 2.47, -1.57, 2.22, .45, 0, false, "litPrint");
     box(0,.611,-.765,2.69,.97,.59,ink);
     box(0,1.12,-.765,2.76,.078,.72,trim);
     drape(vb, fr, index ? 0 : 2, 0, .961, -1.084, 2.35, .59, .034);
     bulb(0,2.46,-.52,1.89,.065,.152);
     box(.86,1.282,-.8,.29,.26,.228,ink);
     box(.86,1.322,-.918,.22,.099,.024,0xaeefdb);
-    for (let j = 0; j < 5; j++) {
-      box(-1.09 + (j % 2)*.45,1.20+(j>>1)*.08,-.80,.393,.079,.38, j % 2 ? trim : fabric);
-      for (let row = 0; row < 3; row++) {
-        const y = .79 + row*.563;
-        const size = .12 + ((row+j)%3)*.086;
-        box(-1.095+j*.536,y+size/2,1.04,.40,size,.35, [fabric, trim, style.body][(row+j)%3]);
-      }
-    }
-    for (let j = 0; j < 3; j++) box(0, .77 + j*.563, 1.04, 2.73, .04, .54, ink);
+    displayGoods(vb,fr,style,index);
     beam([1.47,.17,1.34],[1.47,4.9,1.34],.024,ZINC);
     drape(vb, fr, 6+index, .55, 4.83, 1.34, 1.84, .50, .077);
   }
@@ -845,8 +1225,8 @@ function trackway(vb, fr, site, groundAt, style) {
   const top = Math.min(ground(endX-1.7,endZ),ground(endX+1.7,endZ)) + 3.36;
   for (const y of [top-.65,top]) beam([endX-1.7,y,endZ], [endX+1.7,y,endZ], .043,ZINC);
   box(endX,top-.325,endZ,3.12,.65,.112,style.ink);
-  drape(vb,fr,5,endX,top-.031,endZ-.064,3.06,.588,0);
-  drape(vb,fr,3,endX,top-.031,endZ+.064,3.06,.588,0,true);
+  drape(vb,fr,5,endX,top-.031,endZ-.064,3.06,.588,0,false,"litPrint");
+  drape(vb,fr,3,endX,top-.031,endZ+.064,3.06,.588,0,true,"litPrint");
   for (const dir of [-1,1]) bulb(endX+dir*.739,top-.701,endZ,.85,.043,.149);
   // Festoon lights tied to weighted poles along the approach.
   const rows = poleRows(site), m = rows.length - 1;
@@ -866,8 +1246,8 @@ function trackway(vb, fr, site, groundAt, style) {
           const a = point(j / 6), b = point((j + 1) / 6);
           beam(a, b, .016, 0x363942, 3);
           if (j % 2) {
-            beam(a, [a[0], a[1]-.092, a[2]], .029, 0x312e29);
-            vb.bar("led", fr, a[0], a[1]-.089, a[2], a[0], a[1]-.166, a[2], .045, 0xffdc9d, { sides: 7 });
+            beam(a, [a[0], a[1]-.092, a[2]], .029, 0x312e29,3);
+            vb.bar("led", fr, a[0], a[1]-.089, a[2], a[0], a[1]-.166, a[2], .045, 0xffdc9d, { sides: 5 });
           }
         }
       }
@@ -904,8 +1284,14 @@ function approach(layout, site, skew, dist, groundAt) {
       points.push([x, -d, y, (right - left) / 3.2]);
       if (layout.land?.nearPath?.(px, pz, 2)) break;
     }
+    if (points.length < 5) continue;
+    // Stop at an existing footpath or at the fringe of the village.
+    // A level first section by itself can leave a detached entrance.
+    const [a,b] = points.at(-1);
+    if (Math.hypot(a + skew,b + dist) > 18 &&
+        !layout.land?.nearPath?.(site.x+site.c*a+site.s*b,site.z-site.s*a+site.c*b,2)) continue;
     paths.push(points);
     if (points.length >= 13) break;
   }
-  return paths.sort((a, b) => b.length - a.length)[0];
+  return paths.sort((a, b) => b.length - a.length)[0] ?? [];
 }
