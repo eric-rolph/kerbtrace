@@ -713,7 +713,7 @@ describe("public transport after triage", () => {
     const held = new Set(), orientations = new Set();
     const closes = [0, 0];
     let hinge = 0, stale = 0, boots = 1, checked = 0, high = 0, low = 1;
-    let hop = 0, kick = 0;
+    let hop = 0, kick = 0, trail = 0;
     const carrier = new Person();
     const pt = new THREE.Vector3(), handle = new THREE.Vector3();
     let worst = 0, drift = 0, progress = 0, unsafe = 0;
@@ -776,6 +776,12 @@ describe("public transport after triage", () => {
                 bottom = Math.min(bottom, air);
               }
               hop = Math.max(hop, bottom);
+              // Both heels can be down while the pelvis gets too far
+              // ahead. Measure to the segment connecting the ankles.
+              const x = f[81] - f[93], z = f[83] - f[95];
+              const dx = f[21] - f[93], dz = f[23] - f[95];
+              const u = Math.max(0, Math.min(1, (dx * x + dz * z) / (x * x + z * z || 1)));
+              trail = Math.max(trail, Math.hypot(dx - u * x, dz - u * z));
               closes[i]++;
             }
           }
@@ -813,6 +819,7 @@ describe("public transport after triage", () => {
     expect(boots).toBeGreaterThan(0);
     expect(hop).toBeLessThan(.02);
     expect(kick).toBeLessThan(.21);
+    expect(trail).toBeLessThan(.33);
     expect(progress).toBeGreaterThan(20);
     expect(stale).toBe(0);
     expect(Math.min(...closes)).toBeGreaterThan(60);

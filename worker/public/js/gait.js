@@ -732,7 +732,11 @@ export class Gait {
         // Accelerating from a short step, both feet can already
         // trail the body before the next scheduled swing. Pick up
         // the rear one while the other can still carry the weight.
-        const urgent = this.walkRoute && behind > .475 && this.v > .75 * s && this.AGE[i] > .18 && this.AGE[j] > .027;
+        // With a hand pushing the door the hips turn inside the
+        // arc. Transfer earlier, before both boots trail the pelvis.
+        const shift = this.pushDoor > .85 && behind > .21 && this.v > .4 * s &&
+          this.AGE[i] > .135 && this.AGE[j] > .023;
+        const urgent = shift || this.walkRoute && behind > .475 && this.v > .75 * s && this.AGE[i] > .18 && this.AGE[j] > .027;
         const trailing = behind > .44 && this.AGE[i] > .30 && this.v > 1.05 * s &&
           (this.x - this.X[j]) * this.vx + (this.z - this.Z[j]) * this.vz > .15 * this.v * s;
         if ((away || caught) && this.U[j] >= 0) {
