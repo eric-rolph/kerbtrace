@@ -1,8 +1,8 @@
 /**
  * medical-ride.js: the doctor's car takes him along. Two pictures for rescue-medical.js, told like those of medical-scenes.js:
  *
- *   intoTheCar(S, k)     he is led to the rear door on the side away from the road. One opens it and shuts it again, the doctor holds a hand
- *                        between his head and the edge of the roof, he sits down sideways and turns in as everybody does who gets in there
+ *   intoTheCar(S, k)     he is led to the rear door on the side away from the road. One opens it and shuts it again, the doctor steadies him
+ *                        with a hand on his shoulder, he sits down sideways and turns in as everybody does who gets in there
  *   onTheWay(S, k)       the car drives to the medical centre, calmly, and the camera goes with it
  *
  * The way in is the one of rescue-boarding.js, played by the driver's own body (_seatIn of driver-scene.js). The doctor sits beside him.
@@ -14,6 +14,7 @@ import { clamp, ease, mix } from "./medical-people.js";
 const PI = Math.PI, L = 0, R = 1, PICKUP = 0, MEDICAL = 1;
 const ROOF = [0.705, 1.75];                  // edge of the roof over the rear doors: where his hand goes (ROOF_HAND of rescue.js)
 export const OPEN = [0.35, 1.55], IN = 3.5;  // s: the door goes open; he begins to sit down
+const ARM = 0.54;                            // m: from him to the edge of the door, as seen from above, as far as he reaches without stretching
 const SHUT = 1.25;                           // s: how long the door takes to close
 
 const NEXT = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -50,11 +51,14 @@ export function intoTheCar(S, k) {
   // the door by its edge: he goes round with it on its outer side, holds it, and shuts it when the feet are in
   const door = { u: 0, v: 0 }, edge = () => { const e = v.bones[bone].matrixWorld.elements, w = clamp(door.u * 5, 0, 1), g = ease((door.u - 0.02) / 0.34), x = hinge[0] + d * (0.14 - 0.02 * w * (1 - g)), y = mix(1.06, 1.27, g), z = hinge[2] - mix(0.86 + 0.05 * w, 0.52, g), // flat on it while it is shut, then along it to the middle as he goes round
       o = S._ed ??= [0, 0, 0]; o[0] = e[0] * x + e[4] * y + e[8] * z + e[12]; o[1] = e[1] * x + e[5] * y + e[9] * z + e[13]; o[2] = e[2] * x + e[6] * y + e[10] * z + e[14]; return S.local(o, o); };
-  let shut = Infinity;
+  let shut = Infinity, closed = Infinity;
   const swing = 1.22, room = (u) => { const x = (aid.x + aid.offX - hinge[0]) * d - 0.02, z = hinge[2] - aid.z - aid.offZ, s = Math.sin(u * swing), c = Math.cos(u * swing), l = clamp(x * s + z * c, 0, 0.92); return Math.hypot(x - s * l, z - c * l); }; // from him to the leaf
   S.every((t, dt) => {
     let u = t < shut ? ease((t - OPEN[0]) / (OPEN[1] - OPEN[0])) : 1 - ease((t - shut) / SHUT);
     if (t < shut && u > door.u) { door.v = u < 0.995 && room(u + 0.10) < 0.54 ? Math.max(0, door.v - dt * 5) : Math.min(1.0, door.v + dt * 2.2); u = Math.min(u, door.u + dt * door.v); } // it does not go faster than he gets out of its way
+    if (t >= shut) { // it does not run away from the hand that pushes it to
+      const e = edge(), far = Math.hypot(e[0] - aid.x - aid.offX, e[2] - aid.z - aid.offZ); door.v = far > ARM ? Math.max(0.22, door.v - dt * 8) : Math.min(1.15, door.v + dt * 3);
+      u = Math.max(u, door.u - dt * door.v); if (u < 0.002 || t > shut + 3) u = 0; if (!u) closed = Math.min(closed, t); }
     if (v.doors[n] !== u) { v.doors[n] = v.doorT[n] = u; v.poseDoor(n); } door.u = u; });
   const outer = d > 0 ? R : L, A = [[d * (W + 0.72), hinge[2] - 0.52], [d * (W + 1.00), hinge[2] - 0.04], [d * (W + 0.72), hinge[2] + 0.34]], AY = -d * PI * 0.55;
   aid.at(...A[0], AY).pose("STAND", 0, { SB: 0.12 }).hand(outer, edge, 0, "PALM").look(edge);
@@ -62,8 +66,8 @@ export function intoTheCar(S, k) {
   // the doctor beside the opening, on the other side of it
   doc.at(d * (W + 0.44), hinge[2] - 1.56, 0).pose("STAND", 0, { SB: 0.12, SY: d * 0.10 }).look(head);
   S.do(1.2, () => S.say("doctor", k.dizzy ? "We go to the medical centre. Slowly." : "We have a look at you in the medical centre."));
-  const over = () => { const q = head(), h = S._ov ??= [0, 0, 0]; h[0] = q[0]; h[2] = q[2]; h[1] = q[1]; h[1] = Math.min(h[1] + 0.20, 1.72); // not through the roof
-     h[0] += d * 0.05; h[2] -= 0.03; return h; };
+  // His head is out of reach from beside the door, and closer stands the car: the hand lies on the near shoulder and steadies him as he sits down
+  const over = S.on(AT.CHEST, d * 0.205, 0.150, -0.020);
   S.do(IN - 0.1, () => doc.hand(near, over, 0.6, "FLAT").pose("STAND", 0.6, { SB: 0.24, SY: d * 0.05 }));
   const clear = S.put(d * (W + 0.34), 1.22, hinge[2] - 1.0); // straight out of the opening first: the arm swings back past the pillar, not through it
   S.do(IN + 2.9, () => doc.hand(near, clear, 0.45, "FLAT").pose("STAND", 0.8)); S.do(IN + 3.4, () => doc.hand(near, null, 0.7));
@@ -80,12 +84,12 @@ export function intoTheCar(S, k) {
     if (r.done) {
       seated = t; shut = t + 0.35; S.seatedIn = v;
       for (let i = 0; i < 2; i++) { const s = i ? -1 : 1; m.hand(i, AT.PELVIS, [s * 0.12, 0.10, 0.36], [-s * 0.1, -0.1, 1], [0, -1, 0], 0.7, { grip: "soft" }); }
-      m.lookFree(3); a.st.phase = "in the car"; S.do(S.t + 0.3, () => aid.walk(0.9, [A[1], [A[0][0], A[0][1] + 0.08]], AY, true)); // and he pushes it to
+      m.lookFree(3); a.st.phase = "in the car"; S.do(S.t + 0.3, () => aid.walk(1.0, [A[1], [d * (W + 0.58), hinge[2] - 0.50]], AY, true)); // and he pushes it to
     }
   });
   let round = false;
   S.every((t) => { if (seated && !round && t > seated + 0.3) { round = true; doc.walk(1.25, [[d * (W + 0.35), -v.spec.L / 2 - 0.15], [d * 0.3, -v.spec.L / 2 - 0.55], [-d * (W + 0.4), -v.spec.L / 2 - 0.2], [-d * (W + 0.55), -1.4]]).look(null); } });
-  S.every((t) => { if (!S._left && t > shut + SHUT + 0.15) { S._left = true; aid.letGo(0.5).walk(0.9, [free(W + 1.4, hinge[2] - 0.2)], AY, true); } }); S._left = false;
+  S.every((t) => { if (!S._left && t > closed + 0.15) { S._left = true; aid.letGo(0.5).walk(0.9, [free(W + 1.4, hinge[2] - 0.2)], AY, true); } }); S._left = false;
   const at = () => { const p = S.local(m.body.pelvis, S._at ??= [0, 0, 0]); return [mix(p[0], d * (W + 0.2), 0.45), 1.08, mix(p[2], hinge[2] - 0.7, 0.6)]; };
   return { d: 10, tells: 2, see: [head, S.put(d * (W + 0.25), 1.2, hinge[2] - 0.7)], follow: 2.6, cams: [
     { from: [d * 5.6, 1.75, -3.3], to: [d * 5.2, 1.7, -3.0], at, fov: 29 }, { from: [d * 6.2, 1.75, -1.6], to: [d * 5.8, 1.7, -1.5], at, fov: 29 },
