@@ -433,6 +433,41 @@ describe("who comes and what they do", () => {
     expect(R.cl._actors.some((a) => a.active && a.taken)).toBe(false);
     expect(R.cl._actors.filter((a) => a.active && a.i >= 70).length).toBe(0);
   });
+  it("reaches all twelve, sends reserves in stages and keeps treating survivors after two losses", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
+    camera(R, p, 14); run(R, .2);
+    const list = [6, 5, 5, 4, 3, 5, 5, 4, 4, 3, 6, 4].map((state, i) =>
+      C.place(state, p.x + (i % 4) * 2.6 - 4, p.z + Math.floor(i / 4) * 2.6 - 3, {
+        seed: 11 + i * 7, region: i % 5, ais: [0, 0, 1, 2, 3, 4, 6][state],
+        vx: Math.cos(i * 2.1) * 3, vz: Math.sin(i * 2.1) * 3
+      }));
+    expect(list.every(Boolean)).toBe(true);
+    const checks = new Set(), posts = new Set();
+    let last = 0, peak = 0, unattended = false;
+    run(R, 420, t => {
+      const r = C.scene.response;
+      posts.add(r.arrived);
+      peak = Math.max(peak, list.filter(h => h.team && !h.over).length);
+      for (const h of list) {
+        if (!h.assessed || checks.has(h)) continue;
+        last = t;
+        const w = h.who[7];
+        if (!w || !w.service || Math.hypot(h.px - w.a.x, h.pz - w.a.z) > 1.6) unattended = true;
+        checks.add(h);
+      }
+      if (r.transfers === 10 && r.closed === 2) return false;
+    });
+    expect([...posts]).toEqual([0, 1, 2, 3, 4]);
+    expect(peak).toBe(4);
+    expect(unattended).toBe(false);
+    expect(checks.size).toBe(12);
+    expect(last).toBeLessThan(150);
+    expect(C.scene.response.transfers).toBe(10);
+    expect(list.filter(h => h.on && h.over && h.cover === 1)).toHaveLength(2);
+    R.cl.reset(); run(R, .2);
+    expect(C.scene.response.peak).toBe(0);
+    expect(C.help.some(w => w.on)).toBe(false);
+  });
   it("no two people in shock beside each other do the same", () => {
     const { R } = story(STATE.DEAD, 30), L = R.C.help.filter((w) => w.on && w.job === K.SHOCK && !w.mate);
     expect(new Set(L.map((w) => w.mode)).size).toBe(L.length);

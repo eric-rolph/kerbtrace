@@ -1,0 +1,98 @@
+import { describe, it, expect } from "vitest";
+import { STATE } from "../public/js/injury.js";
+import { priorityOf, PRIORITY, PublicResponse, responseOrder, sceneFire } from "../public/js/spectator-response.js";
+
+const { WALKING, SITTING, WEAK, STILL, DEAD } = STATE;
+
+function patient(state, id = 0) {
+  return { on: true, state, id, px: 0, y: 0, pz: 0, age: 0, safeAfter: 0 };
+}
+function ground(blocked = false) {
+  const wreck = { active: true, x: 0, y: 0, z: 0, radius: 3, level: 1 };
+  return { _hazards: [wreck], _wreck: wreck, casualties: { solids: { blocksFlight: () => blocked } } };
+}
+
+describe("spectator medical posts", () => {
+  it("sends an assessor to somebody motionless without assuming the outcome", () => {
+    const a = patient(STILL), b = patient(DEAD);
+    expect(priorityOf(a)).toBe(PRIORITY.IMMEDIATE);
+    expect(priorityOf(b)).toBe(priorityOf(a));
+    expect(responseOrder(a)).toBe(responseOrder(b));
+    expect(responseOrder(a)).toBeGreaterThan(responseOrder(patient(WEAK)));
+    b.over = true;
+    expect(priorityOf(b)).toBe(PRIORITY.CLOSED);
+    const c = patient(SITTING);
+    expect(priorityOf(c)).toBe(PRIORITY.DELAYED);
+    expect(priorityOf(patient(WALKING))).toBe(PRIORITY.WALKING);
+    c.age = 90; c.exposed = true;
+    expect(responseOrder(c)).toBeLessThan(responseOrder(patient(WEAK)));
+    expect(responseOrder(c)).toBeGreaterThan(responseOrder(patient(SITTING)));
+  });
+  it("leaves the driver and bystanders with their own services", () => {
+    const control = new PublicResponse(), site = ground();
+    const occupants = [{ ...patient(STILL), drv: {} }, { ...patient(WEAK), quiet: true }, { ...patient(DEAD), on: false }];
+    control.review(occupants, site, 1);
+    expect(control.level).toBe(0);
+    expect(control.requested).toBe(0);
+    control.review([...occupants, patient(SITTING)], site, 3);
+    expect(control.requested).toBe(1);
+    expect(control.delayed).toBe(1);
+    expect(control.arrived).toBe(0);
+    control.review(occupants, site, 21);
+    expect(control.atPost).toBe(1);
+    control.transfer(occupants[0], 22);
+    expect(control.units[0].state).toBe("staged");
+    expect(control.transfers).toBe(0);
+  });
+  it("starts each new call at the escalation, sends finite reserves and never reuses a departed van", () => {
+    const control = new PublicResponse(), site = ground();
+    const list = [patient(SITTING, 40)];
+    control.review(list, site, 2);
+    control.review(list, site, 70);
+    expect(control.arrived).toBe(1);
+    list.push(patient(STILL, 41), patient(WEAK, 42), patient(STILL, 43), patient(WALKING, 44));
+    control.review(list, site, 73);
+    expect(control.peak).toBe(3);
+    expect(control.requested).toBe(4);
+    expect(control.arrived).toBe(1);
+    expect(control.awaiting).toBe(4);
+    expect(control.units[1].called).toBe(73);
+    list[1].assessed = 75;
+    control.review(list, site, 102);
+    expect(control.attended).toBe(1);
+    expect(control.teamLimit).toBe(2);
+    control.review(list, site, 106);
+    expect(control.arrived).toBe(2);
+    control.transfer(list[1], 108);
+    expect(control.units[0].patient).toBe(41);
+    expect(control.atPost).toBe(1);
+    control.review(list, site, 192);
+    expect(control.atPost).toBe(3);
+    for (const h of list.slice(2)) control.transfer(h, 193);
+    expect(control.units[0].patient).toBe(41);
+    expect(control.atPost).toBe(1);
+    control.reset();
+    expect(control.level + control.requested + control.transfers + control.peak).toBe(0);
+    expect(control.units.every(u => u.state === "standby" && u.patient === -1)).toBe(true);
+  });
+  it("holds the approach at a live fire, never for a wreck, a different deck or a fire behind a wall", () => {
+    const control = new PublicResponse(), site = ground(), blocked = ground(true);
+    const hot = { ...site._wreck }, list = [patient(WEAK), patient(SITTING)];
+    expect(sceneFire(site, 0, 0, 0)).toBeNull();
+    site._hazards.push(hot); blocked._hazards.push(hot);
+    expect(sceneFire(blocked, 0, 0, 0)).toBeNull();
+    expect(sceneFire(site, 0, 4, 0)).toBeNull();
+    expect(sceneFire(site, 3.1, 0, 0)).toBeNull();
+    expect(sceneFire(site, 3.1, 0, 0, 1)).toBe(hot);
+    control.review(list, site, 31);
+    expect(control.level).toBe(3);
+    expect(control.unsafe).toBe(2);
+    hot.level = 0;
+    control.review(list, site, 32);
+    expect(control.unsafe).toBe(2);
+    control.review(list, site, 33);
+    expect(control.unsafe).toBe(0);
+    expect(control.level).toBe(2);
+    expect(control.peak).toBe(3);
+  });
+});

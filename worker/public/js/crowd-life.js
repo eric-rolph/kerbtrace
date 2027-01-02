@@ -46,7 +46,7 @@ import { MAX_FIRES, safeGround } from "./crowd-hazards.js";
 const MAX_CROWD = 36;    // stands, banks, fan zones and pits
 const MAX_RESCUE = 38;   // borrowed by rescue.js: two full crews
 const MAX_CAMP = 20;     // borrowed by camp-life.js
-const MAX_CARE = 28;     // only while somebody is hurt: helpers, medics and bearers of casualties.js
+const MAX_CARE = 40;     // only while somebody is hurt: helpers, medics and bearers of casualties.js
 const CARE0 = MAX_CROWD + MAX_RESCUE + MAX_CAMP;
 const MAX_ACTORS = CARE0 + MAX_CARE;
 const MAX_VIG = 15;
