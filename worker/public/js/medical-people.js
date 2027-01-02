@@ -71,7 +71,7 @@ export class Person {
     this.clear();
   }
   clear() {
-    this.supportsShoulder = this.besideSill = false;
+    this.supportsShoulder = this.besideSill = this.bears = false;
     this.openKnee = 0;
     this.reachStep = 0.46;
     this.actor = null; this.used = false; this.shown = true; this.seed = 0; this.scale = 1;
@@ -173,9 +173,10 @@ export class Person {
     this.gait = (this.gait + (way + (turning && v < 0.3 ? Math.min(Math.abs(this.turn), 3) * 0.13 * dt : 0)) / (2 * S)) % 1;
     if (this.gait < 0) this.gait += 1;
     const T = BODY.THIGH, C = BODY.SHIN, R = duty * 2 * S, k = ease(this.legs);
-    // The hips pass high over the leg that carries them, its knee nearly straight, and are lowest just after the other heel has come down; only who runs keeps his knees bent.
+    // The hips pass high over the leg that carries them, its knee nearly straight, and are lowest just after the other heel has come down; only who runs keeps his knees bent,
+    // and who bears a stretcher: he walks softly and lower, so that it stays level and his hands reach the rail.
     const L = T + C - 0.004, top = L - 0.008, dip = Math.min(top - 0.014, Math.sqrt(Math.max(0.5, L * L - (0.44 * R) ** 2)) + 0.010), beat = Math.cos((this.gait - 0.05) * TAU * 2);
-    const low = mix((top + dip) / 2 - (top - dip) / 2 * beat, 0.761 + 0.010 * Math.cos(this.gait * TAU * 2), run);
+    const low = this.bears ? 0.796 - 0.035 * run + 0.010 * Math.cos(this.gait * TAU * 2) : mix((top + dip) / 2 - (top - dip) / 2 * beat, 0.761 + 0.010 * Math.cos(this.gait * TAU * 2), run);
     for (let i = 0; i < 2; i++) {
       let p = (this.gait + i * 0.5) % 1, x, y;
       const f0 = mix(0.44, 0.40, run) * R, f1 = f0 - R;

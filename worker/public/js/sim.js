@@ -302,7 +302,7 @@ export class Sim {
       // The kernel writes the hubs before it moves the body on by this tick: at 250 km/h they would be drawn 17 cm behind the car.
       const av = s.angVel, x = wp[0] - p[0], y = wp[1] - p[1], z = wp[2] - p[2];
       if (av && s.tick && x * x + y * y + z * z < 9) {
-        wp[0] += (v[0] + av[1] * z - av[2] * y) * DT; wp[1] += (v[1] + av[2] * x - av[0] * z) * DT; wp[2] += (v[2] + av[0] * y - av[1] * x) * DT;
+        wp[0] = Math.fround(wp[0] + (v[0] + av[1] * z - av[2] * y) * DT); wp[1] = Math.fround(wp[1] + (v[1] + av[2] * x - av[0] * z) * DT); wp[2] = Math.fround(wp[2] + (v[2] + av[0] * y - av[1] * x) * DT); // as recordings keep them
       }
       wh.spin = dv.getFloat32(o + 12, true);
       wh.steer = dv.getFloat32(o + 16, true);

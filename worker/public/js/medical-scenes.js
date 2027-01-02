@@ -815,7 +815,7 @@ function onBoard(S, x, y, z = -0.13, approach = null) {
 const HANDS_AT = 0.76; // where the bearers hold the rail, before and behind the middle
 function bearer(S, p, sx, sz, faces = 1) {
   const b = S.bed; p.at(b.x + sx * 0.535, b.z + sz * HANDS_AT, faces > 0 ? 0 : PI);
-  const inner = (sx * faces > 0) ? R : L; p.hand(inner, S.onBed(sx * 0.290, -0.050, sz * HANDS_AT), 0, "GRIP"); p.inner = inner;
+  const inner = (sx * faces > 0) ? R : L; p.hand(inner, S.onBed(sx * 0.290, -0.050, sz * HANDS_AT), 0, "GRIP"); p.inner = inner; p.bears = true;
   return p;
 }
 /** On the ground beside the car: the last belt, a word, and four take hold and stand up together. */
@@ -888,7 +888,7 @@ function carry(S, k) {
   doc.at(0.895, -0.34, 0).pose("STAND", 0, { SY: 0.30, SB: 0.12 }).walk(v, [[0.895, W.len + 6]]).going();
   // Allow a little room to reach without stepping into the path
   // of the bearer's forward boot on a cross slope.
-  doc.reachStep = 0.07;
+  doc.reachStep = 0.07; doc.bears = true; // his hand lies on the man on it
   doc.gait = 0.35;
   doc.hand(R, S.on(AT.CHEST, 0.203, 0.130, 0.056), 0, "FLAT").look(S.on(AT.HEAD, 0, 0.05, 0.1));
   aid.at(-0.9, -2.3, 0).pose("STAND", 0).walk(v, [[-0.9, W.len + 4]]).going(); aid.gait = 0.8; S.prop(aid, "BAG");
