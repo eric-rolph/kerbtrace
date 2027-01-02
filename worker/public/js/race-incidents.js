@@ -25,6 +25,7 @@ function decisionInfo(d, cars) {
  * The shared lap and online recordings never allocate the archive. */
 export class LocalRaceRecorder extends LocalRaceFrames {
   _slots = [];
+  _people = [];
   _due = Infinity;
   road = new RoadPasses(); // where the rivals drove, as the kernel was told
   roadTape = new RoadTape(); // how the road looked
@@ -32,6 +33,7 @@ export class LocalRaceRecorder extends LocalRaceFrames {
 
   reset() {
     super.reset();
+    this._people.length = 0;
     this.road.reset();
     this.roadTape.reset();
     this._due = Infinity;
@@ -40,6 +42,17 @@ export class LocalRaceRecorder extends LocalRaceFrames {
       slot.recording.reset();
       slot.event = null;
     }
+  }
+
+  // These local events include the seat and subsequent changes of condition.
+  // Keep the records, never the live list that the scene clears on each cut.
+  capturePeople(log) {
+    if (log?.length && this._people.at(-1) !== log.at(-1)) this._people = log.slice(-40);
+  }
+
+  peopleFor(recording) {
+    if (recording === this || this._slots.some(s => s.event && s.recording === recording)) return this._people;
+    return [];
   }
 
   _reserve() {

@@ -3,10 +3,13 @@ import * as THREE from "../vendor/three.module.js";
 import { applyWorldAtmosphere } from "./lighting.js";
 import { BANK_BOARD_H } from "./world-colliders.js";
 import { standAisles } from "./crowd-mesh.js";
+import { betweenDoors, buildDoors, clearPost, StandDoors } from "./stand-doors.js";
 import { fenceMaterial } from "./trackside-steel.js";
 import { boardDents, circuitClock } from "./trackside-signs.js";
 import { tracksideTexture } from "./trackside-tex.js";
 import { paintPlates } from "./trackside-things.js";
+import { designOf, hashOf, venueFrame, STEP_D, STEP_H } from "./stand-cover.js";
+export { designOf };
 
 const VENUE_CELL = 190; // metres: one merged mesh per material and map square
 const LIGHT_CELL = 570; // for kinds with so few triangles that a draw call costs more than drawing them all
@@ -367,37 +370,11 @@ if (vHurt.x > 0.02) {
 }
 
 /** World frame of a stand, bank or rail area (x along its front, z away from the road). */
-function venueFrame(def) {
-  const l = Math.hypot(def.sh[0], def.sh[2]) || 1;
-  const f = [(def.sh[0] * def.out) / l, (def.sh[2] * def.out) / l];
-  return { o: def.base, r: [f[1], -f[0]], f };
-}
-
-const STEP_H = 0.49, STEP_D = 1.06; // the crowd sits by these
 // A finish is the alpha of the vertex colour: bare zinc, paint, or dark glass
 const ZINC = { metal: 1 }, PAINT = { metal: 0 }, GLASS = { metal: 0.25 };
 const PLANK = 0xf2f3f2, TREAD = 0xd9dbda, SHEET = 0xb4b8b8, PALE = 0xd3d4d0, WHITE = 0xffffff, PANE = 0x2b3338, FRAME = 0x565c60;
 /** Colours of roof edges and rear sheets. Most stands are plain. */
 const TRIMS = [0xc9ccca, 0x32597d, 0xc9ccca, 0x8f3a2e, 0x4b5155, 0x3a6450];
-const hashOf = (a, b = 0) => { const x = Math.sin(a * 12.9898 + b * 78.233 + 4.1) * 43758.5453; return x - Math.floor(x); };
-
-/**
- * What a stand is built like follows from its size and place:
- * hall     concrete, a glazed club behind the top row, floors with windows at the back, a deep flat roof
- * frame    steel rakers on columns, open underneath, a sheet roof on tapered beams
- * canvas   the same frame, low sides, a white fabric roof over arches
- * scaffold a temporary stand of tubes and decks, tarpaulins at the back, no more roof than it needs
- * timber   a few rows of planks without a roof
- */
-export function designOf(sd, city = false) {
-  if (sd.isMain) return "hall";
-  if (sd.roof === false) return "timber";
-  const pick = hashOf((sd.id >> 1) + sd.tiers, Math.round(sd.base[0]) % 7);
-  if (city) return pick < 0.55 ? "scaffold" : pick < 0.8 ? "canvas" : "frame";
-  if (sd.kind !== "terrace") return sd.L > 40 || pick < 0.5 ? "frame" : "canvas";
-  return pick < 0.45 ? "scaffold" : pick < 0.86 ? "frame" : "canvas";
-}
-
 /** Everything of a stand but its front panels. s = { sd, L, tiers, depth, topY, skirt, segs, ground, trim, venueName }. */
 function drawStand(vb, fr, s, design) {
   const { L, tiers, depth, topY, skirt, segs } = s, solid = design === "hall", wood = design === "timber";
@@ -494,7 +471,11 @@ function frame(vb, fr, s, design) {
       else vb.box("steel", fr, x, (top - skirt) * 0.5, z, 0.17, top + skirt, 0.19, hex, { faces: "xXzZ", ao: [0.8, 0.95], ...tone });
       if (temp && j) { // ledgers across and one diagonal per field
         const zp = z0 + 0.5 + ((backZ - z0 - 0.5) * (j - 1)) / (legs - 1);
-        for (let h = 0.4; h < top - 0.3; h += 1.9) vb.bar("fine", fr, x, h, zp, x, h, z, 0.024, hex, { sides: 3, ...tone });
+        // A level ledger runs through all the remaining posts on this
+        // frame. Join its collinear sections without losing a tube.
+        const below = j === 1 ? 0 : under(Math.min(zp, depth)) - .35;
+        for (let h = .4; h < top - .3; h += 1.9) if (h >= below)
+          vb.bar("fine", fr, x, h, zp, x, h, backZ, .024, hex, { sides: 3, ...tone });
         if (i % 2 === 0 || i === n) vb.bar("fine", fr, x, 0.1, zp, x, Math.min(top, 2.4), z, 0.022, hex, { sides: 3, ...tone });
       }
     }
@@ -505,7 +486,8 @@ function frame(vb, fr, s, design) {
       vb.bar("steel", fr, x, lo, backZ, xb, hi, backZ, temp ? 0.024 : 0.035, hex, { sides: 4, ...tone });
       vb.bar("steel", fr, xb, lo, backZ, x, hi, backZ, temp ? 0.024 : 0.035, hex, { sides: 4, ...tone });
     }
-    if (temp) for (let h = 0.4; h < topY - 0.4; h += 1.9) vb.bar("fine", fr, x, h, backZ, xb, h, backZ, 0.024, hex, { sides: 3, ...tone });
+    if (temp && i === 0) for (let h = .4; h < topY - .4; h += 1.9)
+      vb.bar("fine", fr, x, h, backZ, -x, h, backZ, .024, hex, { sides: 3, ...tone });
   }
   if (!temp) for (const h of [under(depth) - 0.25, under(depth) * 0.45]) vb.box("steel", fr, 0, h, backZ, L, 0.2, 0.14, hex, { faces: "yYzZ", ao: [0.8, 0.95], ...tone });
   // Back of the top row: a parapet of sheet or tarpaulin, open above it
@@ -514,14 +496,22 @@ function frame(vb, fr, s, design) {
     // Printed tarpaulin tied to the tubes, with the slack it always has
     for (let i = 0; i < n; i++) {
       // One cloth to a field, laced to its uprights with a gap to the next: weighted hem in the stand's colour, a stripe on top, some older than others, now and then a corner that has come loose
-      const xa = (i / n - 0.5) * L + 0.05, xb = ((i + 1) / n - 0.5) * L - 0.05, xm = (xa + xb) / 2, own = hashOf(i, L + depth), y0 = Math.max(0.9, topY - 2.6), c = i % 7 === 3 ? trim : own < 0.25 ? 0xc6c7bf : own > 0.8 ? 0xe6e4da : 0xd9d9d3, z = backZ + 0.05;
-      const loose = own > 0.90 ? 0.85 : 0, slack = 0.05 + 0.10 * own, low = (x) => y0 + (x === xb ? loose : 0), hem = 0.24, band = c === trim ? 0xd9d9d3 : trim === 0xc9ccca ? 0x4b5155 : trim, o = { both: true, shade: 0.84 + 0.12 * own, ...PAINT };
-      for (const [p, q, a, b] of [[xa, xm, 0, slack], [xm, xb, slack, loose * 0.4]]) vb.quad("steel", fr, [p, low(p) + hem, z + a], [q, low(q) + hem, z + b], [q, sheetTop - 0.42, z + (q === xm ? slack * 0.6 : 0)], [p, sheetTop - 0.42, z + (p === xm ? slack * 0.6 : 0)], c, o);
-      vb.quad("steel", fr, [xa, y0, z + 0.02], [xb, y0 + loose, z + 0.02 + loose * 0.4], [xb, y0 + loose + hem, z + loose * 0.4], [xa, y0 + hem, z], band, o);
-      vb.quad("steel", fr, [xa, sheetTop - 0.42, z], [xb, sheetTop - 0.42, z], [xb, sheetTop, z], [xa, sheetTop, z], band, o);
+      const a = (i / n - 0.5) * L + 0.05, b = ((i + 1) / n - 0.5) * L - 0.05, own = hashOf(i, L + depth), y0 = Math.max(0.9, topY - 2.6), c = i % 7 === 3 ? trim : own < 0.25 ? 0xc6c7bf : own > 0.8 ? 0xe6e4da : 0xd9d9d3, z = backZ + 0.05;
+      betweenDoors(s.aisles, a, b, (xa, xb) => {
+        const xm = (xa + xb) / 2;
+        const loose = own > 0.90 ? 0.85 : 0, slack = 0.05 + 0.10 * own, low = (x) => y0 + (x === xb ? loose : 0), hem = 0.24, band = c === trim ? 0xd9d9d3 : trim === 0xc9ccca ? 0x4b5155 : trim, o = { both: true, shade: 0.84 + 0.12 * own, ...PAINT };
+        for (const [p, q, a, b] of [[xa, xm, 0, slack], [xm, xb, slack, loose * 0.4]]) vb.quad("steel", fr, [p, low(p) + hem, z + a], [q, low(q) + hem, z + b], [q, sheetTop - 0.42, z + (q === xm ? slack * 0.6 : 0)], [p, sheetTop - 0.42, z + (p === xm ? slack * 0.6 : 0)], c, o);
+        vb.quad("steel", fr, [xa, y0, z + 0.02], [xb, y0 + loose, z + 0.02 + loose * 0.4], [xb, y0 + loose + hem, z + loose * 0.4], [xa, y0 + hem, z], band, o);
+        vb.quad("steel", fr, [xa, sheetTop - 0.42, z], [xb, sheetTop - 0.42, z], [xb, sheetTop, z], [xa, sheetTop, z], band, o);
+      });
     }
-  } else vb.box("steel", fr, 0, topY + 0.55, depth + 0.56, L, 1.2, 0.06, wood ? 0x8d7759 : trim, { faces: "zZxXy", ribs: !wood, ao: [0.82, 0.96], ...PAINT });
-  vb.bar("steel", fr, -L * 0.5, sheetTop + 0.03, depth + 0.56, L * 0.5, sheetTop + 0.03, depth + 0.56, 0.035, hex, { sides: 4, ...tone });
+  } else betweenDoors(s.aisles, -L / 2, L / 2, (a, b) => {
+    vb.box("steel", fr, (a + b) / 2, topY + .55, depth + .56, b - a, 1.2, .06, wood ? 0x8d7759 : trim,
+      { faces: "zZxXy", ribs: !wood, ao: [.82, .96], ...PAINT });
+  });
+  betweenDoors(s.aisles, -L / 2, L / 2, (a, b) => {
+    vb.bar("steel", fr, a, sheetTop + .03, depth + .56, b, sheetTop + .03, depth + .56, .035, hex, { sides: 4, ...tone });
+  });
   vb.box("steel", fr, 0, topY - 0.03, depth + 0.3, L, 0.06, 0.62, TREAD, { faces: "yYz", ...tone });
   for (const sx of [-1, 1]) {
     sideRail(vb, fr, sx * (L * 0.5 - 0.02), s);
@@ -634,7 +624,7 @@ function roofOver(vb, fr, s, design, backZ) {
   const cs = Math.cos(tilt), sn = Math.sin(tilt), yAt = (z) => low + (backZ - z) * (sn / cs), bays = Math.max(2, Math.round(L / (design === "scaffold" ? 5.2 : 5.4)));
   const tone = ZINC, hex = PLANK;
   for (let i = 0; i <= bays; i++) {
-    const x = (i / bays - 0.5) * (L + 0.3), top = yAt(backZ);
+    const x = clearPost(s.aisles, (i / bays - .5) * (L + .3)), top = yAt(backZ);
     if (design === "canvas") {
       vb.box("steel", fr, x, (top - skirt) * 0.5, backZ + 0.02, 0.2, top + skirt, 0.24, hex, { faces: "xXzZ", ao: [0.85, 0.95], ...tone });
       // A welded beam, deep over the column and slim at its nose
@@ -750,22 +740,24 @@ function hall(vb, fr, s) {
   }
   // The club behind the top row: columns, tall panes, a lit ceiling
   const roofH = topY + 3.55;
-  conc(0, topY + 0.24, depth + 0.02, L, 0.5, 0.3, { faces: "yZ", ao: [0.8, 0.95] });
+  // The panes, sill and concrete all stop at the opening. Leave the
+  // transom in place over the two sliding panels.
+  const strip = (x, width, draw) => betweenDoors(s.aisles, x - width / 2, x + width / 2,
+    (a, b) => draw((a + b) / 2, b - a));
+  strip(0, L, (p, w) => conc(p, topY + .24, depth + .02, w, .5, .3, { faces: "yZ", ao: [.8, .95] }));
   for (let i = 0; i <= bays; i++) {
-    const x = (i / bays - 0.5) * (L - 0.4), bw = (L - 0.4) / bays;
-    conc(x, topY + 1.72, depth + 0.1, 0.44, 3.4, 0.5, { faces: "xXZ", ao: [0.85, 0.75] });
+    const x = (i / bays - .5) * (L - .4), bw = (L - .4) / bays, mid = x + bw * .5;
+    strip(x, .44, (p, w) => conc(p, topY + 1.72, depth + .1, w, 3.4, .5, { faces: "xXZ", ao: [.85, .75] }));
     if (i === bays) continue;
-    vb.box("steel", fr, x + bw * 0.5, topY + 1.72, depth + 0.12, bw - 0.44, 2.5, 0.05, PANE, { faces: "Z", ao: [1.3, 0.7], ...GLASS });
-    vb.box("led", fr, x + bw * 0.5, topY + 2.78, depth + 0.09, bw - 0.9, 0.05, 0.02, WHITE, { faces: "Z" });
-    for (let k = 1; k < 5; k++) vb.box("fine", fr, x + (bw * k) / 5, topY + 1.72, depth + 0.07, 0.06, 2.5, 0.08, 0xc4c7c5, { faces: "xXZ", ...PAINT });
-    for (const y of [topY + 0.52, topY + 2.95]) vb.box("fine", fr, x + bw * 0.5, y, depth + 0.06, bw - 0.4, 0.08, 0.1, 0xc4c7c5, { faces: "yYZ", ...PAINT });
+    strip(mid, bw - .44, (p, w) => vb.box("steel", fr, p, topY + 1.72, depth + .12, w, 2.5, .05, PANE, { faces: "Z", ao: [1.3, .7], ...GLASS }));
+    vb.box("led", fr, mid, topY + 2.78, depth + .09, bw - .9, .05, .02, WHITE, { faces: "Z" });
+    for (let k = 1; k < 5; ++k) strip(x + bw * k / 5, .06, (p, w) =>
+      vb.box("fine", fr, p, topY + 1.72, depth + .07, w, 2.5, .08, 0xc4c7c5, { faces: "xXZ", ...PAINT }));
+    strip(mid, bw - .4, (p, w) => vb.box("fine", fr, p, topY + .52, depth + .06, w, .08, .1, 0xc4c7c5, { faces: "yYZ", ...PAINT }));
+    vb.box("fine", fr, mid, topY + 2.95, depth + .06, bw - .4, .08, .1, 0xc4c7c5, { faces: "yYZ", ...PAINT });
   }
-  // Every aisle ends at a door
-  for (const x of standAisles(L)) {
-    conc(x, topY + 1.3, depth - 0.05, 1.56, 2.62, 0.36, { faces: "xXyZ", hex: 0xe3e1db, ao: [0.8, 0.9] });
-    vb.box("steel", fr, x, topY + 1.1, depth - 0.24, 1.2, 2.16, 0.05, 0x1d2124, { faces: "Z", ...PAINT });
-    vb.box("led", fr, x, topY + 2.36, depth - 0.25, 0.5, 0.16, 0.05, WHITE, { faces: "Z" });
-  }
+  for (const x of s.aisles)
+    conc(x, topY + 2.9, depth + .08, 1.54, 1.06, .28, { faces: "Z", ao: [.8, .95] });
   // Roof: a flat box on the rear columns, coffers of purlins underneath, a thin nose far in front of the first row
   const front = -2.4, back = out + 0.5, D = back - front, tilt = 0.10, cs = Math.cos(tilt), sn = Math.sin(tilt), mid = (front + back) * 0.5, at = (y, z) => [roofH + 0.4 + y * cs - z * sn, mid + y * sn + z * cs];
   const deck = (kind, x, y, z, w2, h, d, hex, o) => { const [Y, Z] = at(y, z); vb.box(kind, fr, x, Y, Z, w2, h, d, hex, { tilt, ...o }); };
@@ -814,16 +806,18 @@ export function buildVenues(parent, layout, { mats, glowMaterials, venueName, dr
   const colliderById = new Map();
   for (const c of layout.worldColliders) if (c.id) colliderById.set(c.id, c);
   const panels = [], boards = [], clocks = [];
+  const doors = parent.userData.standDoors = new StandDoors();
 
   for (const sd of layout.standDefs) {
     const fr = venueFrame(sd);
     const { L, tiers, isMain } = sd, skirt = sd.skirtDepth || 3.6, design = designOf(sd, Boolean(layout.city));
     const s = {
-      sd, L, tiers, skirt, ground, roof: sd.roof !== false, depth: tiers * STEP_D, topY: tiers * STEP_H, segs: Math.max(4, Math.round(L / 0.9)),
+      sd, L, tiers, skirt, ground, aisles: standAisles(L), roof: sd.roof !== false, depth: tiers * STEP_D, topY: tiers * STEP_H, segs: Math.max(4, Math.round(L / 0.9)),
       trim: isMain ? 0x35566f : TRIMS[Math.floor(hashOf(sd.id >> 1, 3) * TRIMS.length)],
       flags: (layout.flagSites || []).filter((q) => !q.isGround),
     };
     drawStand(vb, fr, s, design);
+    buildDoors(vb, fr, s, design === "hall", doors);
     for (const c of s.clocks ?? []) clocks.push(new THREE.Matrix4().makeRotationY(Math.atan2(fr.f[0], fr.f[1])).setPosition(fr.o[0] + fr.r[0] * c.x + fr.f[0] * c.z, fr.o[1] + c.y, fr.o[2] + fr.r[1] * c.x + fr.f[1] * c.z));
     if (isMain && draw) {
       const { y, z, w } = s.sign(), sign = new THREE.Group();

@@ -358,6 +358,7 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
   }
   if (kind == 7 || kind == 8) {
     float closed = max(fract(iN.y) * 4.0, nFrom == 1 ? nWrist.x : 0.0);
+    if (nCurl < 0.0) closed = max(closed, -.19 * nCurl);
     show = closed > 0.008;
     edge = nEx.z;
     arm = closed; leg = 0.0;
@@ -370,6 +371,15 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
     vec4 b0 = texelFetch(uBodies, ivec2(k * 3, body), 0), b1 = texelFetch(uBodies, ivec2(k * 3 + 1, body), 0), b2 = texelFetch(uBodies, ivec2(k * 3 + 2, body), 0), q = vec4(p, 1.0);
     vec3 l = vec3(dot(b0, q), dot(b1, q), dot(b2, q));
     vec3 bindHand = l;
+    // The torso's spare channel carries the load at the hands.
+    // Only the front of the shirt yields, fading into the shoulders.
+    if (k == 1 && nFrom == 1 && nCurl > 0.0) {
+      float pad = 1.0 - smoothstep(.068, .223, length((l.xy - vec2(0.0, .258)) * vec2(1.05, 1.0)));
+      // The middle of a shirt can share half its weight with the
+      // pelvis or arms. Match full displacement at the palm, then
+      // taper with the surface towards the ribs and the jacket seam.
+      l.z -= nCurl * pad * smoothstep(-.008, .093, l.z) / max(.51, w[i]);
+    }
     if (k == 2) l *= lifeHeadScale(seed);
     else if (k > 2 && k < 7) l.xz *= 1.0 + girth * 0.30;
     else if (k > 6 && k != 9 && k != 12) {
@@ -379,7 +389,7 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
       if (kind == 1 && leg < 1.0) l.xz *= .78 + .22 * smoothstep(.77, .98, leg);
     }
     vec3 ln = vec3(dot(b0.xyz, n), dot(b1.xyz, n), dot(b2.xyz, n));
-    if (k == 2 && (kind == 0 || kind == 9) && nFrom != 2 && nCurl > 0.001) moveJaw(nCurl, iN.y, nUv.zw, l, ln);
+    if (k == 2 && (kind == 0 || kind == 9) && nFrom != 2 && abs(nCurl) > 0.001) moveJaw(nCurl, iN.y, nUv.zw, l, ln);
     // When the arm lifts overhead the arm and chest move in
     // opposite directions. Carry the fabric between them around
     // the shoulder. Use the same arc on both sides of each seam.
@@ -1065,7 +1075,16 @@ export function readPeople(buffer) {
     // star-shaped cut all the way through to the scalp.
     for (let style = 0; style < count; style++) {
       const start = (body * count + style) * wide * 4;
-      if (style + 1 === S.long || style + 1 === S.wavy) {
+      if (style + 1 <= S.messy || style + 1 === S.thin) {
+        // A bowed head exposes the seam where the neck shares weight
+        // with the shoulders. Leave room for the scalp under short cuts.
+        for (let j = start; j < start + wide * 4; j += 8) {
+          const back = ramp(.034, .095, -shapes[j + 2]);
+          const nape = back * (1 - ramp(.062, .152, shapes[j + 1] - s.neck));
+          shapes[j + 2] -= .008 * nape;
+          shapes[j] *= 1 + .045 * nape;
+        }
+      } else if (style + 1 === S.long || style + 1 === S.wavy) {
         // Fan the ends around the collar. The lower rings follow the chest
         // while the neck turns. Leave the roots and the crown in place.
         for (let j = start; j < start + wide * 4; j += 8) {
@@ -1507,6 +1526,19 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
 
   function dress(L, a) {
     const i = a.mi, o = i * INSTANCE, R = life.rec, c = (m) => L._body[m].instanceColor.array, t = (m) => L._trim[m].array, j = i * 6, seed = fract(a.seed * 7.31 + a.i * 0.137 + 0.01);
+    if (a.seatAppearance) {
+      // Keep the same portrait, build, hair, hat and fabric pattern
+      // when a seated person starts using the articulated skeleton.
+      fromCrowd(0, a.seatAppearance);
+      person[1] = (person[1] & ~F.CUP) | F.OPEN_GROUND;
+      person[12] = -(i + 1);
+      R.set(person, o);
+      life.face[i] = person[13];
+      a.skinBody = life.body[i] = person[10] >> 4;
+      a.skinGirth = person[11];
+      lifeLip(a.skinBody, person[0], a);
+      return;
+    }
     const shirt = c(1), pants = c(0), skin = c(2), hair = c(3), fore = c(5), shin = c(7), band = t(1);
     const kid = a.role === KID, mech = a.role === MECH || a.role === ENGINEER || a.role === RACER, slight = kid || (!mech && fract(seed * 13.7) < 0.46);
     const bare = same(fore, j, skin, i * 3), p = (arr, k, f = 1) => pack(arr[k] * f, arr[k + 1] * f, arr[k + 2] * f);
@@ -1569,6 +1601,7 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
         moved = true;
         // kept: 0 pelvis, 1 torso, 2 head, 3-4 upper arms, 5-6 forearms, 7-8 thighs, 9-10 shins, 11 hair
         writeBone(i, 0, 0, -0.05); writeBone(i, 1, 1, 0); writeBone(i, 2, 2, 0);
+        pose[(i * POINTS + 3) * 4 + 3] = a.press || 0;
         faceCue(a, L._props?.[a.propR], pose, (i * POINTS + 6) * 4);
         writeBone(i, 3, 3, 0); writeBone(i, 4, 5, 0, a.leftHand, a.cupWrist, 0, a.gestureWrist);
         writeBone(i, 5, 4, 0); writeBone(i, 6, 6, 0, a.rightHand, a.cupWrist, 1, a.gestureWrist, a.fistRelease);
@@ -1610,8 +1643,8 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
     stats.triangles += r.triangles; stats[level > 1 ? "coarse" : level ? "plain" : "fine"]++;
   }
   const person = new Float32Array(INSTANCE);
-  function fromCrowd(i) {
-    const A = pool.array, o = i * REC, kinds = Math.round(A[o + 17]), head = (kinds >> 6) & 7, fl = A[o + 6], kid = fl & F.KID, slight = fl & F.SLIGHT, skin = A[o + 11], hair = A[o + 12], seed = A[o + 4];
+  function fromCrowd(i, A = pool.array) {
+    const o = i * REC, kinds = Math.round(A[o + 17]), head = (kinds >> 6) & 7, fl = A[o + 6], kid = fl & F.KID, slight = fl & F.SLIGHT, skin = A[o + 11], hair = A[o + 12], seed = A[o + 4];
     const mark = (kinds >> 10) & 31, grey = isGrey(hair), face = mark ? mark - 1 : pickFace({ kid, slight, skin, beard: (kinds >> 9) & 1, grey, seed }), design = kinds & 15, girth = A[o + 18];
     const body = mark ? (kinds >> 15) & 7 : bodyOf({ kid, slight, girth, design, flags: fl, grey, gown: slight && fl & F.SHORTS && A[o + 10] === A[o + 8] });
     hairAndHat(head, { kid, slight, face, tone: toneOf(skin), seed, dark: luma(hair) < 0.05 }, pair);

@@ -56,7 +56,10 @@ export function responseOrder(h) {
   // Keep the visible signs primary. Within each group, take account
   // of deterioration, access to help and time already spent waiting.
   const score = h.state >= STILL ? 60 : h.state === WEAK ? 45 : 20;
-  return score + Math.min(14, h.age / 6) + (h.exposed ? 6 : 0) - (h.assessed ? 3 : 0);
+  // A helper has finished checking. Only observations from the
+  // scene may put a later call ahead of the oldest unassessed one.
+  const urgent = h.signs?.checked && !h.signs.breathing;
+  return score + Math.min(14, h.age / 6) + (urgent ? 18 : 0) + (h.exposed ? 6 : 0) - (h.assessed ? 3 : 0);
 }
 
 export class PublicResponse {

@@ -10,7 +10,7 @@ const blend = (a, b, q) => a + (b - a) * q;
 
 // Character frames are laid out as three axes and a position, with
 // the wearer's scale baked into the axes.
-const CHEST = 24, HEAD = 36;
+const CHEST = 24;
 function reach(a, P, rest, hand, f, joint, x, y, z, twist, amount) {
   const point = i => f[joint + 9 + i] + x * f[joint + i] + y * f[joint + i + 3] + z * f[joint + i + 6];
   armTo(P, hand, a.x, a.y, a.z, a.yaw, a.scale, point(0), point(1), point(2), twist);
@@ -19,9 +19,17 @@ function reach(a, P, rest, hand, f, joint, x, y, z, twist, amount) {
   P[ab] = blend(rest[ab], P[ab], amount); P[turn] = blend(rest[turn], P[turn], amount);
 }
 
-const SOFT = [.27, .07, .35, .45, .21];
+const SOFT = [.22, .058, .46, .60, .31];
 const FOLD = [.43, .22, .65, .72, .39];
-const SHOULDER = [1.35, .17, .47, .64, .32];
+const SHOULDER = [1.31, .70, .09, .17, .28];
+
+function meetEyes(a, b) {
+  if (!b?.posed || b.zeroed) { a.fixation = null; return; }
+  const at = a.fixation ??= new Float64Array(3), f = b.fr;
+  // Height of the eyes and offset towards the face on the finished
+  // head. The iris travel limiter handles a glance ahead of the turn.
+  for (let i = 0; i < 3; i++) at[i] = f[45 + i] + .092 * f[39 + i] + .087 * f[42 + i];
+}
 
 function gloves(w, side, goal, amount) {
   const angles = w.a.hands ??= [new Float32Array(5), new Float32Array(5)];
@@ -37,7 +45,7 @@ export function clearSupport(w) {
   if (!p) return;
   for (const o of [p.lead, p.peer]) if (o.pause === p) {
     o.pause = null; o.pauseUntil = 0;
-    o.a.hands = null;
+    o.a.hands = null; o.a.lids = 0; o.a.fixation = null;
     o.gyaw = Math.atan2(o.h.px - o.a.x, o.h.pz - o.a.z);
   }
 }
@@ -72,6 +80,24 @@ export function supportPost(crew, h, pair, now) {
   if (h.drv || !h.over || needed(call) || now < call.nextRelief || pair.length < 2) return;
   const choice = reliefFor(crew.trackId, h.e, call.peak);
   if (!choice) return;
+  if (h.row) {
+    // The two clinicians leave in single file. Keep their posts on
+    // that tread. Looking for ground beside them can be a storey down.
+    const medics = pair.filter(w => w.rowDuty === "medic" || w.rowDuty === "head");
+    if (medics.length !== 2) return;
+    const lead = medics[choice.which], peer = medics[1 - choice.which];
+    const dx = peer.gx - lead.gx, dz = peer.gz - lead.gz, gap = Math.hypot(dx, dz);
+    if (gap < .62 || gap > .86) return;
+    const s = h.row.s, angle = Math.atan2(-s.fx, -s.fz);
+    const side = Math.sign(dx * Math.cos(angle) - dz * Math.sin(angle));
+    const pause = { ...choice, side, lead, peer, start: -1, limit: now + 16 };
+    lead.pause = peer.pause = pause;
+    lead.pauseUntil = peer.pauseUntil = pause.limit;
+    lead.gyaw = angle + .26 * side;
+    peer.gyaw = Math.atan2(-dx, -dz);
+    call.nextRelief = now + 90;
+    return;
+  }
   const lead = pair[choice.which];
   // The screen or the patient can be between two colleagues. Choose
   // another free colleague with a clear route if the first cannot come.
@@ -96,7 +122,7 @@ function standAside(crew, h, lead, peer, choice, now) {
     const angle = a0 + (k & 1 ? -1 : 1) * ((k + 1) >> 1) * .39;
     const s = Math.sin(angle), c = Math.cos(angle), side = choice.side;
     const x = h.px + s * 4.1, z = h.pz + c * 4.1;
-    const x1 = x + .76 * c * side + .10 * s, z1 = z - .76 * s * side + .10 * c;
+    const x1 = x + .69 * c * side + .09 * s, z1 = z - .69 * s * side + .09 * c;
     if (!free(lead, x, z) || !free(peer, x1, z1)) continue;
     const pause = { ...choice, lead, peer, start: -1, limit: now + 16 };
     for (const w of [lead, peer]) {
@@ -112,7 +138,7 @@ function standAside(crew, h, lead, peer, choice, now) {
   return false;
 }
 
-// The clinician gathers themselves and covers their eyes for a moment.
+// The clinician gathers themselves. Keep the gloves away from the face.
 // The colleague offers a hand only once the other shoulder is in reach.
 // Use the pose of this pair in the previous frame, never a fixed height
 // in world coordinates. Nobody pulls or displaces the other person.
@@ -131,44 +157,97 @@ export function supportPose(crew, w, dt, rest) {
   }
   const t = p.start < 0 ? 0 : now - p.start;
   const phase = fade((t - .4) / 1.7) * fade((p.limit - now) / 4);
+  const release = 7.25 + 1.31 * lead.u;
+  const answer = fade((t - release + 2.27) / 1.65) * fade((release + 3.7 - t) / 1.86);
+  const nod = fade((t - release - .06) / .51) * fade((release + 1.34 - t) / .73);
+  const resume = fade((t - release - 1.7) / 1.54) * fade((p.limit - now) / 1.63);
   P.set(rest);
   if (w === lead) {
     C._look(a, 0);
-    const breath = Math.sin(t * 3.15 + .65 * Math.sin(t * 1.37));
-    const bend = fade((t - 1) / 1.8) * fade((p.duration * .65 - t) / 3.6);
-    P[SB] += phase * (.13 + .27 * bend + breath * .025);
-    P[HP] += phase * (.33 - .14 * bend + .04 * Math.sin(t * 2));
-    P[SR] += .065 * side * phase; P[SY] -= .14 * side * phase;
+    const breath = Math.sin(t * 2.35 + .72 * Math.sin(t * 1.37));
+    const bend = fade((t - 1.16) / 1.8) * fade((release - t) / 2.48);
+    const exhale = fade((t - 2.7) / .94) * fade((6.75 - t) / 2.3);
+    const yielding = fade((t - 2.54) / .81) * fade((release - t) / 1.78);
+    // Short pause with the eyes closed. Let the shoulder yield into
+    // the contact, then settle the weight back over both feet.
+    a.lids = fade((t - 3) / .22) * fade((4.16 + .51 * w.u - t) / .27);
+    P[SB] += phase * (.12 + .19 * bend + .083 * exhale + breath * .025);
+    P[HP] += phase * (.31 - .07 * bend + .14 * exhale + .04 * Math.sin(t * 2));
+    P[SR] += (.11 * yielding - .032 * bend) * side;
+    P[SY] -= (.16 * phase - .082 * yielding) * side;
     P[HL] += .09 * bend; P[KL] += .14 * bend;
     P[HR] += .04 * bend; P[KR] += .08 * bend;
-    P[BOB] -= .014 * bend;
-    const wipe = fade((t - 2.2) / 1.15) * fade((p.duration * .50 - t) / 1.9);
-    gloves(w, -side, FOLD, wipe);
-    const armRest = fade((t - 4) / 2.5) * fade((p.limit - now) / 2);
-    P[side > 0 ? RR : LR] += .18 * armRest;
-    P[side > 0 ? RE : LE] -= .14 * armRest;
-    P[side > 0 ? RA : LA] -= .11 * armRest;
-    if (wipe > 0 && a.posed && !a.zeroed) {
-      const hand = -side, turn = fade((t - 3.7) / 1.85);
-      reach(a, P, rest, hand, a.fr, HEAD, hand * (.013 + .075 * turn), .162 - .042 * turn, .197, .74, wipe);
-    }
-    const settle = fade((t - p.duration * .57) / 2.4) * fade((p.limit - now) / 1.8);
-    P[HY] += side * .55 * settle;
-    P[HP] -= .19 * settle;
+    P[BOB] -= .019 * bend + .012 * exhale;
+    const grip = fade((t - 1) / 2) * fade((p.duration * .53 - t) / 3.2);
+    gloves(w, -side, FOLD, grip);
+    const arm = side > 0 ? RR : LR, elbow = side > 0 ? RE : LE;
+    P[arm] = blend(P[arm], .17 + .064 * breath, bend);
+    P[elbow] = blend(P[elbow], .75 + .11 * exhale, bend);
+    P[side > 0 ? RA : LA] -= .064 * phase;
+    // Register the colleague before they reach. Look back after the
+    // first breath, acknowledge them, then look down again.
+    const first = fade(t / .67) * fade((1.85 - t) / .83);
+    const returnLook = Math.max(.69 * first, answer);
+    const recover = fade((t - release) / 3) * phase;
+    P[SY] += side * (.52 * returnLook + .19 * recover);
+    P[HY] += side * (.98 * returnLook + .24 * recover);
+    P[SB] -= .13 * returnLook + .07 * recover;
+    P[HP] += .292 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
+    P[SB] += .054 * nod;
+    // A breath and a shift of weight answer the second look. Let
+    // the nearer arm fall first and keep the other glove drawn in.
+    P[SR] -= side * .043 * resume;
+    P[arm] += .103 * resume;
+    P[elbow] += .53 * resume;
+    P[side > 0 ? LE : RE] -= .117 * resume;
+    P[side > 0 ? LT : RT] += .19 * nod;
+    meetEyes(a, returnLook > .13 && !a.lids ? peer.a : null);
   } else {
     C._look(a, 0);
     // Turn to meet the other person's gaze and then glance back toward
     // the post. Lock the nearer arm for the whole reach.
     const follow = fade((w.t - .2) / .82) * fade((p.limit - now) / 3);
-    P[HY] = .04 * Math.sin(1.5 * t) + side * .32 * follow;
-    P[HP] += follow * (.12 + .045 * Math.sin(2.4 * t));
-    P[SB] += .1 * phase;
-    const hand = -side, touch = fade((Math.min(t, w.t) - 1.4) / 1.25) * fade((p.duration * .69 - t) / 2.1);
+    P[HY] = .04 * Math.sin(1.5 * t) + side * (.32 - .23 * answer) * follow;
+    P[HP] += follow * (-.16 + .19 * phase + .035 * Math.sin(2.4 * t) - .23 * answer);
+    P[SB] += .10 * phase - .06 * answer;
+    // A smaller acknowledgment after the first nod has settled.
+    P[HP] += .182 * fade((t - release - .94) / .4) * fade((release + 2.04 - t) / .7);
+    // Once the nod is returned, check the row again. Avoid leaving
+    // both people upright with palms open in the same silhouette.
+    P[SY] += side * .21 * resume;
+    P[HY] += side * .53 * resume;
+    P[HP] += .184 * resume;
+    P[side > 0 ? LE : RE] += .36 * resume;
+    meetEyes(a, follow > .12 && t < release + 3.5 ? b : null);
+    const hand = -side, easeOff = release - 1.33;
+    const touch = fade((Math.min(t, w.t) - 1.19) / .91) * fade((easeOff + 1.57 - t) / .99);
     const offer = touch * fade((.94 - d) / .09) * fade((d - .51) / .06);
     gloves(w, hand, SHOULDER, offer);
+    const palm = a.hands[hand > 0 ? 0 : 1];
+    const close = fade((t - 2.99) / .74) * fade((5.42 - t) / .96) * offer;
+    // Roll the wrist back as the fingers curl, keeping the tips
+    // on the fabric instead of pushing through the shoulder.
+    palm[1] += .113 * close;
+    palm[2] += .133 * close;
+    palm[3] += .18 * close;
+    palm[4] += .11 * close;
+    // Withdraw through the elbow. The wrist turns in as soon as
+    // the fingertips are off the sleeve.
+    const fold = fade((t - easeOff - .74) / .71) * fade((release + 2.53 - t) / 1.34);
+    palm[0] -= .18 * fold;
+    palm[2] += .163 * fold;
+    palm[3] += .191 * fold;
     if (offer > 0 && Math.abs(a.y - b.y) < .22 && b.posed && !b.zeroed) {
-      reach(a, P, rest, hand, b.fr, CHEST, .247 * side, .352, -.061, .26, offer);
+      // Lift clear of the sleeve first. The palm settles over the
+      // deltoid, then the fingers soften before the hand comes away.
+      const arc = 1 - fade((t - 2.07) / .56) * fade((easeOff + .56 - t) / .56);
+      // Lead the turn of the shoulder by the arm's settling time.
+      const turn = fade((t - release + 2.42) / .9);
+      reach(a, P, rest, hand, b.fr, CHEST, (.225 + .202 * arc + .006 * turn - .001 * close) * side,
+        .368 + .064 * arc + .002 * turn, -.032 - .081 * arc - .019 * turn, .365 + .01 * close, offer);
     }
+    P[hand > 0 ? LE : RE] += .282 * fold;
+    P[hand > 0 ? LA : RA] -= .093 * fold;
   }
   crew._show(w, dt, 5);
   return true;

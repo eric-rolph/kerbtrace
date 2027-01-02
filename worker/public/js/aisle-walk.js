@@ -75,12 +75,60 @@ export function fitStairs(g, y) {
       lift = toe * (j ? 1 : 0) * (1 - ease(0, .81, u));
       g.U[i] = u <= 0 || u >= 1 ? -1 : u;
     }
-    const x = lane + (i ? -1 : 1) * .094 * s * dir;
-    depth -= .066 * s * dir;
-    g.X[i] = st.ox + x * st.rx + depth * st.fx;
-    g.Z[i] = st.oz + x * st.rz + depth * st.fz;
-    g.Y[i] = floor; g.W[i] = yaw; g.P[i] = lift;
+    // A carrier can be side-on or backing up the steps. Centre the
+    // soles on the tread before offsetting to the ankles in body space.
+    const face = g.flight.bearing ?? yaw;
+    const sn = Math.sin(face), cs = Math.cos(face), side = (i ? -1 : 1) * .094 * s;
+    g.X[i] = st.ox + lane * st.rx + depth * st.fx + cs * side - sn * .066 * s;
+    g.Z[i] = st.oz + lane * st.rz + depth * st.fz - sn * side - cs * .066 * s;
+    g.Y[i] = floor; g.W[i] = face;
+    g.P[i] = lift * (Math.cos(face - yaw) < 0 ? .28 : 1);
     g.SIDE[i] = g.TILT[i] = g.LIE[i] = g.C[i] = 0;
     g.GX[i] = g.GZ[i] = 0; g.FLAT[i] = 1;
+  }
+}
+
+// The short step alongside a casualty has to fit between the bench
+// and the back of their head. Check the toes after the walking solver
+// chooses a foot, including a boot still in the air during a turn.
+export function clearFootwell(a, row) {
+  const g = a.tread, s = row.s;
+  const line = row.i * s.stepD + .563;
+  for (let i = 0; i < 2; i++) {
+    const x = g.X[i] - s.ox, z = g.Z[i] - s.oz;
+    const toes = Math.max(0, -s.fx * Math.sin(g.W[i]) - s.fz * Math.cos(g.W[i]));
+    const back = line + toes * .177 * a.scale - (x * s.fx + z * s.fz);
+    if (back <= 0) continue;
+    g.X[i] += back * s.fx;
+    g.Z[i] += back * s.fz;
+  }
+}
+
+// From two knees to one planted boot, then transfer weight and recover
+// the trailing leg. Save the live ankle marks to avoid a cut from the
+// previous pose. Finish both steps before the turn out of the row.
+export function standFromKnees(a, mark) {
+  const g = a.tread, yaw = a.yaw;
+  const sn = Math.sin(yaw), cs = Math.cos(yaw);
+  for (let i = 0; i < 2; i++) {
+    const lead = mark.first === i, j = i * 5;
+    const u = lead ? ease(.014, .453, mark.t) : ease(.52, 1.12, mark.t);
+    // The neighbour comes up sideways. Plant the leading foot
+    // short of the final mark to keep the knee within reach.
+    const reach = mark.side ? .047 : .126;
+    const side = (i ? -1 : 1) * (lead ? reach : .116) * a.scale;
+    const fore = (lead ? .079 : -.047) * a.scale;
+    const air = Math.sin(Math.PI * u);
+    g.X[i] = mix(mark.start[j], mark.x + sn * fore + cs * side, u);
+    g.Z[i] = mix(mark.start[j + 1], mark.z + cs * fore - sn * side, u);
+    g.Y[i] = a.y;
+    g.W[i] = yaw;
+    g.LIE[i] = mark.start[j + 2] * (1 - ease(0, .67, u));
+    g.FLAT[i] = 1 - g.LIE[i];
+    g.LOW[i] = mark.start[j + 3];
+    g.P[i] = mark.start[j + 4] * (1 - u);
+    g.C[i] = .062 * a.scale * air;
+    g.U[i] = air > .001 ? u : -1;
+    g.SIDE[i] = g.TILT[i] = g.GX[i] = g.GZ[i] = 0;
   }
 }

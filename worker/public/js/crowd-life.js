@@ -30,9 +30,11 @@ import { feel, feelTime } from "./crowd-feel.js";
 import { Casualties } from "./casualties.js";
 import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
-import { acquainted, companions } from "./spectator-witness.js";
+import { acquainted, companions, pressing } from "./spectator-witness.js";
 import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
 import { reachRails } from "./spectator-boarding.js";
+import { BANDS, buckle, beltVertex } from "./spectator-straps.js";
+import { sheetVertex } from "./spectator-sheet.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -41,7 +43,7 @@ import { Sale, carryItem, carrySnack, counterBuyer, counterReady, sipMotion, spi
 import { pairFrame, NAPKIN, paperInHand, shirtDepth, splashHit, passPose, grasped, dabPose, reactionPose, guardContact } from "./spill-contacts.js";
 import { beside, clearCast, stagePair } from "./spectator-ground.js";
 import { nearStage } from "./people-near.js";
-import { followStairs, stairWalk } from "./aisle-walk.js";
+import { clearFootwell, followStairs, stairWalk, standFromKnees } from "./aisle-walk.js";
 import { Gait, settle, within } from "./gait.js";
 import { carry, GAIT_N } from "./human-gait.js";
 import { MAX_FIRES, safeGround } from "./crowd-hazards.js";
@@ -310,6 +312,7 @@ const CAST_ACT = Object.freeze({
 /** Things castProp() can put in somebody's hands: [prop mesh, shape, attachment]. */
 const CAST_PROP = Object.freeze({
   EXTINGUISHER: [P_EXT, 0, AT_HAND_R], FLAG: [P_FLAG, 0, AT_HAND_R], BROOM: [P_KIT, T_BROOM, AT_BOTH], BAG: [P_KIT, T_BAG, AT_HAND_R],
+  BAG_LEFT: [P_KIT, T_BAG, AT_HAND_L],
   SCREEN: [P_KIT, T_SCREEN, AT_ROOT], CLOTH: [P_KIT, T_CLOTH, AT_ROOT], CUTTER: [P_KIT, T_CUTTER, AT_BOTH], SACK: [P_KIT, T_SACK, AT_BOTH], MAP: [P_KIT, T_MAP, AT_BOTH],
   PHONE: [P_PHONE, 0, AT_HAND_R], CUP: [P_CUP, 0, AT_HAND_R], LAPTOP: [P_LAPTOP, 0, AT_ROOT],
 });
@@ -672,7 +675,7 @@ class Actor {
     this.shown = true;        // castDraw
     this.balance = false;      // stabilize head roll only when free of the load
     this.fixation = null;      // exact gaze specified by the medical rig
-    this.lids = 0;
+    this.lids = this.press = 0;
     this.sight = new Float64Array(3); this.tracking = false; // world point resolved with the animated head
     this.taken = 0;           // 1 hurt, 2 helping: casualties.js moves them, nobody else gives them orders
     this.spin = 0;            // turned about their own length while lying: 0 on the back, pi on the face
@@ -1366,6 +1369,7 @@ class Incident {
     this.hurtT = 0;
     this.hurt = 0;            // 1 somebody else is hurt, 2 somebody has died (lasts until the restart)
     this.awayT = 0;           // the car has been driving again for this long
+    this.inStand = false;     // a casualty report alone does not put a car among the seats
     this.wreck = false;       // rescue crews are dealing with it: wait for their word
     this.heldBarrier = false;
     this.ok = false;          // the driver is all right
@@ -1526,19 +1530,27 @@ if (aAux.y > 5.5) vColor.xyz = color;
 // through every level of detail, including the hand-over-hand turn.
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
 else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
+  if (aAux.x == ${T_BELTS}.0) {${beltVertex}}
+  // When lifted, turn the hem down over the mattress, then back under
+  // the pole. Each belt follows the exact same fold as the blanket.
+  if (iKit.y < 0.0) {
+    float outside = smoothstep(.338, .370, abs(transformed.x)) * (-iKit.y);
+    float hem = smoothstep(.354, .370, abs(transformed.x)) * (-iKit.y);
+    transformed.x -= sign(transformed.x) * (.022 * outside + .068 * hem);
+    transformed.y -= .079 * outside;
+  }
+  // On the near-vertical return, separate the layers across the body.
+  // A vertical offset alone puts the webbing inside the side of the fold.
+  if (aAux.x == ${T_BELTS}.0) {
+    transformed.x += sign(transformed.x) * .013 * smoothstep(.164, .287, abs(transformed.x));
+  }
   // The belt and the blanket underneath it rise together at the chest.
   float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
   transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
 }
+else if (aAux.x == ${T_SHEET}.0 && iKit.w != 0.0) {${sheetVertex}}
 else if (aAux.y > 8.5) {
-  // Hinge each outer leaf at its own upright. The centre and both
-  // handles stay rigid. A folded panel is lifted clear of the ground.
-  float side = sign(transformed.x), width = abs(transformed.x) - .30;
-  if (width > .018 && iKit.y > .0) {
-    float a = iKit.y * 1.66, c = cos(a), s = sin(a);
-    transformed.x = side * (.30 + width * c - transformed.z * s);
-    transformed.z = width * s + transformed.z * c;
-  }
+  transformed.xz += aAux.zw * iKit.y;
   transformed.y += iKit.z;
 }
 else if (aAux.y > 7.5) transformed.y -= iKit.y < aAux.z ? .003 : 0.0;
@@ -1981,16 +1993,23 @@ function buildHandToolGeo(THREE) {
       .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .32, .35, .37, T_ENDS)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
-    part(drape(THREE, .375, .126, -1.93, 39), .80, .81, .80, T_SHEET),
-    part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
-    part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
-    part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
-    ...[-.42, -.92, -1.35].flatMap(z => {
-      const x = z < -1.2 ? .07 : .1, top = z < -1.2 ? .022 : .012;
+    part(fullSheet(THREE), .674, .691, .686, T_SHEET),
+    part(drape(THREE, .126, -1.453), .5, .54, .57, T_COVER),
+    part(drape(THREE, -1.302, -1.443, .007), .79, .82, .84, T_COVER),
+    part(drape(THREE, -1.302, -1.316, .01), .33, .36, .38, T_COVER),
+    ...BANDS.flatMap(z => {
+      const x = buckle(z), top = z < -1.2 ? .022 : .012, y = overHim(x, z) + top;
+      // Separate webbing at the buckle. Each half can come up from
+      // its own side without a triangle stretched across the gap.
+      const band = side => {
+        const g = drape(THREE, z + .026, z - .026, top, side, x);
+        return finishGeo(THREE, g, .041, .044, .05, T_BELTS, -1, side);
+      };
       return [
-        part(drape(THREE, .376, z + .026, z - .026, 2, top), .041, .044, .05, T_BELTS),
-        part(box(THREE, .074, .018, .057, x, overHim(x, z) + top + .004, z), .18, .20, .23, T_BELTS),
-        part(box(THREE, .042, .01, .04, x, overHim(x, z) + top + .016, z), .64, .09, .046, T_BELTS),
+        band(-1), band(1),
+        finishGeo(THREE, box(THREE, .041, .011, .033, x - .029, y, z), .32, .34, .36, T_BELTS, 0, -1, y),
+        finishGeo(THREE, box(THREE, .074, .018, .057, x, y + .004, z), .18, .20, .23, T_BELTS, 0, 1, y),
+        finishGeo(THREE, box(THREE, .042, .01, .04, x, y + .016, z), .64, .09, .046, T_BELTS, 0, 1, y),
       ];
     }),
     part(cyl(THREE, 0.068, 0.082, 0.085, 12, 0, 0, 0, 1, 1.05), 0.86, 0.85, 0.80, T_COLLAR),
@@ -2033,6 +2052,20 @@ function screenGeos(THREE, part) {
     out.push(part(cyl(THREE, 0.015, 0.015, 1.80, 7, x, 0.90, z), 0.72, 0.74, 0.76, T_SCREEN), part(box(THREE, 0.034, 0.024, 0.40, x, 0.013, z), 0.30, 0.31, 0.33, T_SCREEN));
     for (const h of [0.55, 1.15]) out.push(part(box(THREE, 0.036, 0.022, 0.040, x, h, z), 0.85, 0.86, 0.86, T_SCREEN)); // the ties
   }
+  // Slide outer posts along the top tubes. The two hands always hold
+  // the fixed middle section. Keep each foot and its upright rigid,
+  // gathering the fabric in alternate pleats as the rails retract.
+  for (const g of out) {
+    const { position, aAux } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), t = (Math.abs(x) - .30) / .58;
+      const j = Math.round(NU * t);
+      if (j > 0) {
+        aAux.setZ(i, -.523 * Math.sign(x) * Math.min(1, j / NU));
+        if (j < NU) aAux.setW(i, j & 1 ? -.025 : .022);
+      }
+    }
+  }
   return out;
 }
 
@@ -2074,12 +2107,37 @@ function overHim(x, z) {
   const ridges = (.005 + .005 * slack) * fold + .016 * slack * Math.max(tuck, 0) ** 2;
   return Math.max(y, flat + .022 * Math.exp(-(((a - w) / .035) ** 2)) * Math.min(1, H / .2)) + ridges;
 }
-/** A cloth that lies on him: a blanket up to the chest, a sheet over all of him, a belt. */
-function drape(THREE, half, z0, z1, nz, up = 0) {
-  const g = new THREE.PlaneGeometry(half * 2, z0 - z1, 18, nz);
-  g.rotateX(-Math.PI / 2); g.translate(0, 0, (z0 + z1) / 2);
+// Keep the zigzag of triangles under each piece of webbing identical
+// to the cloth. Two independently sampled curves crossed at the hip,
+// hiding part of the belt each time the stretcher turned.
+const acrossCover = [.07, .10, .15, .19, .228, .26, .291, .315, .333, .347, .357, .37];
+const widthMarks = [...acrossCover.map(a => -a).reverse(), 0, ...acrossCover];
+const folds = [
+  -1.453, -1.443, -1.412, -1.316, -1.302, -1.273, -1.22, -1.174, -1.12, -1.064, -1.015, -.984,
+  -.856, -.816, -.76, -.708, -.667, -.615, -.575, -.53, -.485, -.351, -.307, -.26, -.205, -.145,
+  -.105, -.053, -.017, .018, .061, .095, .126, ...BANDS.flatMap(z => [z - .026, z, z + .026]),
+].sort((a, b) => a - b);
+
+function fullSheet(THREE) {
+  const g = new THREE.PlaneGeometry(.75, 2.056, 18, 39);
+  g.rotateX(-Math.PI / 2); g.translate(0, 0, -.902);
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, overHim(p.getX(i), p.getZ(i)) + up);
+  for (let i = 0; i < p.count; i++) p.setY(i, overHim(p.getX(i), p.getZ(i)));
+  g.computeVertexNormals();
+  return g;
+}
+
+function drape(THREE, z0, z1, up = 0, side = 0, clasp = 0) {
+  const xs = widthMarks.filter(x => side * (x - clasp) >= 0);
+  const zs = folds.filter(z => z >= z1 && z <= z0);
+  const g = new THREE.PlaneGeometry(1, 1, xs.length - 1, zs.length - 1);
+  const p = g.attributes.position;
+  let i = 0;
+  for (const z of zs) for (const x of xs) {
+    // Close the folded collar at the shoulder, clear of the face.
+    const height = z === -1.453 ? .009 : overHim(x, z);
+    p.setXYZ(i++, x, height + up, z);
+  }
   g.computeVertexNormals();
   return g;
 }
@@ -2233,7 +2291,7 @@ export class CrowdLife {
     this._carSpeed = 0; this._carYaw = NaN;
     this._cockpit = false;
     this._cw = new Float64Array(6); this._ce = new Float64Array(6); this._cc = new Float64Array(6); this._cs = new Float64Array(6); // the chain of joints, worked out for one person after the other
-    this._reaction = { shock: 0, panicPos: new T.Vector3(0, -9999, 0), panicRadius: 0.01, panicIntensity: 0, wavePhase: 0, waveActive: 0, mournPos: null, mournRadius: 0, mourn: 0 };
+    this._reaction = { shock: 0, startle: 0, panicPos: new T.Vector3(0, -9999, 0), panicRadius: 0.01, panicIntensity: 0, wavePhase: 0, waveActive: 0, mournPos: null, mournRadius: 0, mourn: 0 };
     // The place everyone watches can be across the track, far outside the patch that has to clear.
     this._cue = this._reaction.cue = { x: 0, y: 0, z: 0, radius: 0, age: 0, duration: 0, strength: 0, seed: 0, racing: false };
     this._reaction.watch = { x: 0, y: 0, z: 0, w: 0 };
@@ -2486,7 +2544,14 @@ export class CrowdLife {
     this._readCtx(ctx, dt);
     const paused = ctx?.paused || dt <= 0;
     if (opening) this._seatAudience(paused);
+    const review = this.casualties.inReview && this.casualties.log.length > 0;
     if (paused) {
+      if (review && this.casualties.advanceReview(ctx?.tick)) {
+        this._stepActors(0);
+        this.casualties.after(0);
+        this._stepProps(0);
+        this._updateStats();
+      }
       this._finalizeMeshes(true); // the photo camera may turn while nothing updates
       this._pushReaction();
       return;
@@ -2509,9 +2574,10 @@ export class CrowdLife {
     this._director(dt);
     this._stepVignettes(dt);
     this._stepFires(dt);
-    this._stepIncident(dt);
+    if (!review || !this._inc.hurt) this._stepIncident(dt);
     this._stepClear(dt);
-    this.casualties.step(dt, ctx);
+    if (review) this.casualties.advanceReview(ctx?.tick);
+    else this.casualties.step(dt, ctx);
     this.medical?.step(dt);
     if (this._stats.fires || this._wreck.active) this._keepBack();
     this._stepActors(dt);
@@ -3223,7 +3289,7 @@ export class CrowdLife {
   /** A predicted centre line alone is no reason to jump through a fence.
    * The same low section of the body tests cover for an actual strike. */
   _shielded(c, x, z) {
-    return this.casualties.solids.blocksFlight(c.x, c.y + 0.1, c.z, x, c.y + 0.1, z);
+    return this.casualties.solids.blocksCar(c.x, c.y + 0.1, c.z, x, c.y + 0.1, z);
   }
 
   /** Is somebody standing there about to be, or being, driven over at this very moment? */
@@ -3266,7 +3332,7 @@ export class CrowdLife {
   _giveBack(a, now = false) {
     if (!a.active || !a.taken) return;
     a.fixation = null;
-    a.lids = 0;
+    a.lids = a.press = 0;
     a.taken = 0; a.own = false; a.spin = 0; a.moving = false;
     this._handProp(a, null, true); this._handProp(a, null, false);
     if (now) { this._freeActor(a); return; }
@@ -3286,13 +3352,60 @@ export class CrowdLife {
   }
   /** Somebody new for casualties.js: a bystander or one of the services. */
   _care(role, x, y, z, yaw, seed, variant = -1) {
-    const a = this._idle(CARE0, MAX_ACTORS), r = CAST_ROLE[role] ?? R_FAN;
+    const a = this._idle(CARE0, MAX_ACTORS), r = isRescueRole(role) ? role : CAST_ROLE[role] ?? R_FAN;
     if (!a) return null;
     const rs = this._rs; // the rest of the show does not change because of them
     this._rs = (this._seed0 ^ Math.imul(seed | 0, 0x9E3779B1)) >>> 0;
     this._variant = variant; this._noHelmet = r === R_MEDIC;
     this._enter(a, r, x, y, z, yaw, null);
     this._rs = rs; this._variant = -1; this._noHelmet = false;
+    return a;
+  }
+  /** Continue the person in this seat, with the same height and
+   * clothing, in the jointed cast. Keep the empty seat in the stand. */
+  _fromSeat(si, seat, x, y, z, sitting, volunteer = null) {
+    const st = this._stands[si], system = this._amb?.userData?.crowdSystem;
+    if (!st || !system?.takeSeat) return null;
+    const a = this._care("FAN", x, y, z, st.trackYaw, 701 + si * 8192 + seat);
+    if (!a) return null;
+    const q = system.takeSeat(st, seat);
+    if (!q) { this._freeActor(a); return null; }
+    if (volunteer) volunteer.restore = q.release;
+    a.stand = si; a.scale = q.scale; a.seed = q.seed;
+    a.seatAppearance = q.appearance;
+    if (a.capProp >= 0) { this._freeProp(this._props[a.capProp]); a.capProp = -1; }
+    // Same packed colour conversion as cUnpack in the seat shader.
+    const pal = new Float32Array(15);
+    q.colours.forEach((c, k) => {
+      for (let n = 0; n < 3; ++n) pal[k * 3 + n] = ((c >> (16 - n * 8) & 255) / 255) ** 2;
+    });
+    const i = a.mi;
+    this._setColor(this._body[M_TORSO], i, pal, 0);
+    this._setColor(this._body[M_PELVIS], i, pal, 2);
+    this._setColor(this._body[M_HEAD], i, pal, 3);
+    this._setColor(this._body[M_HAIR], i, pal, 4);
+    this._setTrim(M_TORSO, i, pal, 1, 0);
+    this._setTrim(M_PELVIS, i, pal, 1, 0);
+    this._setTrim(M_HEAD, i, this._palMisc, 4, +q.glasses);
+    for (let j = i * 2; j < i * 2 + 2; ++j) {
+      this._setColor(this._body[M_UARM], j, pal, 0);
+      this._setColor(this._body[M_FARM], j, pal, q.sleeves ? 0 : 3);
+      this._setColor(this._body[M_THIGH], j, pal, 2);
+      this._setColor(this._body[M_SHIN], j, pal, q.shorts ? 3 : 2);
+      this._setTrim(M_UARM, j, pal, 1, 0);
+      this._setTrim(M_FARM, j, pal, 3, 0);
+    }
+    if (sitting) {
+      const p = a.pose;
+      // A neighbour has drawn their feet under the seat to stand.
+      // Extending the shins here can put a boot across the head.
+      const up = volunteer && !volunteer.calling;
+      p[HL] = p[HR] = up ? 1.08 : 1.45;
+      p[KL] = p[KR] = up ? 1.655 : 1.5;
+      p[SB] = up ? .53 : .12;
+      p[BOB] = up ? .092 : .057;
+      p[LR] = p[RR] = .55; p[LE] = p[RE] = .8;
+    }
     return a;
   }
   /** The number of the overalls nearest to a colour; numbers below 8 are taken as they are. */
@@ -3319,9 +3432,12 @@ export class CrowdLife {
   }
   isStaff(a) { return a.role === R_VENDOR || a.role === R_SECURITY; }
   /** A bad accident with people in it: silence all round, nobody films, and everybody within reach has seen it. */
-  _somebodyHurt(x, y, z, dead) {
+  _somebodyHurt(x, y, z, dead, inStand = false) {
     const inc = this._inc, far = (inc.x - x) * (inc.x - x) + (inc.z - z) * (inc.z - z) > 60 * 60, was = inc.hurt;
-    if (!inc.on || far && !was) this._openIncident(3, x, y, z, false);
+    if (!inc.on || far && !was) {
+      this._openIncident(3, x, y, z, false);
+      inc.inStand = inStand;
+    }
     if (!was) { inc.lossAt = -1; inc.hurtT = 0; }
     if (dead && was < 2) { inc.lossAt = this._time; inc.lossX = x; inc.lossZ = z; }
     inc.hurt = Math.max(was, dead ? 2 : 1); inc.grade = 3; inc.ok = false;
@@ -4473,6 +4589,7 @@ export class CrowdLife {
     a.fixation = null;
     if (a.saleExit) a.saleExit.start = -1;
     a.sale = null; a.sip = a.toss = a.spillStart = a.sipDelay = 0;
+    a.seatAppearance = null;
     a.lipY = 0.112; a.lipZ = 0.108; a.skinBody = -1; a.skinGirth = 0; a.coarseHand = false;
     a.fig = -1; a.hands = null; a.simple = false; a.look = this._variant ?? -1;
     for (let s = 0; s < MAX_ACTORS; s++) if (!this._slotUsed[s]) { a.mi = s; this._slotUsed[s] = 1; break; }
@@ -4619,7 +4736,7 @@ export class CrowdLife {
     if (!a) return;
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
-    a.lids = 0;
+    a.lids = a.press = 0;
     a.railGrip = a.hands = a.returnTo = null;
     a.loadingSteps = false;
     forgetContact(a);
@@ -4899,7 +5016,7 @@ export class CrowdLife {
     const t = (x * p.vx + z * p.vz) / h2;
     if (t < .14 || t > .76 || d2 > 14 * 14 || (x - p.vx * t) ** 2 + (z - p.vz * t) ** 2 > (r + .9) ** 2) return;
     const y = this._partHeight(p, a.y, t);
-    if (y < a.y || y > a.y + 2.45 * a.scale || this.casualties.solids.blocksFlight(p.x, p.y, p.z, a.x, y, a.z)) return;
+    if (y < a.y || y > a.y + 2.45 * a.scale || this.casualties.solids.blocksFlight(p.x, p.y, p.z, a.x, y, a.z, p.r || .25)) return;
     const front = -(x * Math.sin(a.yaw) + z * Math.cos(a.yaw)) / Math.sqrt(d2);
     if (front < -.22) return;
     const busy = a.act === A_PHONE || a.act === A_SELFIE || a.act === A_TALK;
@@ -4961,9 +5078,9 @@ export class CrowdLife {
         const y = this._partHeight(p, floor, t);
         if (y < floor + .3) break;
         if (y > floor + 2.2) continue;
-        if (solids.blocksFlight(p.x, p.y, p.z, x, y, z) ||
-            solids.blocksFlight(p.x, p.y, p.z, x - b.rx * r, y, z - b.rz * r) ||
-            solids.blocksFlight(p.x, p.y, p.z, x + b.rx * r, y, z + b.rz * r)) break;
+        if (solids.blocksFlight(p.x, p.y, p.z, x, y, z, p.r || .25) ||
+            solids.blocksFlight(p.x, p.y, p.z, x - b.rx * r, y, z - b.rz * r, p.r || .25) ||
+            solids.blocksFlight(p.x, p.y, p.z, x + b.rx * r, y, z + b.rz * r, p.r || .25)) break;
         first = t;
         out.x = x; out.y = floor; out.z = z; out.r = r;
         out.ux = p.vx / speed; out.uz = p.vz / speed;
@@ -5127,7 +5244,7 @@ export class CrowdLife {
     // The worst thing they see is the one they care about
     const inc = this._inc;
     const far = (inc.x - px) * (inc.x - px) + (inc.z - pz) * (inc.z - pz) > 60 * 60;
-    if (!inc.on || g > inc.grade || far || inc.ok || (inc.heldBarrier && !d.heldBarrier)) {
+    if (!inc.on || inc.inStand || g > inc.grade || far || inc.ok || (inc.heldBarrier && !d.heldBarrier)) {
       this._openIncident(g, px, py, pz, !!d.byPlayer, !!d.heldBarrier);
     }
     this._stopFun(px, pz, g === 3 ? 90 : 120);
@@ -5273,6 +5390,7 @@ export class CrowdLife {
     if (!inc.on ? !this._quiet.on : !inc.hurt && (inc.t > 20 || Math.hypot(x - inc.x, z - inc.z) > 55)) this._incidentId++;
     inc.on = true;
     inc.grade = grade;
+    inc.inStand = false;
     inc.heldBarrier = heldBarrier;
     inc.x = x; inc.y = y; inc.z = z;
     inc.t = 0;
@@ -5290,7 +5408,7 @@ export class CrowdLife {
     if (!d || !d.pos || !(d.level >= 2)) return;
     const inc = this._inc;
     const far = (inc.x - d.pos.x) * (inc.x - d.pos.x) + (inc.z - d.pos.z) * (inc.z - d.pos.z) > 60 * 60;
-    if (!inc.on || far || inc.ok) {
+    if (!inc.on || inc.inStand || far || inc.ok) {
       const y = Number.isFinite(d.pos.y) ? d.pos.y : this._ground(d.pos.x, d.pos.z, 0);
       this._signal(d.pos.x, y, d.pos.z, 265, 10, -1);
       this._openIncident(2, d.pos.x, y, d.pos.z, !!d.byPlayer, !!d.heldBarrier);
@@ -5415,7 +5533,6 @@ export class CrowdLife {
       this._clapT -= dt;
       this.applause += clamp(this._clapAmt - this.applause, -0.7 * dt, 2.2 * dt);
     } else this.applause = Math.max(0, this.applause - 0.6 * dt);
-    if (this.hush > 0.02) this._shock = Math.max(this._shock, 0.32 * this.hush);
   }
 
   /** Over: some of those who ran drift back, the rest have had enough for today. */
@@ -5783,7 +5900,7 @@ export class CrowdLife {
     const inc = this._inc, wreck = this._wreck;
     // A catch calls for attention without an evacuation on the spectator
     // side. Real fires, loose pieces and moving cars still get checked.
-    wreck.active = inc.on && !inc.ok && !inc.heldBarrier && (inc.wreck || inc.t < 3);
+    wreck.active = inc.on && !inc.ok && !inc.heldBarrier && (inc.wreck || !inc.inStand && inc.t < 3);
     if (wreck.active) {
       if (Math.hypot(wreck.x - inc.x, wreck.z - inc.z) > 4) wreck.gap = 0;
       wreck.x = inc.x; wreck.y = inc.y; wreck.z = inc.z;
@@ -10719,7 +10836,7 @@ export class CrowdLife {
       if (d > most) fin[c] = was[c] + most; else if (d < -most) fin[c] = was[c] - most;
     }
     a.gestureWrist = free ? Math.max(smooth01((a.applause - .13) / .23),
-      a.clapRelease * (1 - smooth01((a.ramp - .08) / .30))) * waveFree : -1;
+      a.clapRelease * (1 - smooth01((a.ramp - .08) / .30))) * waveFree : pressing(a) ? 0 : -1;
     this._hands(a, act, dt);
     // The knuckles stay curled as a fan takes the first step. Let the
     // detailed fingers open without changing either wrist or the stride.
@@ -11046,6 +11163,8 @@ export class CrowdLife {
       pelvisH = HIP_H + Math.max(dL, dR, 0.06) + P[BOB] - a.feetLow;
       this._treadOf = a;
       G.solve(a.y, pelvisH, this._tread);
+      if (G.rise) standFromKnees(a, G.rise);
+      if (G.curb) clearFootwell(a, G.curb);
       const k = G.blend * G.blend * (3 - 2 * G.blend);
       pelvisH += (G.up - pelvisH) * k; over = G.dx * k; roll = G.roll * k; turn = G.turn * k;
       if (down) this._lowerRider(a, stage, over, pelvisH);
@@ -11094,6 +11213,15 @@ export class CrowdLife {
     fRotX(fr, F_TORSO, P[SB]);
     fRotZ(fr, F_TORSO, P[SR]);
     fWrite(fr, F_TORSO, this._bodyArr[M_TORSO], i * 16);
+    if (a.press && a.skinBody < 0) {
+      // The distant body has a rigid shirt. Move its front surface,
+      // keeping the back on the floor and the skeleton still.
+      const m = this._bodyArr[M_TORSO], at = i * 16;
+      for (let j = at + 8; j < at + 11; ++j) {
+        m[j + 4] -= m[j] * (.5 * a.press);
+        m[j] *= 1 - a.press / .246;
+      }
+    }
     // shoulder-ride seat for a kid
     a.nx = fr[F_TORSO + 9] + fr[F_TORSO + 3] * (NECK - 0.02) - fr[F_TORSO + 6] * 0.05;
     a.ny = fr[F_TORSO + 10] + fr[F_TORSO + 4] * (NECK - 0.02) - fr[F_TORSO + 7] * 0.05;
@@ -11755,7 +11883,10 @@ export class CrowdLife {
   _pushReaction() {
     const r = this._reaction;
     for (const f of r.flights) if (f.lead && (f.age = this._time - f.at) > f.lead + .82) f.lead = 0;
-    r.shock = this._shock;
+    // Unease can last until the handover. Only a fresh impact or
+    // alarm should make a whole group recoil as the news fades.
+    r.startle = this._shock;
+    r.shock = Math.max(r.startle, .32 * this.hush);
     let intensity = this._panic, radius = this._panicR;
     if (this._fightPanic > intensity && this._fightPanic > 0.02) {
       intensity = this._fightPanic;
@@ -11783,7 +11914,7 @@ export class CrowdLife {
     let nc = 0;
     for (let i = MAX_CROWD; i < CARE0; i++) if (this._actors[i].active && this._actors[i].cast) nc++;
     st.castActors = nc;
-    st.shock = this._shock;
+    st.shock = Math.max(this._shock, .32 * this.hush);
     st.panic = Math.max(this._panic, this._fightPanic);
     st.wavePhase = this._wavePhase;
     st.waveActive = this._waveActive;

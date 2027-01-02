@@ -33,6 +33,25 @@ function drive(tape, from, until) {
 }
 
 describe("solo incident clips", () => {
+  it("keeps the people from this race in incident clips through scene resets only", () => {
+    const tape = newRace(), log = [{ tick: 500, seat: 3, stand: 2 }];
+    drive(tape, 0, 2);
+    tape.contact(2, 1, "R1", 11);
+    tape.capturePeople(log);
+    log[0].changes = [{ tick: 700, state: 5 }];
+    drive(tape, 2, 140);
+    log.length = 0;
+    tape.capturePeople(log);
+    const clip = tape.results([], cars)[0].clip.recording;
+    expect(clip).not.toBe(tape);
+    expect(tape.peopleFor(clip)[0].changes[0].state).toBe(5);
+    expect(tape.peopleFor(tape)[0].seat).toBe(3);
+    expect(tape.peopleFor(newRace())).toEqual([]);
+    tape.reset();
+    expect(tape.peopleFor(tape)).toEqual([]);
+    expect(tape.peopleFor(clip)).toEqual([]);
+  });
+
   it("keeps all nine poses and absolute times across a split copy and several ring wraps", () => {
     const tape = newRace(), d = ruling(122);
     drive(tape, 0, 116);
