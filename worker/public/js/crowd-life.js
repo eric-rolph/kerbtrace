@@ -1944,6 +1944,10 @@ function buildHandToolGeo(THREE) {
     part(box(THREE, 0.5, 0.03, 1.9, 0, -0.015, -0.92), 0.72, 0.36, 0.12, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(-0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
+    // At each end the lead can slide an inside hand across this
+    // tube while stepping out from between the handles to load.
+    ...[-1.113, 1.113].map(z => part(cyl(THREE, .016, .016, .54, 6, 0, 0, 0)
+      .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .26, .29, .31, T_STRETCHER)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
     part(drape(THREE, 0.375, 0.1, -1.93, 34), 0.80, 0.81, 0.80, T_SHEET),
@@ -8502,7 +8506,11 @@ export class CrowdLife {
           continue;
         }
         a.lodAcc += dt;
-        if (!a.inView && a.posed && !attached && !security && a.dist > 12) {
+        // One end can be outside the camera while the other end of
+        // the same board is visible. Keep the patient and both sets
+        // of hands on the current prop, including their shadows.
+        const aboard = a.railGrip || a.taken === 1 && a.lift > .05;
+        if (!a.inView && a.posed && !attached && !security && !aboard && a.dist > 12) {
           // A responder can walk in and out of the picture while
           // carrying something. Keep the stride on its way, including
           // the final settling step. A parked responder needs no work.
@@ -8513,7 +8521,7 @@ export class CrowdLife {
             continue;
           }
         }
-        if (a.dist > 70 && a.posed && !security && ((i & 1) !== lodFrame)) continue;
+        if (a.dist > 70 && a.posed && !security && !aboard && ((i & 1) !== lodFrame)) continue;
         // Gesture velocities need a finite sample interval even for the
         // first still of a paused replay. The actor's clock stays frozen.
         this._evalPose(a, a.lodAcc || 1 / 60);

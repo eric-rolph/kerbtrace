@@ -5,7 +5,7 @@ import { armTo, BODY, CH, shoulderAt } from "./crew-space.js";
 
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 function ease(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
-const hands = ["GRIP", "GRIP"];
+const hands = ["GRIP", "GRIP"], rightOnly = ["LOOSE", "GRIP"], leftOnly = ["GRIP", "LOOSE"];
 const origin = new Float64Array(3);
 const { SH_X, SH_Y } = BODY;
 const { LR, RR, LT, RT, HP, SB } = CH;
@@ -14,13 +14,13 @@ export function freeRails(w) {
   const a = w.a;
   if (!a?.railGrip) return;
   a.railGrip = null;
-  if (a.hands === hands) a.hands = null;
+  if (a.hands === hands || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
 }
 
 // The pole is just inside a closed palm. A scaled stretcher has
 // full-size tubes and feet, even with a small patient on board.
-function hold(w, side, x, y, z, weight) {
-  const a = w.a, reach = w.rails ??= new Float64Array(8);
+function hold(w, side, x, y, z, weight, twist = .76) {
+  const a = w.a, reach = w.rails ??= new Float64Array(10);
   if (!a.railGrip) {
     if (weight <= 0) return;
     reach[3] = reach[7] = 0;
@@ -29,7 +29,8 @@ function hold(w, side, x, y, z, weight) {
   }
   const i = side > 0 ? 0 : 4;
   reach[i] = x; reach[i + 1] = y; reach[i + 2] = z; reach[i + 3] = weight;
-  if (weight > 0) armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, x, y, z, .21, true);
+  reach[i ? 9 : 8] = twist;
+  if (weight > 0) armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, x, y, z, twist, true);
 }
 
 // Foot placement and gait can both move the shoulder after the work
@@ -44,7 +45,7 @@ export function reachRails(a, torso) {
     for (let k = 0; k < 3; k++)
       origin[k] = f[torso + 9 + k] + side * SH_X * f[torso + k] + SH_Y * f[torso + 3 + k] - origin[k];
     const arm = p[j], out = p[j + 1], elbow = p[j + 2], twist = p[t];
-    armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], .21, true);
+    armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], r[i ? 9 : 8], true);
     p[j] = arm + weight * wrap(p[j] - arm);
     p[j+1] = out + weight * (p[j+1] - out);
     p[j+2] = elbow + weight * (p[j+2] - elbow);
@@ -64,14 +65,14 @@ export function carryHeight(h, medic, bearer, fraction) {
 
 // Distances along a rail are measured from the middle of the bed.
 // Use the same YXZ rotation as the physical prop, including deck roll.
-function rail(w, h, side, along, left, weight) {
+function rail(w, h, side, along, left, weight, twist) {
   const k = h.a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
   const sin = Math.sin(h.pitch), cos = Math.cos(h.pitch), v = Math.sin(h.roll), u = Math.cos(h.roll);
   const x = left * .27 * k, y = -.02, z = along - .92 * k;
   const dx = x * u - y * v, up = y * u + x * v, dz = z * cos + up * sin;
   const palm = .029 * side * w.a.scale, face = w.a.yaw;
   hold(w, side, h.a.x + c * dx + s * dz + Math.cos(face) * palm,
-    h.y + h.lift + up * cos - z * sin, h.a.z - s * dx + c * dz - Math.sin(face) * palm, weight);
+    h.y + h.lift + up * cos - z * sin, h.a.z - s * dx + c * dz - Math.sin(face) * palm, weight, twist);
 }
 
 export function carryGrip(w, h, head, weight) {
@@ -102,6 +103,61 @@ function place(d, w, v, across, along, yaw, rate, dt) {
   d.space.body(w.id, a.x, a.z, .30);
 }
 
+// Each carrier goes around the free edge of one rear door, gets
+// a hand on the vertical pull, follows its arc and steps clear.
+// The position of the bar comes directly from the rendered hinge.
+function closeLeaf(d, h, w, side, first, carrying, dt) {
+  const v = h.post, b = h.boarding, a = w.a, i = side > 0 ? 2 : 3;
+  const tilt = 2.45 * ease(v.doors[i]), s = Math.sin(tilt), c = Math.cos(tilt);
+  const t = h.t - (first ? 5.05 : 6.16);
+  const touch = first ? 2.85 : 3.39;
+  const settle = ease((t - touch + .64) / .64);
+  const end = side > 0 ? "left" : "right";
+  if (!v.doors[i]) b[end] = (b[end] || 0) + dt;
+  const release = b[end] || 0;
+  const back = ease((release - .18) / 1.32);
+  // Reach the outside before following the door inwards. Leave half a
+  // metre between the two people when both hands approach the latch.
+  const high = ease((tilt - .15) / 1.38);
+  const radius = .57 + .49 * high, behind = .479 - .026 * high;
+  let x = .95 - radius * c + behind * s + .55 * back;
+  let z = -2.96 - radius * s - behind * c - 1.58 * back;
+  if (!b.secured) {
+    // Outside the swing before advancing to the handles.
+    const round = ease((t - (first ? 1.18 : 1.68)) / .85);
+    if (t < (first ? .56 : .71)) { x = first ? .90 : .58; z = -4.26; }
+    else { x = 1.81 + round * (x - 1.81); z = -4.26 + round * (z + 4.26); }
+  }
+  const pull = v.skin.bones[5 + i].matrixWorld.elements;
+  const px = .095 * side, py = 1.22, pz = -2.99;
+  const barX = px * pull[0] + py * pull[4] + pz * pull[8] + pull[12];
+  const barY = px * pull[1] + py * pull[5] + pz * pull[9] + pull[13];
+  const barZ = px * pull[2] + py * pull[6] + pz * pull[10] + pull[14];
+  // Follow the same handle on a bank. The point at shoulder height
+  // can be far enough from the tyre line to catch the person's head.
+  const pullX = (barX - v.x) * v.c - (barZ - v.z) * v.s;
+  const pullZ = (barZ - v.z) * v.c + (barX - v.x) * v.s;
+  const aligned = first ? ease((t - 1.18) / .85) : ease((t - 1.68) / .85);
+  x += (pullX * side - (.95 - .855 * c + .03 * s)) * aligned;
+  z += (pullZ + 2.96 + .855 * s + .03 * c) * aligned;
+  const yaw = Math.atan2(barX - a.x, barZ - a.z);
+  const face = wrap(yaw + side * .39 - side * .68 * back);
+  place(d, w, v, side * x, z, face, 1.74, dt);
+  const weight = settle * (1 - ease(release / .39));
+  w.P.set(carrying);
+  w.P[HP] = .14 + .12 * weight;
+  w.P[SB] = .04 + .03 * weight;
+  if (weight > 0) {
+    // Close the fingers around the bar with the wrist outside the panel.
+    const outside = .036 + .023 * (1 - high) + .156 * (1 - settle);
+    hold(w, -side, barX - outside * pull[8], barY - outside * pull[9], barZ - outside * pull[10], weight);
+    a.hands = side > 0 ? rightOnly : leftOnly;
+  }
+  d._show(w, dt, 9, a.moving);
+  if (t >= touch && !b.secured && Math.hypot(barX - a.x, barZ - a.z) < .64)
+    b[first ? "first" : "last"] = a;
+}
+
 export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const v = h.post, b = h.boarding, k = h.a.scale, t = h.t;
   const flip = h.back ? -1 : 1, half = v.spec.L / 2, near = b.near;
@@ -129,15 +185,15 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const step = ease((t + .075) / .54), away = ease((t - 5.85) / 1.72);
   const clear = ease((t - 4.00) / .68);
   // Go round the end of the board before turning in beside it.
-  const sideZ = -half - .85 + (h.back ? .09 : .32) * (1 - ease((t - .43) / .7)) + .28 * clear;
+  const sideZ = -half - .85 + (h.back ? .09 : .352) * (1 - ease((t - .43) / .7)) + .28 * clear;
   const centreX = h.a.x - Math.sin(h.yaw) * .92 * k * Math.cos(h.pitch) - v.x;
   const centreZ = h.a.z - Math.cos(h.yaw) * .92 * k * Math.cos(h.pitch) - v.z;
   const x = centreX * v.c - centreZ * v.s, z = centreZ * v.c + centreX * v.s;
   const atBed = x + Math.sin(h.yaw - v.yaw) * flip * 1.20 * k;
-  const guide = atBed + near * (.27 * k + (.248 + .225 * clear) * front.a.scale);
-  place(d, front, v, guide + near * away * .36, sideZ - away * 1.24,
-    v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((t - .53) / .52))) * step - .7 * away), .85, dt);
-  place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),
+  const guide = atBed + near * (.27 * k + (.36 + .125 * clear - .026 * (1 - ease((t - .57) / .4))) * front.a.scale);
+  if (t <= 5.05) place(d, front, v, guide + near * away * .36, sideZ - away * 1.24,
+    v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((t - .53) / .52))) * step - .7 * away), .98, dt);
+  if (t <= 6.16) place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),
     h.yaw + (h.back ? Math.PI : 0), 1.55, dt);
   if (doctor?.on) {
     place(d, doctor, v, 1.65 * h.asked, -half - 2.74, v.yaw - .8 * h.asked, 1.3, dt);
@@ -148,17 +204,24 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   for (const w of [front, rear]) {
     freeRails(w);
     const first = w === front;
+    if (t > (first ? 5.05 : 6.16)) {
+      closeLeaf(d, h, w, first ? near : -near, first, carrying, dt);
+      continue;
+    }
     const weight = 1 - ease(first ? (t - 3.90) / .48 : (t - 5.62) / .48);
     w.P.set(carrying);
     w.P[HP] = .16 + .22 * (1 - away);
-    w.P[SB] = first ? .24 * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
+    w.P[SB] = first ? (.07 + .113 * ease((t - .32) / .28) * (1 - ease((t - .48) / .5))) * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
     for (let side = 1; side >= -1; side -= 2) {
       if (first) {
-        const regrip = side === near ? step : ease((t - .15) / .84);
+        const inside = side !== near;
+        const sweep = ease((t - .084) / .41);
         const along = Math.min(1.255 * k, sideZ - z + side * near * .155);
-        const lat = side + (near - side) * regrip;
-        const hold = side === near ? weight : weight * ease((t - .40) / .60);
-        rail(w, h, side, flip * (1.2 * k + (along - 1.2 * k) * regrip), flip * lat, hold);
+        const lat = inside ? side + (near - side) * sweep : near;
+        const load = inside ? 1 : (1 - ease(t / .19)) + ease((t - .72) / .48);
+        const alongRail = ease((t - .72) / .48);
+        const end = inside ? 1.20 - .087 * ease(t / .185) : 1.20;
+        rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, -.13 + .89 * ease((t - .33) / .28));
       } else rail(w, h, side, -1.22 * flip * k, flip * side, weight);
     }
     d._show(w, dt, 9, w.a.moving);

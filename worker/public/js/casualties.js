@@ -1016,7 +1016,8 @@ export class Casualties {
       if (h.post && h.leg === 2) {
         // Line up over the entire last approach. Turning the bed only at
         // the sill would send the back carrier running to catch the poles.
-        const turn = clamp(wrap(h.post.yaw - w0), -.42 * dt, .42 * dt);
+        const arc = wrap(h.post.yaw - w0);
+        const turn = clamp(arc * (1 - Math.exp(-1.5 * dt)), -.36 * dt, .36 * dt);
         const angle = w0 + turn, x = f.x - Math.sin(angle) * L, z = f.z - Math.cos(angle) * L;
         if (this._roomAt(h, f, angle, L) >= Math.min(.36, room) &&
             this.space.thing(x, z, .45) > .33 && !this.solids.hit(x, z, .30))
@@ -1059,7 +1060,7 @@ export class Casualties {
       }
       if ((there || F.lost) && h.leg === 1 && this._vanAt(h, 0.55)) { // whichever end is nearer to the doors goes in first
         const v = h.post || h.drv.van; h.back = Math.cos(h.yaw - v.yaw) < 0; h.leg = 2;
-        const G = h.back ? M : B; G.n = 0; G.lost = false; G.tries = 0; G.gx = h.ex; G.gz = h.ez; G.gyaw = NaN; G.v = B.v; return;
+        const G = h.back ? M : B; G.n = 0; G.lost = false; G.tries = 0; G.gx = h.ex; G.gz = h.ez; G.gyaw = NaN; G.v = h.post ? .94 : B.v; return;
       }
       if (there && h.leg === 2) {
         if (h.post && Math.abs(wrap(h.post.yaw - w1)) > .09) return;
@@ -2007,8 +2008,9 @@ export class Casualties {
       board(this, h, F, R, D, hipHeight(h.Q), CARRYING, LEADS, dt);
       // Keep the patient and rails visible through the doors until
       // both leaves are closed. A bystander can delay the last swing.
-      if (h.t > 7.6) h.boarding.secured = true;
-      if (h.boarding.secured && !v.door) this._finish(h);
+      const b = h.boarding;
+      if (b.first && b.last) b.secured = true;
+      if (b.secured && !v.door && b.left > 1.55 && b.right > 1.55) this._finish(h);
       return;
     }
     const e1 = (h.back ? 1.42 : 1.29) * k, e2 = (h.back ? 1.29 : 1.42) * k, flip = h.back ? -1 : 1, yaw = v.yaw + (h.back ? Math.PI : 0); // from the hips to who is in front and who is behind

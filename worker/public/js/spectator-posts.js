@@ -43,7 +43,8 @@ function occupied(D, v, lo, hi, wide) {
     const along = dx * v.s + dz * v.c;
     return along >= lo - r && along <= hi + r;
   }
-  for (const a of C._actors) if (a.active && a !== aboard?.a && inside(a.x, a.z, .5)) return true;
+  for (const a of C._actors) if (a.active && a !== aboard?.a &&
+      a !== aboard?.boarding.first && a !== aboard?.boarding.last && inside(a.x, a.z, .5)) return true;
   for (const h of D.hurt) if (h.on && h !== aboard && inside(h.px, h.pz, 1.1)) return true;
   for (const c of C._cars) if (c.on && inside(c.x, c.z, 2.75)) return true;
   if (D.vehicles) for (const c of D.vehicles)
@@ -91,7 +92,7 @@ function lane(D, v, centreX, centreZ) {
     if (!Number.isFinite(py) || Math.abs(py - last) > .112 || C._verge(px, pz) < 6 ||
         C._inPitLane(px, pz) || sceneFire(C, px, py, pz, 4)) return false;
     last = py;
-    const spread = d < -HALF + 1 ? 1.68 : 1.17;
+    const spread = d < -HALF + 1 ? (d > -HALF - 2.2 ? 2.18 : 1.68) : 1.17;
     for (let k = -2; k <= 2; k++) {
       const q = k * spread / 2, u = px + c * q, w = pz - s * q;
       if (D._rows(u, w) || D.solids.hit(u, w, .58) || D.space.thing(u, w, .65) < .58 ||
@@ -377,7 +378,7 @@ export class EnclosurePosts {
           h.leg > 0 && (h.px - v.x) ** 2 + (h.pz - v.z) ** 2 < 15 ** 2);
         const target = open ? 1 : 0;
         if (v.door !== target && !occupied(D, v, -HALF - 1.08, -HALF + .03, 1.63)) {
-          v.door += limit(target - v.door, dt / 1.18);
+          v.door += limit(target - v.door, dt / (h?.boarding?.secured ? 3.7 : 1.8));
           v.doors[2] = Math.min(1, 1.52 * v.door);
           v.doors[3] = Math.max(0, 1.52 * v.door - .52);
         }
