@@ -19,7 +19,7 @@ import { roadContact, travelSlip } from "./wheel-contact.js";
 import { TirePickup } from "./surface-geometry.js";
 import { applyWorldAtmosphere, atmoCacheKey, WORLD_ATMO } from "./lighting.js";
 import { WakeSpray, sprayShare } from "./wake-spray.js";
-import { HUB_F, HUB_R, TAIL_LAMP, TAILPIPE, WING_TIP } from "./car-size.js";
+import { HUB_F, HUB_R, HUB_X, TAIL_LAMP, TAILPIPE, WING_TIP } from "./car-size.js";
 
 // Visit a slice of the original ring so translucent effects keep their
 // draw order. The end stays live during a pass: a bouncing spark can
@@ -3229,13 +3229,14 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
   /** Where the road runs in the car's own axes (height, slope to the left, slope to the front): the motion blur parts them there. */
   _feelRoad(car, wheels) {
     if (!(wheels?.length >= 4)) return;
-    const road = (car.userData.roadUnder ??= new THREE.Vector3(-0.27, 0, -0.02)), back = _roadTurn.copy(car.quaternion).invert();
+    const road = (car.userData.roadUnder ??= new THREE.Vector3(-0.295, 0, -0.01)), back = _roadTurn.copy(car.quaternion).invert();
     let y = 0, xy = 0, xx = 0, zy = 0, zz = 0;
     for (let i = 0; i < 4; i++) {
-      const p = wheels[i]?.pos;
-      if (!p || !Number.isFinite(p[1])) return;
-      const w = _roadSpot.set(p[0] - car.position.x, p[1] - car.position.y, p[2] - car.position.z).applyQuaternion(back);
-      w.y -= i < 2 ? WHEEL_RADIUS : WHEEL_RADIUS - 0.055; // the rear tyres stand squashed on the road
+      // The ground itself under each wheel: how far a tyre is squashed depends on speed, load and pressure.
+      const w = _roadSpot.set(i % 2 ? HUB_X : -HUB_X, -0.3, i < 2 ? HUB_F : HUB_R).applyQuaternion(car.quaternion).add(car.position);
+      w.y = this._groundAt(w.x, w.z, w.y);
+      if (!Number.isFinite(w.y)) return;
+      w.sub(car.position).applyQuaternion(back);
       y += w.y * 0.25;
       xy += w.x * w.y; xx += w.x * w.x;
       zy += w.z * w.y; zz += w.z * w.z;
