@@ -21,32 +21,36 @@ A retired car shows its distance as a percentage and keeps its original seat in 
 
 | Rule | Values | How it is the same everywhere |
 |---|---|---|
-| Length | 1, 3, 5, 10 laps, or 15 minutes | Laps are in the block. The host's page turns minutes into laps |
+| Length | 1, 3, 5, 10 laps, 15 or 30 minutes | Laps are in the block. The host's page turns minutes into laps |
 | Tyre wear | Off, for the distance, real | One factor from laps and metres of the circuit, `Sim.setWear`. Circuits without tyre life do not show the rule |
 | Damage | Off, light, real | `Sim.setDamage` with 0, 0.25 or 1 |
 | Grid | Mixed, as joined, last race reversed | The referee draws it and sends every seat its place. Reversed: only if all pages saw the same order at the finish. New drivers start at the back |
 | Pit stops | Free, 1, 2 or 3 stops | `PitLaneManager` counts in every world. Each missing stop adds 30 s: who crosses the line without it gets the flag that much later, and is in nobody's way until then. Three laps for a stop and one more, as in a local race |
 | Driving help | Your own, Normal at most, Pro only | Traction control, ABS and steering help are flags of every command. The referee refuses a command with more help, and every world takes it out as well |
+| Leaving the track | No penalty, 5 s each, out of the race | The kernel counts. 5 s for the third time in a lap, or once for more than a second, and again for every third time after that |
+| Tyres | Medium for all, free choice, 2 compounds | What a driver wants next is in two bits of every command (`tyreFlags`). The first that names one is his start, the crew takes the one named when it begins. Two compounds: 30 s if the second kind is missing |
 
-Grand Prix means one stop here, because two compounds need a choice of tyres. Late braking help, wing and battery by themselves are worked out in the driver's own page. The game switches them off under a limit, but nobody else can check that. Gears stay everybody's own choice.
+Late braking help, wing and battery by themselves are worked out in the driver's own page. The game switches them off under a limit, but nobody else can check that. Gears stay everybody's own choice.
 
-**Not online yet:** qualifying, choice of tyres, penalties, breakdowns, safety car, formation lap and rolling start. Speeding in the pit lane is counted in the state, but costs nothing.
+**The end of a race.** When the first car has done all its laps, everybody finishes the lap he is on. Then laps decide, and after them the time with every penalty: leaving the track, 5 s for speeding into the pit lane, 30 s for a missing stop or kind of tyre. So the first over the line need not be the winner. Who has finished is in nobody's way, and may leave without losing his place. After three minutes the race ends without the rest (`FLAG_TICKS`). A lap with a missed part of the circuit does not count, but nobody is out for it.
+
+**Not online yet:** qualifying, breakdowns, safety car, formation lap and rolling start, and a pit box for everybody: all stop at the one with the crew, and a second car waits.
 
 ### How long
 
-The longest planned race is 15 minutes, and every race is over after three minutes a lap or 20 minutes at the latest. The first finish ends it.
+The longest planned race is 30 minutes, and every race is over after three minutes a lap or 40 minutes at the latest.
 
-- **Messages** set this limit. Each driver sends 40 commands a second. Eight drivers send 288,000 in 15 minutes. Cloudflare counts 20 of them as one request ([prices](https://developers.cloudflare.com/durable-objects/platform/pricing/), read on 1 January 2027): 14,400, and with clock and state messages about 15,100 of the 100,000 that the free plan has for a day. That is six full rooms of 15 minutes, or 26 of them with two drivers. The page does not say whether 20 for one holds for the free plan. If not, the day is over after about 40 driver minutes, with the three laps we had before as well. Look at the first long race in the dashboard.
-- **Time of the object:** 20 minutes at 128 MB are 150 of 13,000 GB-s a day.
+- **Messages** set this limit. Each driver sends 40 commands a second. Eight drivers send 576,000 in 30 minutes. Cloudflare counts 20 of them as one request ([prices](https://developers.cloudflare.com/durable-objects/platform/pricing/), read on 1 January 2027): 28,800, and with clock and state messages about 30,000 of the 100,000 that the free plan has for a day. That is three full rooms of 30 minutes, or 13 of them with two drivers. The page does not say whether 20 for one holds for the free plan. If not, the day is over after about 40 driver minutes, with the three laps we had before as well. Look at the first long race in the dashboard.
+- **Time of the object:** 40 minutes at 128 MB are 300 of 13,000 GB-s a day.
 - **Memory of the referee:** always the last 30 seconds, 89 KB with eight drivers.
-- **Memory of a page:** the controls for the file, 65 bytes every 25 ms with eight drivers, 2.3 MB in 15 minutes.
-- **Laps:** 30 at most, 15 minutes on our shortest circuit (31 s).
+- **Memory of a page:** the controls for the file, 65 bytes every 25 ms with eight drivers, 4.7 MB in 30 minutes.
+- **Laps:** 60 at most, 30 minutes on our shortest circuit (31 s).
 
 ### The block, and what goes over the wire
 
 Revision 9 is a room with rules. Revisions 7 and 8 stay for rooms made by an older page, 1 to 6 for duels and old reviews.
 
-- The rules are eight bytes, written as 16 hexadecimal digits: version of the block, style, laps, wear, damage, grid, stops, help. One set of rules has one block, and everything else is refused.
+- The rules are ten bytes, written as 20 hexadecimal digits: version of the block, style, laps, wear, damage, grid, stops, help, leaving the track, tyres. Version 1 (until 2 January 2027) had eight. Its rooms and files still run as they did: first finish ends the race, leaving the track puts a driver out. One set of rules has one block, and everything else is refused.
 - `create` carries `rules`, `join` carries `v: 9`, and the host changes them with `rules`. `waiting`, `welcome`, `lobby`, `start` and `rejoined` say what counts. A page without `v: 9` is asked to reload.
 - `start` and `rejoined` also carry `block`: the rules and one byte for each seat, its place on the grid. The block is in front of every state stamp, so two computers with different rules part at the first check.
 - The final check carries the order the page saw. It only decides a reversed grid.

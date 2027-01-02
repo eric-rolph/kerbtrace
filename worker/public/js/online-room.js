@@ -8,6 +8,7 @@ import { OnlineTape, saveReview, lastSavedReview, clearReview, readReviewFile, d
   reviewTarget, stageReview, takeReview } from "./online-review.js";
 import { GridPractice } from "./grid-practice.js";
 import { decodeRules, encodeRules, ROOM_LIMIT_MS } from "./online-rules.js";
+import { raceLine, resultWords } from "./online-notes.js";
 import { roomRulesPage } from "./online-rules-page.js";
 import { RoomTape, downloadRoomRace, readRoomFile } from "./online-room-tape.js";
 import { GRID_COLOURS, gridLabel, waitCount } from "./online-field.js";
@@ -268,6 +269,20 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     finish();
     status(reason, true);
   }
+  // Everybody chooses what he starts on. The host's rules say whether there is a choice at all.
+  function renderTyres(r) {
+    const row = el("Tyres"), on = !r.result && r.choosesTyres;
+    row.hidden = !on;
+    if (!on) return;
+    for (const b of row.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.val === r.tyres.start));
+  }
+  el("Tyres").addEventListener("click", e => {
+    const letter = e.target.closest("button[data-val]")?.dataset.val;
+    if (!letter || !race?.tyres) return;
+    race.tyres.start = letter;
+    race.tyres.next = letter === "H" ? "M" : "H";
+    renderTyres(race);
+  });
   function renderSeats(r) {
     const container = el("Seats");
     const targetLaps = r.world?.laps ?? r.laps ?? 1;
@@ -302,7 +317,8 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       const state = document.createElement("span");
       state.className = "netSeatTag";
       if (r.result) {
-        if (s.stopsDue && !s.out) { state.textContent = "Stop missing"; state.classList.add("warn"); }
+        if (r.world?.full) { state.textContent = resultWords(s, rows[0]); if (s.won) state.classList.add("win"); else if (s.addedSec) state.classList.add("warn"); }
+        else if (s.stopsDue && !s.out) { state.textContent = "Stop missing"; state.classList.add("warn"); }
         else if (s.won) { state.textContent = "Winner"; state.classList.add("win"); }
         else if (s.finished && r.result.reason === "Dead heat") state.textContent = "Tie";
         else if (s.finished && winTick > 0 && s.finishTick >= winTick) { state.textContent = "+" + ((s.finishTick - winTick) / 400).toFixed(3) + " s"; }
@@ -392,11 +408,12 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       el("BotRow").hidden = true;
       el("Rules").hidden = !!r.result;
       el("Rules").textContent = !r.rules ? "Stay in this tab. Retiring puts you out. The race ends at the first finish or when one driver remains."
-        : "Stay in this tab. Retiring, a missed gate or broken track limits put you out. The race ends at the first finish, when one driver remains, or after " +
-          Math.min(3 * r.laps, ROOM_LIMIT_MS / 60_000) + " minutes.";
+        : "Stay in this tab. Retiring puts you out" + (r.rules.limits === "out" ? ", and so does leaving the track too often" : "") + ". A lap with a missed part does not count. " +
+          "When the first driver has finished, everybody drives to the line. The race ends after " + Math.min(3 * r.laps, ROOM_LIMIT_MS / 60_000) + " minutes at the latest.";
       el("Quality").hidden = false;
       el("Quality").textContent = r.seats.length + "/8 drivers · " + r.rtt + " ms RTT · lead " + r.inputLeadMs + " ms · hub seal " + r.sealWaitMs + " ms";
       renderSeats(r);
+      renderTyres(r);
       ready.textContent = r.result ? "Rematch" : r.localReady ? "Ready ✓" : "Ready";
       el("Verdict").hidden = !r.result;
       if (r.result) {
@@ -785,11 +802,6 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
   window.addEventListener("pagehide", () => {
     if (link || race || box.open) leave();
   });
-  // Required stops, counted by the car we see.
-  function stopWords() {
-    const world = race?.rollback?.world ?? race?.world;
-    return world?.stops ? " · " + Math.min(world.stops, world.pits[race.seat].pitVisits) + "/" + world.stops + (world.stops === 1 ? " stop" : " stops") : "";
-  }
   return {
     get race() { return race; },
     leavePractice() {
@@ -853,8 +865,11 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       }
       const row = board.player;
       const place = row.out ? "Out" : "P" + row.pos + " / " + race.cars;
-      const gap = race.phase === "confirm" ? "Checking finish" : row.finished && race.world?.flagTick?.[race.seat] ? "Stop missing" :
-        (race.laps > 1 ? "Lap " + row.lap + "/" + race.laps : "1 lap") + stopWords();
+      const seen = race.rollback?.world ?? race.world;
+      const gap = race.phase === "confirm" ? "Checking finish" : !seen?.full && row.finished && race.world?.flagTick?.[race.seat] ? "Stop missing" :
+        seen ? raceLine(seen, race.seat, row.lap, race.laps, race.choosesTyres && seen.pits ? race.tyres.next : "") : "";
+      const over = !!race.world?.full?.crossed[race.seat];
+      if (el("Retire").hidden !== over) el("Retire").hidden = over; // his result stands, there is nothing to retire from
       if (el("Place").textContent !== place) el("Place").textContent = place;
       if (el("Gap").textContent !== gap) el("Gap").textContent = gap;
       if (race.phase !== "live" || row.out || row.finished) {

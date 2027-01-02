@@ -12,7 +12,7 @@ export const isMultiRevision = revision =>
   revision === MULTI_REVISION || revision === MULTI_THREE_LAP_REVISION || revision === ROOM_REVISION;
 export const raceLaps = revision =>
   revision === 4 || revision === THREE_LAP_REVISION || revision === MULTI_THREE_LAP_REVISION ? 3 : 1;
-export const raceTicks = (revision, rules = null) => rules ? ruleTicks(rules.laps) : 180 * TICK_RATE * raceLaps(revision);
+export const raceTicks = (revision, rules = null) => rules ? ruleTicks(rules) : 180 * TICK_RATE * raceLaps(revision);
 export const hasSteeringAids = revision =>
   revision === RACE_REVISION || revision === THREE_LAP_REVISION || isMultiRevision(revision);
 export const hasPedalAids = revision => revision === 3 || revision === 4 || hasSteeringAids(revision);
