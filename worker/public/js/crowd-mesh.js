@@ -1071,7 +1071,7 @@ void crowdDrive(float seed, int fl, float scl) {
         float pauseAt = 2.3 + 3.7 * h4;
         aside = smoothstep(pauseAt, pauseAt + 1.4, stepInfo.w)
               * (1.0 - smoothstep(.01, .43, abs(speed))) * (1.0 - duck);
-        aside = max(aside, passage * smoothstep(.19, .94, stepInfo.w));
+        aside = max(aside, passage * smoothstep(.19 + .37 * h3, .89 + .56 * h8, stepInfo.w));
         afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift) * (1.0 - aside)));
         // A last-instant intrusion can reach a row before anyone
         // moves. Hide only a body actually obscured by the moving car.
@@ -1641,11 +1641,18 @@ void crowdDrive(float seed, int fl, float scl) {
     // the way home. The head stays level while the shoulders counterturn.
     float drive = smoothstep(1.35, 4.0, abs(speed));
     float cycle = wheels ? 1.69 : (1.74 + 0.54 * h6) * max(scl, 0.79);
+    // Short lateral steps through a row. Vary the inside shoulder
+    // and the length of each shuffle without changing the foot speed
+    // of someone running from the car.
+    float yielding = openGround || wheels ? 0.0 : passage;
+    cycle *= 1.0 - yielding * (.19 + .11 * h2);
     float ph = seed * 40.0 + away * length(gMove) * 6.2831853 / cycle;
     float s1 = sin(ph), c1 = cos(ph), direction = -side * away;
     if (!wheels) {
       float stride = (0.235 + 0.092 * h6) * (0.88 + 0.24 * drive);
       float lift = 0.068 + (0.085 + 0.063 * h1) * drive;
+      stride *= 1.0 - yielding * (.19 + .11 * h2);
+      lift *= 1.0 - yielding * (.25 + .26 * h7);
       // Turn on the walking strip in front of the seat, not around its post.
       gMove += fwd * zStand * scl * run;
       gHip.z -= zStand * run;
@@ -1701,7 +1708,8 @@ void crowdDrive(float seed, int fl, float scl) {
     float check = step(0.54, h7) * smoothstep(0.9, 2.0, shift) * (1.0 - smoothstep(2.0, 3.8, shift)) * step(0.0, speed);
     float leanRun = openGround ? 0.07 + drive * (0.12 + 0.13 * h8) : 0.05 + drive * (0.05 + 0.052 * h8);
     gBend = mix(gBend, wheels ? 0.19 + 0.085 * s1 : leanRun, run);
-    gTurn = mix(gTurn, direction * (1.57 + (openGround ? 0.29 * away : 0.0)) - (bodyYaw - yaw), run);
+    float facing = 1.57 + (openGround ? 0.29 * away : 0.0) - yielding * (.085 + .33 * h7);
+    gTurn = mix(gTurn, direction * facing - (bodyYaw - yaw), run);
     float swingRun = openGround ? 0.135 : 0.055;
     gTwist = mix(gTwist, (wheels ? 0.0 : swingRun * s1) - direction * (openGround ? 0.24 : 0.07) * check, run);
     gRoll = mix(gRoll, wheels ? 0.0 : -0.051 * c1, run);
@@ -1723,6 +1731,10 @@ void crowdDrive(float seed, int fl, float scl) {
     }
     ly = mix(ly, gTurn + (h4 - 0.5) * 0.25 - direction * 1.08 * check, run);
     lp = mix(lp, 0.03 + 0.14 * h5, run);
+    // One spectator watches the gap ahead, another glances back.
+    float back = yielding * run * smoothstep(.25, .86, shift) * (1.0 - smoothstep(1.31, 2.44 + 1.18 * h1, shift));
+    ly -= direction * back * (.16 + .84 * h8);
+    lp += back * (.07 + .28 * h3);
   }
   if (wheels) {
     // The chair turns out of its bay, holds its heading while stopped

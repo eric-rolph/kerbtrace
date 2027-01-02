@@ -1388,6 +1388,10 @@ describe("CrowdLife access to occupied tiers", () => {
         if (!last) {
           expect(high - low).toBeCloseTo(.018, 3);
           expect(span).toBeCloseTo(.045, 3);
+          const bag = cl._props[h.bagAt];
+          p.set(0, .391, -.5 * (high + low)).applyMatrix4(local);
+          expect(Math.abs(p.y - (bag.y - .135))).toBeLessThan(.035);
+          expect(Math.hypot(p.x - bag.x, p.z - bag.z)).toBeLessThan(.22);
         } else {
           expect(Math.abs(high - last.high)).toBeLessThan(.04);
           expect(Math.abs(low - last.low)).toBeLessThan(.04);

@@ -118,6 +118,32 @@ export class RowEscape {
       }
       i = end;
     }
+    // A call reaches the people on the same tread first. Those in
+    // front have to turn round. The end of a crowded row may only
+    // start making space when neighbours ask. Resolve the nearest
+    // request once when the route changes, including overlapping calls.
+    page.wait = null;
+    if (page.calls) {
+      const wait = page.wait = new Float32Array(v.count);
+      for (const i of order) {
+        if (!offset[i]) continue;
+        const j = i * size, seed = r[j+4];
+        let first = Infinity;
+        for (const q of page.calls) {
+          const rise = r[j+1] - q.floor;
+          const distance = Math.abs(r[j+13] - (q.split ?? .5 * (q.lo + q.hi)));
+          const row = Math.abs(rise) < .08 ? 0 : rise < 0 ? .79 : .36;
+          const relay = Math.max(0, distance - .95) * (.122 + .061 * fract(seed * 74.1));
+          first = Math.min(first, row + relay);
+        }
+        // A walker on the stairs needs a landing sooner.
+        if (first > .51) for (const q of routes) {
+          if (q.split == null && Math.abs(r[j+1] - q.floor) < .08 &&
+            r[j+13] > q.lo - 1.2 && r[j+13] < q.hi + 1.2) first = .51;
+        }
+        wait[i] = Math.min(2.38, first);
+      }
+    }
     return offset;
   }
 
@@ -230,7 +256,7 @@ export class RowEscape {
     return { order, gaps, blocks, array: r, count: v.count, data: new Float32Array(STRIDE * v.count) };
   }
 
-  _move(v, { order, gaps, data: a, path }, circles, dt) {
+  _move(v, { order, gaps, data: a, path, wait }, circles, dt) {
     const F = this.flags, r = v.array;
     const rx = -Math.cos(v.v.yaw), rz = Math.sin(v.v.yaw);
     let any = false;
@@ -259,7 +285,7 @@ export class RowEscape {
       const lane = path && path[i];
       if (!lane && !wanted && !age && !pos) continue;
       const yielding = lane && !wanted;
-      const delay = yielding ? .28 + .85 * fract(seed * 71.6) + (fl & 1 ? 0 : .22)
+      const delay = yielding ? .28 + .85 * fract(seed * 71.6) + (fl & 1 ? 0 : .22) + (wait?.[i] || 0)
         : .14 + .18 * fract(seed * 57.31) + (fl & 1 ? 0 : .08);
       age += dt;
       if (wanted) {
@@ -274,7 +300,11 @@ export class RowEscape {
         stay = Math.max(0, stay - dt);
         if (!stay) goal = 0;
       }
-      const limit = yielding ? .87 + .24 * fract(seed * 34.19) : goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
+      // Some shuffle through in one go. Others check on the person
+      // after a step or two. A direct threat cancels the hesitation.
+      const pause = yielding && age > delay && fract(seed * 9.79) < .32
+        ? clamp(1.47 - 2.71 * Math.abs(age - delay - 1.07 - .56 * fract(seed * 44.7)), 0, 1) : 0;
+      const limit = yielding ? (.82 + .36 * fract(seed * 34.19)) * (1 - .77 * pause) : goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
       const step = limit * clamp(age - delay, 0, dt);
       const next = a[k + 6];
       a[k + 7] = next + clamp(goal - next, -step, step);

@@ -27,6 +27,34 @@ function rig(mode=0, rows=3, cols=32) {
 }
 
 describe("movement in a threatened row", () => {
+  it.each([24, 30, 60])("lets a request travel along the row before the far end steps aside at %i Hz", hz => {
+    const { v, a, m, value, advance } = rig(0, 1, 36);
+    const focus = { on: true, age: 0, px: .3, pz: 1.8, y: 0, lift: 0 };
+    const call = { floor: 0, lo: -2.4, hi: 7, split: 0, focus };
+    m.reserve(v, call, true);
+    const starts = new Map(), last = new Float32Array(v.count);
+    let gap = Infinity, speed = 0;
+    for (let t = 0; t < 16 * hz; ++t) {
+      focus.age += 1 / hz;
+      advance(1 / hz);
+      for (let i = 0; i < v.count; ++i) {
+        const x = value(i);
+        if (Math.abs(x) > .08 && !starts.has(i)) starts.set(i, focus.age);
+        if (i) gap = Math.min(gap, a[20*i+13] + x - a[20*i-7] - last[i-1]);
+        speed = Math.max(speed, Math.abs(x - last[i]) * hz);
+        last[i] = x;
+      }
+    }
+    expect(gap).toBeGreaterThan(.429);
+    expect(speed).toBeLessThan(1.19);
+    expect(starts.get(17)).toBeLessThan(2.4);
+    expect(starts.get(33) - starts.get(17)).toBeGreaterThan(1);
+    expect(value(18) + a[18 * 20 + 13]).toBeCloseTo(7, 2);
+    m.reserve(v, call, false);
+    for (let i = 0; i < 15 * hz; ++i) advance(1 / hz);
+    expect(m.active).toBe(0);
+  });
+
   it("steps aside in turn and gives a new threat priority over access", () => {
     const { v, advance, value, m, circles } = rig(0, 1, 28);
     m.reserve(v, { floor: 0, lo: -2, hi: 2, split: 0 }, true);

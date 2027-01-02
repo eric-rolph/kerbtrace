@@ -18,9 +18,22 @@ export const sheetVertex = `
   float extra = at - edge;
   float pull = smoothstep(-.17, .0, max(at - iKit.y, iKit.z - at));
   float hold = (abs(iKit.w) - 1.0) * pull;
+  // A small pack lifted off the case first, with the ends still
+  // folded back under the hands. Open the width a pleat at a time.
+  float sheetWidth = clamp((iKit.y - iKit.z - .018) / .572, .0, 1.0);
+  float stack = 1.0 - smoothstep(.0, .72, sheetWidth);
   float roll = abs(extra) * 35.0;
-  float high = .391 - .042 * smoothstep(.1, .32, abs(transformed.x));
-  transformed.z = -edge - .025 * sin(roll) * sign(extra) * hold;
+  float crosswise = abs(transformed.x);
+  float slack = smoothstep(.025, .137, abs(crosswise - .149));
+  float high = .391 - .02 * smoothstep(.15, .31, crosswise);
+  // Sag below the pinches. Let the loose corners trail the pull and
+  // settle in slightly different folds as pressure comes off each edge.
+  high -= (.027 + .024 * smoothstep(.20, .34, crosswise)) * slack * (1.0 - stack);
+  high += .007 * sin(27.0 * transformed.x + 6.0 * edge) * (1.0 - stack);
+  float pleat = sin(35.0 * transformed.x + 2.9 * edge);
+  transformed.z = -edge - (.025 + .027 * stack) * sin(roll) * sign(extra) * hold;
+  transformed.z += .044 * (at < .67 ? -1.0 : 1.0) * slack * (1.0 - stack) * hold;
+  high += .012 * stack * pleat - .034 * stack;
   // Keep the folded edge clear as it passes over hair and headwear.
   float crown = smoothstep(1.39, 1.56, at) * (1.0 - smoothstep(1.74, 1.92, at));
   transformed.y += .087 * crown * (1.0 - smoothstep(.09, .245, abs(transformed.x)));
@@ -35,6 +48,15 @@ export const sheetVertex = `
   float tuck = max(0.0, abs(transformed.x) - limitX);
   transformed.x -= sign(transformed.x) * .87 * tuck;
   transformed.y += (.76 - .51 * arm) * tuck * (1.0 - .74 * hold);
+  // The first fold has a finite width even while the grip points
+  // are together. Open the outside layers around that first one.
+  float width = .045 + .955 * sheetWidth;
+  transformed.x *= max(1.0, .232 / width);
+  // Shade the moving folds. Their normals on the resting sheet
+  // cannot describe fabric that is still doubled over the top.
+  float hem = smoothstep(.32, .367, crosswise);
+  float shade = .86 + .14 * cos(roll + .48 * pleat);
+  vColor.xyz *= mix(1.0, shade, hold) * (1.0 - .10 * hem);
 `;
 
 // During the first lift a narrow folded bundle comes from the bag.
@@ -59,7 +81,10 @@ function unfold(C, h, elapsed, out) {
   out.side = side;
   out.x = across * (1 - lift) + side * .21 * (lift - spread);
   out.width = .045 + .955 * spread;
+  // The case top is .135 below the handle mark. Bring the
+  // packet and the wrist up from it together before spreading.
   out.up = .18 * Math.sin(Math.PI * ease(start / 2.15));
+  if (bag?.active) out.up -= .124 * (1 - ease(start / .71));
   return out;
 }
 
@@ -126,7 +151,12 @@ export function drawSheet(d, w, h, rest) {
     P[SY] = (.17 * facing + first * .6 * fetch) * lean;
     P[SR] += first * .09 * fetch;
   }
-  if (take > .46) w.a.hands = onEnd || elapsed > 2.38 ? grip : first > 0 ? leftOnly : rightOnly;
+  if (take > .46) {
+    // The foot end is now in the bearer's hands. Loosen the first
+    // pinch a moment before drawing the free arm back.
+    if (!onEnd && t > .062) w.a.hands = facing > 0 ? leftOnly : rightOnly;
+    else w.a.hands = onEnd || elapsed > 2.38 ? grip : first > 0 ? leftOnly : rightOnly;
+  }
   for (const hand of [1, -1]) {
     const towardHead = upper || !lower && hand * facing > 0;
     const edge = towardHead ? headEdge(next) : footEdge(next);
@@ -140,7 +170,9 @@ export function drawSheet(d, w, h, rest) {
       d._reach(w, h, hand, bound, (q.x + side * q.width) * k, (.431 + q.up) / k, .42);
       if (joining < 1) for (const i of hand > 0 ? [LR, LA, LE, LT] : [RR, RA, RE, RT]) P[i] = rest[i] + (P[i] - rest[i]) * joining;
     } else {
-      d._reach(w, h, hand, along, k * side, (.431 - .082 * (1 - raisedEdge(next))) / k, .44);
+      const back = !onEnd && !towardHead ? ease((t - .065) / .29) : 0;
+      const high = .431 - .082 * (1 - raisedEdge(next)) - .11 * back;
+      d._reach(w, h, hand, along + .155 * back, k * side * (1 + 1.61 * back), high / k, .44);
     }
   }
   for (const j of arms) P[j] = rest[j] + (P[j] - rest[j]) * take;
