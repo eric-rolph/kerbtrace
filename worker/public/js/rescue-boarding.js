@@ -145,7 +145,7 @@ function prepare(rows, hands = false) {
       break;
     }
   }
-  return { n, T, V, M, hands, stands, pivot, time: T[n - 1], x: V[(n - 1) * NV], z: V[(n - 1) * NV + 2], turn: V[(n - 1) * NV + 3] };
+  return { n, T, V, M, hands, stands, pivot, rearGrip: rows === WAYS_IN.medicalCarRear, time: T[n - 1], x: V[(n - 1) * NV], z: V[(n - 1) * NV + 2], turn: V[(n - 1) * NV + 3] };
 }
 export const makeWay = prepare;
 
@@ -228,7 +228,16 @@ export function boardAt(w, body, yaw, door, t, scale, ground, P, out, contacts =
   }
   const tall = scale * (HIP_H + low * ca);
   out[0] = x - Ux * tall; out[1] = y - Uy * tall; out[2] = z - Uz * tall; out[3] = h; out[4] = cr < 1 ? roll : 0;
-  if (w.hands) for (let k = 0; k < 2; k++) armTo(P, k === 0 === g > 0 ? 1 : -1, out[0], out[1], out[2], h, scale, HAND[k * 3], HAND[k * 3 + 1], HAND[k * 3 + 2], 0.35); // a hand that holds on to something stays there
+  if (w.rearGrip) {
+    // The shoulder passes close to the outside hand as the medic sits.
+    // Keep the elbow low and aft of the grip, on our side of the leaf.
+    // Both reaches start at the rolled shoulders, even on a bank.
+    place(e, null, g * (Q[14] + .20), Q[15] - .24, Q[16] - .11, 0);
+    braceArm(P, g, out, scale, HAND[0], HAND[1], HAND[2], G);
+    armTo(P, -g, out[0], out[1], out[2], h, scale, HAND[3], HAND[4], HAND[5], .35, false, out[4]);
+  } else if (w.hands) {
+    for (let k = 0; k < 2; k++) armTo(P, k === 0 === g > 0 ? 1 : -1, out[0], out[1], out[2], h, scale, HAND[k * 3], HAND[k * 3 + 1], HAND[k * 3 + 2], .35);
+  }
   if (w.hands) for (const k of [LR, RR]) if (P[k] < -1.7) P[k] += 2 * Math.PI; else if (P[k] > 4.4) P[k] -= 2 * Math.PI; // a little behind the head, not once round by the front
 }
 
@@ -421,7 +430,12 @@ export function openDoor(panel, door, open, ahead, swing, near, scale, P, root, 
   const settle = lift * (1 - lift);
   const facing = (door ? .79 : -1.61) - (root[3] - carYaw);
   const twist = Math.atan2(Math.sin(facing), Math.cos(facing));
-  P[RP] = (door ? .123 : .179) * reach;
+  // The door's upright follows the bank even while the hinge turns.
+  // When the roof leans towards us, keep the head back and let the
+  // reaching arm take up the difference at the same handle.
+  const e = panel.elements;
+  const bank = (door ? -1 : 1) * (e[4] * Math.cos(carYaw) - e[6] * Math.sin(carYaw));
+  P[RP] = ((door ? .123 : .179) - .5 * Math.max(0, bank)) * reach;
   P[SB] = between(P[SB], door ? .569 : .743, reach);
   P[RA] = between(P[RA], door ? .359 : .437, reach);
   P[RR] += .32 * settle - (door ? .055 : .078) * ease(ahead / .32) * reach;

@@ -5,13 +5,14 @@
  */
 import { C, CODE, TAU, both, clamp, mix, paint, tinted } from "./fleet-kit.js";
 import { SUIT, paneSeal, rider, wiper } from "./fleet-parts.js";
+import { clutter, dashFittings, doorInside, hangingBelt, helm, instruments, overhead, upholstery } from "./fleet-inside.js";
 
 const PI2 = Math.PI / 2, DEG = Math.PI / 180;
 Object.assign(C, {
-  cover: paint(0x07090b, 0.04, 0, { code: CODE.GLASS, dirt: 0, ao: 0.12 }), coverRed: paint(0x7a0608, 0.05, 0, { code: CODE.GLASS, dirt: 0, ao: 0.45 }), bucket: paint(0x17191c, 0.35, 0.2, { dirt: 0, ao: 0.55 }), bowl: paint(0xdfe4e8, 0.10, 1, { dirt: 0, ao: 0.9 }),
+  cover: paint(0x07090b, 0.04, 0, { code: CODE.GLASS, dirt: 0, ao: 0.12 }), coverRed: paint(0x6a0507, 0.05, 0, { code: CODE.GLASS, dirt: 0, ao: 0.66 }), bucket: paint(0x17191c, 0.35, 0.2, { dirt: 0, ao: 0.55 }), bowl: paint(0xdfe4e8, 0.10, 1, { dirt: 0, ao: 0.9 }),
   drl: paint(0xf2f5f7, 0.2, 0, { lamp: 1, dirt: 0 }), bulb: paint(0xf4f4ee, 0.05, 0.1, { lamp: 1, dirt: 0 }), bar: paint(0xc01014, 0.2, 0, { lamp: 2, dirt: 0 }), amberIn: paint(0xd87a0c, 0.2, 0, { lamp: 3, dirt: 0 }), reverse: paint(0xdfe4e6, 0.15, 0.2, { dirt: 0 }),
-  slot: paint(0x050607, 0.95, 0, { dirt: 0, ao: 0.18 }), slats: paint(0x15181b, 0.35, 0, { dirt: 0.6 }), carpet: paint(0x17181a, 0.98, 0, { dirt: 0, ao: 0.55 }), scuff: paint(0x8d9498, 0.42, 0.9, { dirt: 0.15 }), dashTop: paint(0x1a1c1f, 0.82, 0, { dirt: 0, ao: 0.8 }), dashLow: paint(0x121416, 0.85, 0, { dirt: 0, ao: 0.4 }),
-  jambSeal: paint(0x0d0e0f, 0.85, 0, { dirt: 0, ao: 0.7 }), glassIn: paint(0x05080b, 0.04, 0, { code: CODE.GLASS, dirt: 0 }), dish: paint(0x050607, 0.55, 0, { dirt: 0.3, ao: 0.5 }), seatIn: paint(0x2b2e31, 0.95, 0, { dirt: 0, ao: 0.7 }), belt: paint(0x7a3b10, 0.8, 0, { dirt: 0 }),
+  slot: paint(0x050607, 0.95, 0, { dirt: 0, ao: 0.18 }), slats: paint(0x15181b, 0.35, 0, { dirt: 0.6 }), carpet: paint(0x3a3c3f, 0.98, 0, { dirt: 0, ao: 0.9 }), scuff: paint(0x8d9498, 0.42, 0.9, { dirt: 0.15 }), dashTop: paint(0x34383c, 0.82, 0, { dirt: 0 }), dashLow: paint(0x414549, 0.85, 0, { dirt: 0, ao: 0.9 }),
+  jambSeal: paint(0x0d0e0f, 0.85, 0, { dirt: 0, ao: 0.7 }), glassIn: paint(0x05080b, 0.04, 0, { code: CODE.GLASS, dirt: 0 }), dish: paint(0x050607, 0.55, 0, { dirt: 0.3, ao: 0.5 }), seatIn: paint(0x565c62, 0.95, 0, { dirt: 0 }), belt: paint(0x7a3b10, 0.8, 0, { dirt: 0 }),
 });
 
 /** Smooth curve through [x, y] pairs, x ascending, that never swings past them. */
@@ -126,7 +127,7 @@ export function lid(M, sh, u0, mid, pt, { dir = 1, crest = 0.010 } = {}) {
 /** Turned-out lip or plastic flare round a wheel arch, and the dark house behind it. */
 export function arch(M, sh, k, { w = 0.05, out = 0.014, pt, depth = 0.42 }) {
   const { a, s0, s1, n, on } = sh.arcs[k], add = (v, dx) => [v[0] + dx, v[1], v[2]], xi = a.xi ?? 0.45;
-  if (!M.far) { M.smooth(); const rows = []; for (let i = 0; i <= n; i++) { const t = mix(s0, s1, i / n), p = on(t, a.r - 0.004); rows.push([add(p, -0.055), add(p, out - 0.004), add(on(t, a.r + w * 0.45), out), add(on(t, a.r + w), 0.0004)]); } M.loft(rows, pt, { mirror: true }); }
+  if (!M.far) { M.smooth(); const rows = []; for (let i = 0; i <= n; i++) { const t = mix(s0, s1, i / n), p = on(t, a.r - 0.004); rows.push([add(p, -0.055), add(p, out - 0.004), add(on(t, a.r + w * 0.45), out), add(on(t, a.r + w), 0.0004)]); } M.loft(rows, pt, { flip: true, mirror: true }); }
   M.flat(); const m = M.far ? 5 : 12, R = a.r + 0.016; for (let i = 0; i < m; i++) { const p = on(mix(s0 - 0.1, s1 + 0.1, i / m), R), q = on(mix(s0 - 0.1, s1 + 0.1, (i + 1) / m), R), A = add(p, -0.02), B = add(q, -0.02); pair(M, A, [xi, p[1], p[2]], [xi, q[1], q[2]], B, C.well); const O = [xi, 0.24, a.z]; M.tri([xi, p[1], p[2]], O, [xi, q[1], q[2]], C.well); M.tri([-xi, p[1], p[2]], [-xi, q[1], q[2]], [-xi, 0.24, a.z], C.well); }
 }
 
@@ -207,10 +208,10 @@ export function upper(M, o) {
   // door windows: a closed frame on the leaf, the glass set back in it, the hole in the body with its rubber
   const wAt = (y) => { let i = 0; while (i + 2 < L.length && y > L[i + 1].y) i++; return mix(L[i].w, L[i + 1].w, clamp((y - L[i].y) / (L[i + 1].y - L[i].y), 0, 1)); };
   up2.wAt = wAt; for (const d of o.doors || []) { const j = jp + d.pane * 2, P = [], from = d.low ?? 0; for (let i = from; i <= g1; i++) P.push(rows[i][j]); for (let i = g1; i >= from; i--) P.push(rows[i][j + 1]); up2.pane[d.pane] = P; if (M.far) continue; if (d.foot !== undefined) { const c = (a, b) => cell(b, a); c.frame = o.frame; leaf(M, rows[0].map((_, a) => rows.map((q) => q[a])), (a, b) => a === j && b >= d.foot && b < from, c, d, g); } windowFrame(M, d, P, wAt, o); }
-  if (!M.far) { M.smooth(); const inn = rows.slice(0, L.length + 2).map((r) => r.map((v) => [Math.max(0, v[0] - 0.032), v[1] - 0.026, v[2] + (v[2] > (e.zF + e.zR) / 2 ? -0.03 : 0.03)])); M.loft(inn, (i, j) => { const p = gap(j); if (i < g0 - 1 || doorOf(i, j) || j >= (o.innerTo ?? 99) || (j < 2 && i >= g0 && i < gs && o.screen !== false)) return null; if (isG(i) && (false || (j === last && o.back !== false) || (p >= 0 && o.panes[p] === "glass"))) return null; return isG(i) ? C.pillarIn : C.liner; }, { flip: true, mirror: true }); }
+  if (!M.far) { M.smooth(); const inn = rows.slice(0, L.length + 2).map((r) => r.map((v) => [Math.max(0, v[0] - 0.032), v[1] - 0.026, v[2] + (v[2] > (e.zF + e.zR) / 2 ? -0.03 : 0.03)])); M.loft(inn, (i, j) => { const p = gap(j); if (i < g0 - 1 || doorOf(i, j) || j >= (o.innerTo ?? 99) || (j < 2 && i >= g0 && i < gs && o.screen !== false)) return null; if (isG(i) && (false || (j === last && o.back !== false) || (p >= 0 && o.panes[p] === "glass"))) return null; return isG(i) ? C.pillarIn : C.liner; }, { flip: true, mirror: true }); if (o.screen !== false) { const q = rows[gs][0]; overhead(M, q[1] - 0.03, q[2] - 0.03, wAt(q[1]) - 0.06, e.y + cr * 0.5 - 0.028, o.back !== false); } }
   M.flat(); return up2;
 }
-C.pillarIn = paint(0x2b2d30, 0.85, 0, { dirt: 0, ao: 0.6 });
+C.pillarIn = paint(0x7c8084, 0.9, 0, { dirt: 0 });
 /** P: outline of the opening on the left side, front edge upwards, then rear edge downwards. */
 function windowFrame(M, d, P, wAt, o) {
   const n = P.length, fw = o.frameW ?? 0.030, deep = 0.030, inset = (q) => { // the same outline, q further in
@@ -230,7 +231,7 @@ function windowFrame(M, d, P, wAt, o) {
 
 // ---------------------------------------------------------------- fittings of a door
 /** Moulded mirror on a short foot, on the leaf of the front door. x: the skin of the door there. */
-export function mirrorPod(M, d, x, y, z, { w = 0.20, h = 0.15, deep = 0.13, pt = C.plastic, foot = 0.05, arm = 0.06, drop = 0.035, n = 12 } = {}) {
+export function mirrorPod(M, d, x, y, z, { w = 0.20, h = 0.15, deep = 0.13, pt = C.plastic, foot = 0.05, arm = 0.06, drop = 0.035, n = 20 } = {}) {
   both((s) => M.on_(s > 0 ? d.left : d.right, () => {
     const cx = x + arm + w / 2, put = (f, z0, e = 4, cut = 0) => { const m = M.far ? 6 : n, q = []; e = Math.min(e, 3.3); for (let k = 0; k <= m; k++) { const a = (k / m) * TAU, c = Math.cos(a), t = Math.sin(a), r = (Math.abs(c) ** e + Math.abs(t) ** e) ** (-1 / e); q.push([s * (cx + c * r * f * w / 2 + (1 - f) * -0.03), y + t * r * f * h / 2 * (c < 0 ? 1 : 0.94) + cut, z + z0]); } return q; };
     M.smooth(); const rows = M.far ? [put(1, -deep * 0.4), put(0.9, deep * 0.35), put(0.3, deep * 0.55)] : [put(0.90, -deep * 0.40), put(0.985, -deep * 0.42), put(1, -deep * 0.10), put(0.90, deep * 0.28), put(0.64, deep * 0.47), put(0.001, deep * 0.565, 2)];
@@ -271,7 +272,8 @@ function chair(M, x, hip, cushion, lean, w, { head = true, low = 0.30, tall = 0.
   pad(M, x, w, [[z - 0.12, cushion - 0.13], [z + 0.25, cushion - 0.13], [z + 0.315, cushion - 0.06], [z + 0.305, cushion + 0.012], [z + 0.26, cushion + 0.034], [z - 0.02, cushion - 0.002], [z - 0.12, cushion - 0.002]], C.seatSide);
   M.box(x, (cushion - 0.13 + low) / 2, z - 0.03, w * 0.72, cushion - 0.13 - low, 0.26, C.dashLow, { skip: "yY" });
   pad(M, x, w * 0.96, [B(0, -0.06), B(-0.02, 0.10), B(-0.012, 0.30), B(0.004, tall - 0.05), B(0.035, tall), B(0.085, tall - 0.01), B(0.13, tall * 0.55), B(0.14, -0.06)], C.seatSide);
-  M.decals(1, () => { const up = [0, c, -s], o = B(-0.020, tall * 0.46); M.sheet([x, o[1], o[0]], [1, 0, 0], up, w * 0.66, tall * 0.80, C.seatCloth, "seat", { crop: [0.12, 0.26, 0.88, 0.98] }); M.sheet([x, cushion + 0.024, z + 0.12], [1, 0, 0], [0, 0.10, -1], w * 0.66, 0.28, C.seatIn, "cloth"); });
+  if (w < 0.7) upholstery(M, x, cushion, z, w, tall, lean, B);
+  M.decals(1, () => { const up = [0, c, -s], o = B(-0.020, tall * 0.46); M.sheet([x, o[1], o[0]], [1, 0, 0], up, w * 0.66, tall * 0.84, C.seatIn, "cloth"); M.sheet([x, cushion + 0.024, z + 0.12], [1, 0, 0], [0, 0.10, -1], w * 0.66, 0.28, C.seatIn, "cloth"); });
   if (!head) return; pad(M, x, 0.25, [B(0.012, tall + 0.045), B(0.0, tall + 0.12), B(0.02, tall + 0.20), B(0.07, tall + 0.205), B(0.09, tall + 0.12), B(0.08, tall + 0.045)], C.seatSide, 0.03); for (const e of [0.05, -0.05]) M.tube([[x + e, B(0.05, 0)[1] + c * (tall - 0.02), B(0.05, tall - 0.02)[0]], [x + e, B(0.05, tall + 0.06)[1], B(0.05, tall + 0.06)[0]]], 0.006, C.chrome, 4);
 }
 /**
@@ -299,20 +301,22 @@ export function cabin(M, S, o) {
   // dashboard: one section from the foot of the screen over the brow and down to the knees
   const [zf, yf] = o.foot, sec = [[zf + 0.03, yf], [mix(d.z, zf, 0.55), d.y + 0.012], [d.z + 0.05, d.y + 0.006], [d.z + 0.012, d.y - 0.008], [d.z, d.y - 0.035], [d.z + 0.030, d.y - 0.11], [d.z + 0.045, d.y - d.h], [d.z + 0.12, d.y - d.h - 0.035], [fire, d.y - d.h + 0.03]], wx = (z) => mix(o.w, o.wf ?? o.w, clamp((z - d.z) / (zf - d.z), 0, 1));
   M.smooth(); M.loft([1, -1].map((s) => sec.map(([z, y]) => [s * wx(z), y, z])), (i, j) => (j < 4 ? C.dashTop : C.dashLow), { flip: true }); M.flat(); both((s) => { for (let i = 1; i + 1 < sec.length; i++) { const t = [sec[0], sec[i], sec[i + 1]].map(([z, y]) => [s * wx(z), y, z]); if (s > 0) t.reverse(); M.tri(...t, C.dashLow); } });
-  const face = [sec[4], sec[6]], fy = (face[0][1] + face[1][1]) / 2, fz = (face[0][0] + face[1][0]) / 2, fh = Math.hypot(face[0][0] - face[1][0], face[0][1] - face[1][1]); M.decals(1, () => M.sheet([0, fy, fz - 0.010], [-1, 0, 0], [0, face[0][1] - face[1][1], face[0][0] - face[1][0]], o.w * 2 - 0.06, fh, C.photoIn, "dash", { crop: [0, 0.10, 1, 0.92] }));
-  const hx = o.drive * f.hip[0]; pad(M, hx, 0.36, [[d.z - 0.02, d.y - 0.01], [d.z - 0.035, d.y + 0.035], [d.z + 0.02, d.y + 0.058], [d.z + 0.12, d.y + 0.045], [d.z + 0.20, d.y]], C.dashTop); M.box(-o.drive * 0.02, d.y + 0.045, d.z + 0.03, 0.25, 0.12, 0.02, C.blackGloss, { rx: -0.15, ch: 0.004 });
+  const face = [sec[4], sec[6]], fy = (face[0][1] + face[1][1]) / 2, fz = (face[0][0] + face[1][0]) / 2, fh = Math.hypot(face[0][0] - face[1][0], face[0][1] - face[1][1]); dashFittings(M, [0, fy, fz - 0.006], Math.atan2(face[0][0] - face[1][0], face[0][1] - face[1][1]), o.w - 0.02, fh, o.drive, f.hip[0]);
+  const hx = o.drive * f.hip[0]; pad(M, hx, 0.34, [[d.z + 0.030, d.y - 0.012], [d.z - 0.012, d.y + 0.070], [d.z + 0.010, d.y + 0.086], [d.z + 0.12, d.y + 0.060], [d.z + 0.22, d.y]], C.dashTop, 0.022); instruments(M, hx, d.y + 0.030, d.z + 0.0045, -0.472);
+  M.box(-o.drive * 0.02, d.y + 0.062, d.z + 0.045, 0.235, 0.140, 0.016, C.blackGloss, { rx: 0.12, ch: 0.005 }); M.box(-o.drive * 0.02, d.y + 0.064, d.z + 0.0365, 0.212, 0.116, 0.001, C.lcd, { rx: 0.12 }); M.fine(() => { for (const [a, b, l] of [[0.05, 0.035, 0.09], [0.06, 0.012, 0.07], [0.045, -0.010, 0.10], [-0.065, 0.010, 0.05]]) M.box(-o.drive * 0.02 + a, d.y + 0.064 + b, d.z + 0.0352 + b * 0.12, l, 0.004, 0.001, C.lcdInk); M.box(-o.drive * 0.02, d.y - 0.012, d.z + 0.07, 0.05, 0.05, 0.04, C.leather, { ch: 0.006 }); });
+  clutter(M, -o.drive * 0.22, d.y + 0.006, d.z + 0.09, -o.drive);
   // console with gear lever, pedals, steering wheel
-  const zc = (d.z + f.hip[2] - 0.25) / 2; if (hump) { pad(M, 0, 0.23, [[f.hip[2] - 0.30, fl - 0.01], [d.z + 0.10, fl - 0.01], [d.z + 0.12, d.y - d.h + 0.02], [d.z + 0.03, d.y - d.h + 0.03], [d.z - 0.10, fl + 0.30], [f.hip[2] - 0.02, fl + 0.27], [f.hip[2] - 0.10, fl + 0.34], [f.hip[2] - 0.30, fl + 0.33]], C.dashLow, 0.02); M.smooth().tube([[0, fl + 0.29, zc + 0.08], [0, fl + 0.40, zc + 0.05]], 0.012, C.chrome, 5); M.cyl(0, fl + 0.42, zc + 0.045, 0.024, 0.05, "y", C.ink, 8, { ch: 0.01 }); M.flat(); }
+  const zc = (d.z + f.hip[2] - 0.25) / 2; if (hump) { pad(M, 0, 0.23, [[f.hip[2] - 0.30, fl - 0.01], [d.z + 0.10, fl - 0.01], [d.z + 0.12, d.y - d.h + 0.02], [d.z + 0.03, d.y - d.h + 0.03], [d.z - 0.10, fl + 0.30], [f.hip[2] - 0.02, fl + 0.27], [f.hip[2] - 0.10, fl + 0.34], [f.hip[2] - 0.30, fl + 0.33]], C.dashLow, 0.02); M.smooth().lathe(0, fl + 0.285, zc + 0.082, "y", [[0.052, 0], [0.050, 0.010], [0.036, 0.022], [0.038, 0.030], [0.024, 0.046], [0.026, 0.054], [0.010, 0.072]], 16, C.leather); M.tube([[0, fl + 0.34, zc + 0.066], [0, fl + 0.40, zc + 0.05]], 0.008, C.chrome, 8); M.cyl(0, fl + 0.425, zc + 0.044, 0.023, 0.056, "y", C.leather, 14, { ch: 0.010 }); M.flat(); M.fine(() => { M.flat().box(-0.055, fl + 0.37, f.hip[2] + 0.02, 0.026, 0.030, 0.20, C.leather, { ch: 0.010, rx: -0.10 }); M.smooth(); for (const e of [0.052]) M.lathe(e, fl + 0.332, f.hip[2] + 0.02, "y", [[0.036, 0.012], [0.041, 0.014], [0.043, 0.006]], 18, C.satin); M.flat(); }); }
   for (const e of [-0.10, 0.0, 0.10]) M.box(hx + e, fl + 0.12, fire - 0.16, 0.06, 0.07, 0.014, C.steel, { rx: -0.6 });
-  const wy = f.hip[1] + (o.reachY ?? 0.36), wz = f.hip[2] + (o.reach ?? 0.41), tilt = o.tilt ?? 0.45, R = o.wheelR ?? 0.185, ring = [], ca = Math.cos(tilt), sa = Math.sin(tilt); for (let k = 0; k <= 18; k++) { const a = (k / 18) * TAU; ring.push([hx + Math.cos(a) * R, wy + Math.sin(a) * R * ca, wz + Math.sin(a) * R * sa]); }
-  M.smooth().tube(ring, 0.0145, C.ink, 5); M.tube([[hx, wy - 0.01, wz + 0.02], [hx, wy - sa * 0.30, wz + ca * 0.26]], 0.034, C.dashLow, 7); M.lathe(hx, wy, wz + 0.004, "z", [[0.062, 0.02], [0.060, -0.012], [0, -0.022]].reverse(), 10, C.dashTop); for (const a of [0.10, Math.PI - 0.10, -PI2]) M.tube([[hx, wy, wz + 0.01], [hx + Math.cos(a) * R, wy + Math.sin(a) * R * ca, wz + Math.sin(a) * R * sa]], 0.013, C.dashTop, 4); M.flat();
+  const wy = f.hip[1] + (o.reachY ?? 0.36), wz = f.hip[2] + (o.reach ?? 0.41), tilt = o.tilt ?? 0.45, R = o.wheelR ?? 0.185; helm(M, hx, wy, wz, tilt, R); M.flat();
   both((s) => chair(M, s * f.hip[0], f.hip, f.cushion, f.lean, o.seatW ?? 0.50, { low: fl })); if (S.entry.middle) chair(M, 0, [0, f.hip[1], f.hip[2]], f.cushion, f.lean, 0.36, { low: fl, tall: 0.50, head: false });
+  if (f.doorway) hangingBelt(M, xs[1] - 0.085, ys + 0.06, Math.min(o.belt + 0.30, f.doorway.y[1] - 0.12), f.doorway.z[0] - 0.035);
   if (o.crew) for (const k of [1, -1]) rider(M, k * f.hip[0], f.hip[1] - 0.06, f.hip[2] - 0.03, SUIT[o.crew], o.cap, k === o.drive, (o.reach ?? 0.41) + 0.02, (o.reachY ?? 0.36) + 0.05);
   if (r) { chair(M, 0, r.hip, r.cushion, r.lean, xs[0] * 1.72, { low: fl, head: false, tall: o.benchTall ?? 0.52 }); }
 }
 /** Doors from inside: arm rest, pocket, handle, window switch. */
 export function lining(M, d, x, y0, y1, z0, z1) {
-  if (M.far) return; both((s) => M.on_(s > 0 ? d.left : d.right, () => { M.flat(); M.decals(1, () => M.sheet([s * x, (y0 + y1) / 2, (z0 + z1) / 2], [0, 0, s], [0, 1, 0], z1 - z0, y1 - y0, C.photoIn, "card", { flip: s < 0 })); const y = mix(y0, y1, 0.60); M.box(s * (x - 0.028), y, mix(z0, z1, 0.40), 0.055, 0.045, (z1 - z0) * 0.52, C.dashTop, { skip: s > 0 ? "X" : "x", tx: 0.8 }); M.box(s * (x - 0.012), y1 - 0.02, (z0 + z1) / 2, 0.03, 0.04, z1 - z0, C.dashTop, { skip: "y" }); }));
+  doorInside(M, d, x, y0, y1, z0, z1);
 }
 /** Rubber and black print round the panes that do not open, and the wipers. up: what upper() returned. */
 export function glazing(M, up, o, { wipers = [], len = 0.55, w = 0.036, missF = 1, missB = 1, cowl = null } = {}) {

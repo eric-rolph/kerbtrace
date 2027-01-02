@@ -29,7 +29,7 @@ export const C = {
   chrome: paint(0xc3c9ce, 0.10, 1), alu: paint(0xb4babf, 0.36, 0.9), aluDull: paint(0x969da2, 0.5, 0.75), steel: paint(0x7b8288, 0.40, 0.9), galv: paint(0x9ba2a7, 0.55, 0.6),
   rim: paint(0xb0b6bb, 0.26, 0.85), rimDark: paint(0x23272b, 0.32, 0.6), rimWhite: paint(0xd2d5d6, 0.32, 0.1), rimYellow: paint(0xe29a08, 0.3), brass: paint(0xb58a3a, 0.35, 0.9),
   mirror: paint(0xd8dde0, 0.03, 1, { dirt: 0 }), glass: paint(0x05080b, 0.04, 0, { code: CODE.GLASS, dirt: 0 }), shade: paint(0x05080b, 0.05, 0.2, { dirt: 0.2 }),
-  liner: paint(0x4a4d50, 0.9, 0, inside), floor: paint(0x1c1e20, 0.9, 0, inside), cabin: paint(0x15171a, 0.8, 0, inside), photoIn: paint(0xffffff, 0.6, 0, { dirt: 0, ao: 0.75 }),
+  liner: paint(0xb4b7b8, 0.95, 0, { dirt: 0 }), floor: paint(0x26282b, 0.9, 0, inside), cabin: paint(0x484c51, 0.82, 0, { dirt: 0, ao: 0.95 }), photoIn: paint(0xffffff, 0.6, 0, { dirt: 0, ao: 0.75 }),
   hose: paint(0xd2a010, 0.55, 0, { dirt: 0.4 }), hoseRed: paint(0xa8161a, 0.5, 0, { dirt: 0.4 }), cable: paint(0x0c0d0f, 0.5), strap: paint(0xd0550f, 0.7), deck: paint(0x5c6367, 0.5, 0.6),
   wood: paint(0x9a6f3c, 0.8), white2: paint(0xffffff, 0.4), photo: paint(0xffffff, 0.12, 0, { dirt: 0.35 }), grey: paint(0xbfc4c7, 0.5), mudCol: paint(0xffffff, 0.95, 0, { dirt: 0 }),
   gap: paint(0xffffff, 0.8, 0, { dirt: 0 }), seal: paint(0xb0b0b0, 0.6, 0, { dirt: 0.5 }), lensClear: paint(0xc8d0d4, 0.08, 0.05, { lamp: LAMP.HEAD, dirt: 0.3 }), lensRed: paint(0x8a0a0c, 0.12, 0, { lamp: LAMP.TAIL }), lensTurn: paint(0xb35c08, 0.14, 0, { lamp: LAMP.TURN }),
@@ -231,7 +231,7 @@ export class Kit {
     const P = (a, b, t) => (axis === "x" ? [t, b, a] : axis === "y" ? [a, t, b] : [a, b, t]); let area = 0;
     for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; }
     const q = (axis === "z" ? 1 : -1) * Math.sign(area) > 0 ? pts : pts.slice().reverse();
-    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(q.map((v) => new THREE.Vector2(v[0], v[1])), [])) { this.tri(P(...q[a], hi), P(...q[b], hi), P(...q[c], hi), pt); this.tri(P(...q[a], lo), P(...q[c], lo), P(...q[b], lo), pt); }
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(q.map((v) => new THREE.Vector2(v[0], v[1])), [])) { const [i, j] = axis === "z" ? [b, c] : [c, b]; this.tri(P(...q[a], hi), P(...q[i], hi), P(...q[j], hi), pt); this.tri(P(...q[a], lo), P(...q[j], lo), P(...q[i], lo), pt); }
     for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; this.quad(P(...a, lo), P(...b, lo), P(...b, hi), P(...a, hi), rim); }
     return this;
   }
