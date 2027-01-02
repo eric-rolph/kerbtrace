@@ -12136,13 +12136,15 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       Math.abs(chaseShakeY) + Math.abs(chaseShakeVy) +
       Math.abs(chaseShakeRoll) + Math.abs(chaseShakeVr) > 1e-5
     ) {
-      const kSp = 210, cDamp = 22;
-      chaseShakeVx += (-kSp * chaseShakeX - cDamp * chaseShakeVx) * dtSec;
-      chaseShakeX = Math.max(-0.24, Math.min(0.24, chaseShakeX + chaseShakeVx * dtSec));
-      chaseShakeVy += (-kSp * chaseShakeY - cDamp * chaseShakeVy) * dtSec;
-      chaseShakeY = Math.max(-0.18, Math.min(0.18, chaseShakeY + chaseShakeVy * dtSec));
-      chaseShakeVr += (-240 * chaseShakeRoll - 24 * chaseShakeVr) * dtSec;
-      chaseShakeRoll = Math.max(-0.042, Math.min(0.042, chaseShakeRoll + chaseShakeVr * dtSec));
+      const kSp = 210, cDamp = 22, parts = Math.max(1, Math.ceil(dtSec * 40)), h = dtSec / parts; // these springs blow up in long steps
+      for (let k = 0; k < parts; k++) {
+        chaseShakeVx += (-kSp * chaseShakeX - cDamp * chaseShakeVx) * h;
+        chaseShakeX = Math.max(-0.24, Math.min(0.24, chaseShakeX + chaseShakeVx * h));
+        chaseShakeVy += (-kSp * chaseShakeY - cDamp * chaseShakeVy) * h;
+        chaseShakeY = Math.max(-0.18, Math.min(0.18, chaseShakeY + chaseShakeVy * h));
+        chaseShakeVr += (-240 * chaseShakeRoll - 24 * chaseShakeVr) * h;
+        chaseShakeRoll = Math.max(-0.042, Math.min(0.042, chaseShakeRoll + chaseShakeVr * h));
+      }
     }
 
     const distBack = Math.max(solidMinDist, baseDist - chaseCanopyPull);
