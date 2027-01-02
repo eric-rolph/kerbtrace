@@ -712,7 +712,8 @@ describe("public transport after triage", () => {
     const lodged = new Set(), loaded = new Set(), left = new Set();
     const held = new Set(), orientations = new Set();
     const closes = [0, 0];
-    let hinge = 0, stale = 0;
+    let hinge = 0, stale = 0, boots = 1, checked = 0;
+    const carrier = new Person();
     const pt = new THREE.Vector3(), handle = new THREE.Vector3();
     let worst = 0, drift = 0, progress = 0, unsafe = 0;
     // Budget the slower final turn, both handles and the pause
@@ -761,6 +762,13 @@ describe("public transport after triage", () => {
         if (h?.phase === K.CARRY || h?.phase === K.SLIDE) {
           for (const job of [K.MEDIC2, K.BEARER]) {
             const a = h.who[job].a, g = a.railGrip;
+            if (h.phase === K.SLIDE && h.t > .05 && a.posed) {
+              readPerson(R.cl, a, carrier);
+              const p = carrier.C;
+              boots = Math.min(boots, segSeg(p, 12 * 7, p, 15 * 7) - p[12 * 7 + 6] - p[15 * 7 + 6]);
+              checked++;
+              if (!a.loadingSteps) unsafe++;
+            }
             if (!a.posed || !g) continue;
             for (const i of [0, 4]) if (g[i+3] === 1) {
               const j = i ? 69 : 57;
@@ -778,6 +786,8 @@ describe("public transport after triage", () => {
     });
     expect(unsafe).toBe(0);
     expect(orientations.size).toBe(2);
+    expect(checked).toBeGreaterThan(500);
+    expect(boots).toBeGreaterThan(0);
     expect(progress).toBeGreaterThan(20);
     expect(stale).toBe(0);
     expect(Math.min(...closes)).toBeGreaterThan(60);
@@ -792,7 +802,7 @@ describe("public transport after triage", () => {
     R.cl.reset();
     expect(C.posts).toBeNull();
     expect(meshes.every(m => !m.parent)).toBe(true);
-    expect(R.cl._actors.some(a => a.railGrip)).toBe(false);
+    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps)).toBe(false);
   });
 });
 

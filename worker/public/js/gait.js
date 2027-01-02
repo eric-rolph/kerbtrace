@@ -85,6 +85,7 @@ export class Gait {
 
   reset() {
     this.walkRoute = false;
+    this.loadingSteps = false;
     this.cut = true;
     this.fixedLift = false;
     this.leaningIn = false;
@@ -391,6 +392,22 @@ export class Gait {
       // the landing heel scrub back towards the hips under load.
       const radius = Math.hypot(ox, oz);
       if (radius > .435 * s) oz *= 1 - smooth(1, 2.6, spin) * (1 - .435 * s / radius);
+    }
+    if (this.loadingSteps && this.U[j] <= 0) {
+      // On a sideways push the trailing boot may still be outside
+      // the hip. Land ahead of that toe instead of crossing ankles.
+      // At the end bar, allow for the angle of both soles at rest.
+      const px = this.X[j] - bx, pz = this.Z[j] - bz;
+      const side = g * (c * px - n * pz) / s, fore = (n * px + c * pz) / s;
+      const old = this.W[j] - yaw, angle = wd - yaw;
+      const reach = g * Math.sin(old), toe = g * Math.sin(angle);
+      const need = .114 + Math.max(HEEL * reach, TOE * reach) - Math.min(HEEL * toe, TOE * toe);
+      const pass = smooth(.14, .24, side) * (1 - smooth(-.19, -.06, fore));
+      const overlap = 1 - smooth(.18, .34, Math.abs(fore - oz / s));
+      const wide = Math.max(g * ox, Math.min(.29, side + need) * s);
+      ox = mix(ox, g * wide, overlap * (1 - pass));
+      const clear = fore + TOE * Math.cos(old) + .11 - HEEL * Math.cos(angle);
+      oz = mix(oz, Math.max(oz, Math.min(.27, clear) * s), pass);
     }
     let tx = bx + c * ox + n * oz, tz = bz - n * ox + c * oz;
     if (!this.NEW[i]) { // under way already: another place is reached by a bend, not by a jump

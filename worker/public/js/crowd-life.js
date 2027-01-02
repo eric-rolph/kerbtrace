@@ -651,7 +651,7 @@ class Actor {
     this.cupWrist = new Float32Array(6);
     this.signFit = 0;
     this.breath = this.effort = this.calling = 0; this.speaking = false;
-    this.fig = -1; this.look = -1; this.railGrip = null; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
+    this.fig = -1; this.look = -1; this.railGrip = null; this.loadingSteps = false; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
     this.pose = new Float32Array(NPOSE); this.speeds = new Float32Array(NPOSE); this.aim = new Float32Array(NPOSE); this.eased = false; this.wasV = this.wasYaw = this.wasSpun = 0; this.wasDt = 0; this.worked = -9;
     this.tgt = new Float32Array(NPOSE);
     this.fin = new Float32Array(NPOSE); this.was = new Float32Array(NPOSE);
@@ -4613,6 +4613,7 @@ export class CrowdLife {
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
     a.railGrip = a.hands = a.returnTo = null;
+    a.loadingSteps = false;
     forgetContact(a);
     a.experience.reset();
     a.calling = a.hearAt = 0;
@@ -9328,9 +9329,11 @@ export class CrowdLife {
     const G = a.tread;
     const rail = a.railSlot >= 0 && this._vigs[a.vig]?.type === V_PIT_HIGHFIVE ? this._vigs[a.vig] : null;
     G.sideStep = rail?.phase === 3 && !a.panicStage && !a.dodge;
-    // Keep ordinary turns separate from timed or supported steps.
-    G.walkRoute = a.routeD > 0 && !a.cast && !a.own && !a.set && !a.taken && !a.dodge &&
-      !a.panicStage && a.railSlot < 0 && a.stand < 0 && !isRescueRole(a.role);
+    // The cot rolls on its own frame at the loading table. Let both
+    // carriers take inside steps as they turn around the door leaves.
+    G.loadingSteps = a.loadingSteps;
+    G.walkRoute = a.loadingSteps || (a.routeD > 0 && !a.cast && !a.own && !a.set && !a.taken && !a.dodge &&
+      !a.panicStage && a.railSlot < 0 && a.stand < 0 && !isRescueRole(a.role));
     G.clock(a.x, a.z, a.yaw, a.scale, dt);
     // Only standing spectators with their hands free. Seated, working,
     // scripted and emergency poses keep their own timing and contacts.

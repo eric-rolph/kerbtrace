@@ -13,6 +13,7 @@ const { LR, RR, LT, RT, HP, SB } = CH;
 
 export function freeRails(w) {
   const a = w.a;
+  if (a) a.loadingSteps = false;
   if (!a?.railGrip) return;
   a.railGrip = null;
   if (a.hands === hands || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
@@ -150,10 +151,10 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   x += (pullX * side - (.95 - .855 * c + .03 * s)) * aligned;
   z += (pullZ + 2.96 + .855 * s + .03 * c) * aligned;
   const yaw = Math.atan2(barX - a.x, barZ - a.z);
-  const arc = first ? -Math.PI / 2 - 3.28 * ease((t + .51) / 1.53) : 1.57 * ease((t + .09) / 1.56);
+  const arc = first ? -Math.PI / 2 - 3.28 * ease((t + .51) / 1.53) : 1.57 * ease((t - .21) / 1.54);
   const course = v.yaw + side * arc * (1 - (first ? 0 : ease((t - 1.78) / 1.19)));
   const face = yaw + side * .39 - side * .68 * back;
-  const pivot = first ? course - side * 1.42 * ease((t - 1.17) / 1.21) : course;
+  const pivot = first ? course - side * 1.42 * ease((t - 1.04) / 1.21) : course;
   const look = pivot + wrap(face - pivot) * ease((t - corner - .06) / 1.09);
   place(d, w, v, side * x, z, look, b.secured ? 1.74 : 1.15, dt);
   const weight = settle * (1 - ease(release / .39));
@@ -220,6 +221,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   }
   for (const w of [front, rear]) {
     freeRails(w);
+    w.a.loadingSteps = true;
     const first = w === front;
     if (t > (first ? 5.05 : 6.16)) {
       closeLeaf(d, h, w, first ? near : -near, first, carrying, dt);
