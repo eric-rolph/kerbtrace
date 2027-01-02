@@ -65,7 +65,7 @@ export class Aftermath {
     this.recorder.reset(); this.you.reset(track, 0, gear);
     for (let i = 0; i < RIVALS; i++) this.rivals[i].reset(track, i + 1);
     this.t = 0; this.since = -1; this.still = 0; this.flash = 0; this.hurtPeople = 0; this.deadPeople = 0; this.worstRival = 0; this._fire = 0; this._queue.length = 0; this.endT = 0;
-    this._shut = this._let = false;
+    this._shut = this._let = false; this.stopped = undefined; // false: the rules of this race know no red flag, it is only slowed down
     const o = this.out; o.cut = o.over = o.solemn = false; o.wide = o.narrow = o.silent = o.black = o.fire = 0; o.red = o.say = o.end = "";
     return this;
   }
@@ -119,7 +119,7 @@ export class Aftermath {
 
   _stop(why, line, wait) {
     if (this.out.red) return;
-    this.out.red = why; if (this.race) this._queue.push({ at: this.t + wait, line });
+    this.out.red = why; if (this.race) this._queue.push({ at: this.t + wait, line, stop: true });
   }
 
   /**
@@ -156,7 +156,7 @@ export class Aftermath {
     if (o.end) this.endT += dt;
     const dark = o.end ? clamp(this.endT / 1.2, 0, 1) : this.shown && h.blows && !h.awake && since < 9 ? 0.55 : 0;
     o.black = o.end ? dark : o.black + clamp(dark - o.black, -0.5 * dt, 2.5 * dt);
-    for (let i = 0; i < this._queue.length; i++) if (this.t >= this._queue[i].at) { const q = this._queue[i]; o.say = q.who ? newsOf(q.who, q.name) : o.over || rank >= 3 ? q.line.replace(/ Take it slowly.*$/, "") : q.line; /* he drives nowhere himself */ this._queue.splice(i, 1); break; }
+    for (let i = 0; i < this._queue.length; i++) if (this.t >= this._queue[i].at) { const q = this._queue[i]; o.say = q.who ? newsOf(q.who, q.name) : o.over || rank >= 3 ? q.line.replace(/ Take it slowly.*$/, "") : q.stop && this.stopped === false ? q.line.replace(/Take it slowly.*$/, "Slow down.") : q.line; /* he drives nowhere himself */ this._queue.splice(i, 1); break; }
     return o;
   }
 
@@ -164,7 +164,7 @@ export class Aftermath {
   lines() {
     if (this.out.end) return [SESSION_OVER.line];
     const l = verdict(this.you, { race: this.race, shown: this.shown });
-    if (l.length < 2 && this.race && this.out.red && this.out.red !== RED.you) l.push(`The race was stopped because ${this.out.red}`);
+    if (l.length < 2 && this.race && this.out.red && this.out.red !== RED.you) l.push(`The race was ${this.stopped === false ? "slowed down" : "stopped"} because ${this.out.red}`);
     return l.slice(0, 2);
   }
 }

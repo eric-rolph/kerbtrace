@@ -5,6 +5,7 @@
  *   const L = new RescueLights(THREE)      add L.glows and L.pools to the scene
  *   L.begin(camPos, camFwd, night, time, dt) · L.add(vehicle, ground) for each · L.end()      · L.hide() · L.dispose()
  */
+import { WARNING_LAMP } from "./car-size.js";
 import { BEACON_CYCLE } from "./fleet-surface.js";
 
 export const NGLOW = 72;
@@ -53,7 +54,7 @@ export const LAMPS = {
   rescueTruck: { head: [0.71, 0.92, 3.16], lamps: [[0.54, 2.45, 1.32, BLUE, 0], [-0.54, 2.45, 1.32, BLUE, 1], [0.98, 2.83, -3.13, BLUE, 1], [-0.98, 2.83, -3.13, BLUE, 0], [0.98, 2.83, 0.80, BLUE, 0], [-0.98, 2.83, 0.80, BLUE, 1], [0.36, 0.60, 3.35, BLUE, 0], [-0.36, 0.60, 3.35, BLUE, 1]], hide: [[1.12, 0.5, 2.74, -3.20, 0.96], [0.94, 0.5, 2.30, 0.96, 2.10], [0.95, 0.4, 1.34, 2.0, 3.10]] },
   craneFlatbed: { head: [0.79, 0.70, 4.36], lamps: [[0.45, 2.89, 3.30, AMBER, 0], [-0.45, 2.89, 3.30, AMBER, 1], [0, 2.86, 2.46, AMBER, 2], [0.40, 1.44, 4.30, AMBER, 0], [-0.40, 1.44, 4.30, AMBER, 1]], hide: [[1.10, 0.6, 2.68, 2.35, 4.18], [1.18, 0.85, 1.08, -4.25, 2.30], [1.15, 1.0, 1.88, 1.60, 1.70]] },
 };
-const N4 = new Float64Array(4), MEDICAL = [0, 0.45, 1.08];
+const N4 = new Float64Array(4);
 /** Does the line from a lamp to the camera pass through the vehicle itself? */
 function hidden(boxes, x, y, z, cx, cy, cz) {
   for (let k = 0; k < boxes.length; k++) {
@@ -149,10 +150,12 @@ void main() {
     if (h > 0.05 || b + a > 0.02) { this.m++; this._lay(v, ground, s, H[2]); }
   }
 
-  /** The medical warning light of a crashed car, before the cockpit: blue, twice a second, for everybody who comes to help. e: the car's world matrix. */
+  /** The medical warning lamp of a crashed car (car.js draws it): blue, twice a second, for everybody who comes to help. e: the car's world matrix. Small from near, so that it stays on its lens. */
   medical(e, seed = 0) {
     const ph = (this.time * 2 + seed) % 1, a = ph < 0.42 ? 1 : Math.max(0, 1 - (ph - 0.42) / 0.10); if (a < 0.02) return;
-    const s = a * (0.5 + 0.8 * this.night); this._glow(e, MEDICAL, 0.30 + 0.08 * this.night, 0.12 * s, 0.44 * s, 2.3 * s);
+    const s = a * (0.5 + 0.8 * this.night), L = WARNING_LAMP, c = this.cam;
+    const d = Math.hypot(e[0] * L[0] + e[4] * L[1] + e[8] * L[2] + e[12] - c.x, e[1] * L[0] + e[5] * L[1] + e[9] * L[2] + e[13] - c.y, e[2] * L[0] + e[6] * L[1] + e[10] * L[2] + e[14] - c.z);
+    this._glow(e, L, Math.min(0.30, 0.07 + 0.016 * d) * (1 + 0.27 * this.night), 0.12 * s, 0.44 * s, 2.3 * s, 0.05);
   }
 
   _beat(e, far, front, head, colour) {
@@ -164,11 +167,12 @@ void main() {
     C[k * 3] = colour.x; C[k * 3 + 1] = colour.y; C[k * 3 + 2] = colour.z;
   }
 
-  _glow(e, L, size, r, g, b) {
+  /** ahead: how far before the lamp the disc may stand [m], towards the camera. */
+  _glow(e, L, size, r, g, b, ahead = 0.75) {
     if (this.n >= NGLOW) return;
     const x = e[0] * L[0] + e[4] * L[1] + e[8] * L[2] + e[12], y = e[1] * L[0] + e[5] * L[1] + e[9] * L[2] + e[13], z = e[2] * L[0] + e[6] * L[1] + e[10] * L[2] + e[14], fw = this.fwd, dx = this.cam.x - x, dy = this.cam.y - y, dz = this.cam.z - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     // in front of its own housing by more than its own size, but no bigger for it: only what stands before the vehicle can cut it
-    const near = Math.min(0.75, d * 0.3) / d, s = size * (1 + Math.min(2, d * 0.010)) * (1 - near), m = this._e.elements, l = Math.hypot(fw.x, fw.z) || 1, rx = -fw.z / l, rz = fw.x / l;
+    const near = Math.min(ahead, d * 0.3) / d, s = size * (1 + Math.min(2, d * 0.010)) * (1 - near), m = this._e.elements, l = Math.hypot(fw.x, fw.z) || 1, rx = -fw.z / l, rz = fw.x / l;
     m[0] = rx * s; m[1] = 0; m[2] = rz * s; m[3] = 0; m[4] = -rz * fw.y * s; m[5] = (rz * fw.x - rx * fw.z) * s; m[6] = rx * fw.y * s; m[7] = 0; m[8] = -fw.x; m[9] = -fw.y; m[10] = -fw.z; m[11] = 0;
     m[12] = x + dx * near; m[13] = y + dy * near; m[14] = z + dz * near; m[15] = 1;
     this.glows.setMatrixAt(this.n, this._e); this.glows.instanceColor.setXYZ(this.n++, r, g, b);

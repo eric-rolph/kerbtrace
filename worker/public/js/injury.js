@@ -622,7 +622,7 @@ export function strike({ v, mass = 800, high = 0.45, hard = 1, graze = 0, cover 
   const p6 = deathRisk(x), p4 = Math.max(p6, severeRisk(x)), p3 = Math.max(p4, severeRisk(x * 1.4)), p2 = Math.max(p3, severeRisk(kmh * 2.1)), p1 = Math.max(p2, 1 - Math.exp(-((kmh / 9) ** 2)));
   out.ais = u < p6 ? 6 : u < p4 ? (u < p6 + (p4 - p6) * 0.5 ? 5 : 4) : u < p3 ? 3 : u < p2 ? 2 : u < p1 ? 1 : 0;
   out.state = [STATE.SHAKEN, STATE.WALKING, STATE.SITTING, STATE.WEAK, STATE.STILL, STATE.STILL, STATE.DEAD][out.ais];
-  out.down = out.ais >= 2 || out.push > 2.2;
+  out.down = out.ais >= 2 || out.push > (mass < 200 ? 1.1 : 2.2); // a thing that flies comes without a warning: 1.1 m/s takes anybody off his feet, a car that brushes past has been seen
   return out;
 }
 /** Bystanders keep somebody alive; without anybody a critical injury ends within minutes. */

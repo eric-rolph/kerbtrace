@@ -134,7 +134,8 @@ import {
 import { WreckWatch, HELP, giveUpAfter, rolloverWait } from "./incidents.js";
 import { Aftermath, SESSION_OVER, heatAt, keepAway } from "./aftermath.js";
 import { NarrowEar, keepSolemn } from "./aftermath-audio.js";
-import { injuriesShown, seedOf } from "./injury.js";
+import { injuriesShown, seedOf, STATE } from "./injury.js";
+import { FlyingParts } from "./flying-parts.js";
 import { VehicleContacts } from "./vehicle-contact.js";
 import { isPanelRub } from "./contact-motion.js";
 import { RescueDirector } from "./rescue.js";
@@ -1681,7 +1682,7 @@ function stepRescue(dt, c) {
   if (r.car && r.carVel.lengthSq() > 4) ambience.userData.dropFence?.(r.carPos.x, r.carPos.z, 1.7, r.carVel.x, r.carVel.z); // a rope does not stop a car
   rescue.update(dt, r);
   if (isLiveAiRace() && dt > 0) {
-    aiRace.setRescueCaution?.(rescue.caution);
+    aiRace.setRescueCaution?.(raceCaution(dt));
     aiRace.playerCarTaken = playerCarTaken();
     aiRace.setObstacles?.(rescue.obstacles, dt);
     aiRace.setClosures?.(rescue.closures);
@@ -2753,7 +2754,7 @@ const after = new Aftermath(), narrowEar = new NarrowEar(audio);
 const score = new SessionScore();
 keepSolemn(after, { audio, engineer });
 const _heat = { flames: 0, smoke: 0 }, _seat = new THREE.Vector3(), _afterIn = { speed: 0, flames: 0, smoke: 0, out: false, care: 0 }, _earIn = { alive: true, awake: true };
-const _loose = Array.from({ length: 14 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.3, mass: 8, hard: 0.8 }));
+const flyingParts = new FlyingParts(destruction);
 const _blackEdge = document.body.appendChild(document.createElement("div"));
 _blackEdge.id = "blackEdge";
 _blackEdge.setAttribute("aria-hidden", "true");
@@ -2772,15 +2773,17 @@ function resetAftermath(race) {
   score.reset();
   _afterLine = ""; _afterLook = _afterWait = _afterWide = _saidUntil = 0; _afterRed = _afterMenu = _helped = false;
 }
-/** Wheels, wings and panels in the air: what they hit is up to casualties.js. */
-function flyingParts() {
-  for (let i = 0; i < 14; i++) {
-    const o = _loose[i], b = (i < 10 ? destruction._carParts?.[i] : destruction._detachedWheels?.[i - 10])?.body;
-    if (!b?.active) { o.vx = o.vy = o.vz = 0; continue; }
-    o.x = b.pos.x; o.y = b.pos.y; o.z = b.pos.z; o.vx = b.vel.x; o.vy = b.vel.y; o.vz = b.vel.z;
-    o.r = i < 10 ? 0.7 * Math.max(b.hx, b.hy, b.hz) : 0.33; o.mass = i < 10 ? 8 : 20; o.hard = i < 10 ? 0.75 : 0.95;
-  }
-  return _loose;
+const _hurtCaution = { level: 2, s: 0, lat: 0 };
+let _hurtSec = 0;
+/** What keeps the race neutral: the crews at a wreck, or somebody beside the road who has been hurt and is being looked after. */
+function raceCaution(dt) {
+  const own = rescue.caution, hurt = crowdLife?.casualties?.scene;
+  if (!hurt?.active || hurt.worst < STATE.WALKING) { _hurtSec = 0; return own; }
+  if (own.level >= 2 || (_hurtSec += dt) > 300) return own;
+  const i = _stationFromXZ(hurt.x, hurt.z), c = track.center[i];
+  if (Math.hypot(hurt.x - c[0], hurt.z - c[2]) > track.width[i] / 2 + 15) return own; // up in a stand they need no quiet road
+  _hurtCaution.s = track.cumS?.[i] ?? aiRace.geom.cumS[i];
+  return _hurtCaution;
 }
 const headingOf = (q) => Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
 const looseMass = (ev) => describeStruck(ev).mass;
@@ -2826,7 +2829,7 @@ function stepAftermath(dt) {
     else effects.emitGrillSmoke(_clFirePos, 1, 1);
   }
   if (o.say) engineer.emitExternal?.(o.say, "race-control", ENGINEER_PRIORITY.CRITICAL, performance.now() * 0.001, { code: "crash" });
-  if (o.red && !_afterRed) { _afterRed = true; if (race) aiRace.redFlag?.({ reason: o.red }); }
+  if (o.red && !_afterRed) { _afterRed = true; if (race) after.stopped = Boolean(aiRace.redFlag?.({ reason: o.red })); }
   // The camera leaves the cockpit and stands off; a run on one's own ends here
   wreckWatch.out = o.over && !o.end;
   if (o.over && !carGivenUp && !drill && (o.end ? after.endT > 1.3 : s.speed < 1.2 && (wreckWatch.active || (_afterWait += dt) > 3))) { // help has been called first: nothing moves on afterwards
@@ -11752,7 +11755,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
 
   const aiYellowNow = Boolean(isLiveAiRace() && (aiRace.spotterState?.yellowAhead || aiRace.vsc?.active))
     || (rescue?.caution?.level ?? 0) > 0;
-  const flagMode = after.out.red ? 4 // the session is stopped after a serious accident
+  const flagMode = after.out.red && after.stopped !== false ? 4 // the session is stopped after a serious accident
     : (frozen && !invalid && !drill) ? 3
     : (lastOffTrack || invalid || aiYellowNow) ? 2
       : (lighting.wetness > 0.35 || wet) ? 1 : 0;
@@ -12515,7 +12518,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     c.carYaw = headingOf(car.quaternion); // which way it points: a car that slides sideways sweeps more ground
     c.throttle = after.out.cut ? 0 : lastThrottle;
     c.offTrack = lastOffTrack;
-    c.loose = viewer ? null : flyingParts();
+    c.loose = viewer ? null : flyingParts.read();
     if (crowdLife.casualties) crowdLife.casualties.replaying = Boolean(viewer);
     stepCrowdLife(dtSec, crowdPaused);
     if (started && !viewer) stepAftermath(crowdPaused ? 0 : dtSec);

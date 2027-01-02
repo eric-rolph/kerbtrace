@@ -24,7 +24,7 @@ function race(name, { seed, out, wait, place = null, dead = [], second = null, s
   const M = new AIRaceManager(track, { pitLane: null, sampleGroundHeight: layout.sampleGroundHeight, onIncident: (e) => { if (e.type === "ai_stopped") rd.notify("wreck", { pos: new V.Vector3(...e.pos), normal: null, severity: e.severity, level: 2, fire: false, overturned: false, byPlayer: false, hasCar: true, carIndex: e.index, quat: new V.Quaternion().setFromAxisAngle(new V.Vector3(0, 1, 0), M.cars[e.index].yaw), partFlags: 0 }); } });
   M.setWorldColliders(layout.worldColliders); M.setupRace(buildLocalFallbackGrid({ gridSize: 6, laps: 30, skill: 0.85 }), { laps: 30, gridSize: 6 }); M.goGreen(); M.callSafetyCar = () => false; // it comes out of a pit lane, and there is none here
   const far = { pos: [0, -200, 0], linVel: [0, 0, 0], quat: [0, 0, 0, 1] }; ctx.carPos.set(0, -200, 0); ctx.isRace = true; cc.camPos.set(0, 60, 0); ctx.camPos.copy(cc.camPos);
-  const S = { stood: 0, near: 9, taken: new Set() }, still = new Map(), want = new Set([out]); let t = 0, t0 = Infinity;
+  const S = { stood: 0, near: 9, green: 0, taken: new Set() }, still = new Map(), want = new Set([out]); let t = 0, t0 = Infinity;
   while (t < t0 + seconds && t < 900) {
     for (let k = 0; k < N; k++) M.stepPhysics(DT, null, far, false, 0); const dt = N * DT; t += dt;
     if (t0 === Infinity && t > wait) { place?.(M); M._retire(M.cars[out], out, 1, 0, 0, 0, true); t0 = t; }
@@ -35,6 +35,7 @@ function race(name, { seed, out, wait, place = null, dead = [], second = null, s
     ctx.timeSec += dt; cc.timeSec = ctx.timeSec; R.cl.update(dt, cc); rd.update(dt, ctx); M.setRescueCaution(rd.caution); M.setObstacles(rd.obstacles, dt); M.setClosures(rd.closures);
     for (const w of rd.wreckPose) { if (w.byPlayer || w.carIndex < 0) continue; if (w.removed) { M.removeWreck(w.carIndex); S.taken.add(w.carIndex); } else if (w.active) M.setWreckPose(w.carIndex, w.pos, w.quat); }
     if (t0 === Infinity) continue;
+    if (!M.vsc.active && (rd.vehicles.some((v) => v.state === 2) || rd.crew.some((c) => c.phase > 1))) S.green += dt; // racing past people at work
     M.cars.forEach((c, i) => {
       if (c.retired || dead.includes(i) || c.pitPhase !== "track") return; let d = 99;
       for (const v of rd.vehicles) if (v.state) d = Math.min(d, gap(c.pos[0], c.pos[2], c.yaw, 2.6, 1.0, v.x, v.z, v.yaw, v.spec.L / 2, v.spec.W / 2));
@@ -48,7 +49,7 @@ function race(name, { seed, out, wait, place = null, dead = [], second = null, s
 describe("a rescue in the middle of a race", () => {
   it.each([["rot-916939", 4], ["rot-916937", 1], ["gp", 6]])("%s: the field goes past in the open lane and the wreck is taken away", (name, i) => {
     const S = race(name, { seed: 11 + i * 7, out: i % 5, wait: 8 + (i * 13.7) % 70 });
-    expect(S.left).toEqual([]); expect(S.stood).toBeLessThan(5); expect(S.near).toBeGreaterThan(0.2);
+    expect(S.left).toEqual([]); expect(S.stood).toBeLessThan(5); expect(S.near).toBeGreaterThan(0.2); expect(S.green).toBeLessThan(0.1);
   }, 240_000);
 
   it.each([1, 2, 3])("on the grid among %i cars that will not start again, with a second breakdown beside it", (near) => {

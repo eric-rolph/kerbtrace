@@ -678,7 +678,7 @@ const RETIRE_APPROACH = 14.0;
 const RETIRE_DAMAGE = 0.85;
 const maxRetired = (cars) => (cars <= 8 ? 2 : Math.round(cars / 4)); // of 22, five at most; two or three are usual
 const FAIL_LAPS = 5;                  // from this length on an engine may give up
-const RESCUE_VSC_MAX_SEC = 25; // one retirement must not slow the field for half the race
+const RESCUE_RED_SEC = 240; // a rescue that takes longer stops a race that can be started again
 const WRECK_NONE = 0, WRECK_COASTING = 1, WRECK_STOPPED = 2, WRECK_REMOVED = 3;
 const MAX_OBSTACLES = 10;
 const STANDS = 3, BACK_V = 1.4, BACK_WAY = 4.5; // s after which nobody waits any longer behind something that does not move; m/s and m he goes back for it
@@ -1870,13 +1870,12 @@ export class AIRaceManager {
   }
 
   /**
-   * Rescue scene in progress at arclength `s`. Level 1 holds a local yellow there; level 2 (vehicles moving on
-   * or beside the road) holds a virtual safety car outside the usual length and cooldown, up to RESCUE_VSC_MAX_SEC.
+   * Rescue scene in progress at arclength `s`. Level 1 holds a local yellow there; level 2 (somebody works there, or is
+   * on the way) keeps the whole race neutral, outside the usual length and cooldown, until the last of them has gone.
    */
   setRescueCaution(caution) {
-    let level = caution ? Math.max(0, Math.min(2, caution.level | 0)) : 0;
+    const level = caution ? Math.max(0, Math.min(2, caution.level | 0)) : 0;
     if (level === 0) this._rescueVscSec = 0;
-    else if (level === 2 && this._rescueVscSec >= RESCUE_VSC_MAX_SEC) level = 1; // from here a local yellow must do
     if (level > 0 && Number.isFinite(caution.s)) this._rescueS = wrapS(caution.s, this.geom.totalLen);
     const was = this._rescueLevel;
     this._rescueLevel = level;
@@ -3284,11 +3283,11 @@ export class AIRaceManager {
       // Advance Virtual Safety Car (VSC) countdown & ending warnings
       if (this._vscCooldownSec > 0) this._vscCooldownSec = Math.max(0, this._vscCooldownSec - dt);
       if (this.sc.departing) this.sc.enterPits(dt);
+      if (this.vsc.active && this._rescueLevel >= 2 && (this._rescueVscSec += dt) > RESCUE_RED_SEC && canGoOn(this)) this.redFlag({ reason: "the crews need more time" });
       if (this.sc.on) {
         this.sc.step(dt);
         if (this.sc.on) this.vsc.targetSpeedMps = Math.min(this.sc.limitAt(pProj.idx), this.sc.paceFor(null, pProj.s, pVLon, pProj.idx) + 1.5);
       } else if (this.vsc.active) {
-        if (this._rescueVsc) this._rescueVscSec += dt;
         this.vsc.remainingSec = Math.max(this._rescueLevel >= 2 ? 6.0 : 0, this.vsc.remainingSec - dt);
         this.vsc.targetSpeedMps = this._vscSpeedAt(pProj.idx);
         this.vsc.ending = this.vsc.remainingSec > 0 && this.vsc.remainingSec <= 3.5;
