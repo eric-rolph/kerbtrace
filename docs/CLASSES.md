@@ -10,10 +10,13 @@ All cars alike, sealed, light, little power, no aids. The racing comes from slip
 
 | | | |
 |---|---|---|
-| Body | open two-seater with a hard top over a welded cage, door bars on both sides, window nets, tow hooks, brake ducts where the fog lights were | S |
-| Length, width, height, wheelbase | 3.91, 1.73, 1.22, 2.31 m | E |
-| Track | 1.49 m in front, 1.50 m behind | E |
-| Weight with driver | 1,130 kg, 52 % in front | E |
+| Body | open two-seater without a roof: a welded cage stands out of the cockpit, its top rail follows the frame of the windscreen; door bars on both sides, net in the left window, net in the middle, tow straps, brake ducts where the fog lights were | S |
+| In the cockpit | bucket seat, six belts, wheel with a quick release, mirror across the cage, camera on the right of the cage, crash recorder flat on the tunnel, box for ballast or the cooling suit where the passenger sat, fire extinguisher, two main switches (one can be reached from outside) | S |
+| Length, width, height, wheelbase | 3.915, 1.735, 1.24, 2.310 m | S (not the height) |
+| Track | 1.495 m in front, 1.505 m behind | S |
+| Weight with driver, without fuel | at least 1,123 kg (2,475 lb), 52 % in front | S, E |
+| Ride height | at least 102 mm between the axles on slicks | S |
+| Refuelling | none while a session runs | S |
 | Engine | four in line, 2.0 l, in front; 135 kW at 7,000, 205 Nm at 4,000; limit 7,500 rpm | S (power, limit), E |
 | Gearbox | six gears in sequence, paddle or stick, rear-wheel drive, limited-slip differential | S |
 | Tyres | slick 215/610 R17 on 7.5 x 17 wheels; a grooved one for rain | S |
