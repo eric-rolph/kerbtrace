@@ -72,6 +72,9 @@ export class PublicResponse {
     this.awaiting = this.unsafe = this.attended = this.transfers = 0;
     this.fires = this.peakFires = this.reliefs = 0;
     this.atPost = this.nextCheck = this.nextRelief = 0;
+    this.connectedAt = -1;
+    this.calls = this.assists = this.attempts = 0;
+    this.callX = this.callZ = 0;
     this.teamLimit = 1;
     this.careFirst = false;
     this.holdPanels = this.nextPost = this.nextPanel = 0;
@@ -90,6 +93,13 @@ export class PublicResponse {
     let awaiting = 0, unsafe = 0, attended = 0, fires = 0;
     for (const h of hurt) {
       if (!h.on || h.drv || h.quiet) continue;
+      // Check again even after a loss. A returning fire can threaten
+      // a companion or a team that is still putting the screen away.
+      const hot = sceneFire(crowd, h.px, h.y, h.pz, 2.1);
+      if (hot) h.safeAfter = now + 1.6;
+      h.unsafe = now < h.safeAfter;
+      if (h.unsafe) unsafe++;
+      if (hot || sceneFire(crowd, h.px, h.y, h.pz, 13)) fires++;
       h.priority = priorityOf(h);
       if (h.priority === PRIORITY.CLOSED) { closed++; continue; }
       if (!h.priority) continue;
@@ -98,11 +108,6 @@ export class PublicResponse {
       else walking++;
       if (h.assessed || h.cared && !h.stopped) attended++;
       else if (h.state >= SITTING) awaiting++;
-      const hot = sceneFire(crowd, h.px, h.y, h.pz, 2.1);
-      if (hot) h.safeAfter = now + 1.6;
-      h.unsafe = now < h.safeAfter;
-      if (h.unsafe) unsafe++;
-      if (hot || sceneFire(crowd, h.px, h.y, h.pz, 13)) fires++;
     }
     this.immediate = immediate; this.delayed = delayed;
     this.walking = walking; this.closed = closed;

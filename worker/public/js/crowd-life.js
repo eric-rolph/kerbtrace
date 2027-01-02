@@ -30,6 +30,7 @@ import { feel, feelTime } from "./crowd-feel.js";
 import { Casualties } from "./casualties.js";
 import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
+import { acquainted, companions, witnessPhase } from "./spectator-witness.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
 import { offPickupPath, pickupRow } from "./concession-windows.js";
@@ -293,7 +294,7 @@ const FIGURES_AFTER = 0.5, FIGURES_SEEN = 60;
 /** Act names of castAct(). */
 const CAST_ACT = Object.freeze({
   IDLE: A_IDLE, CLAP: A_CLAP, CHEER: A_CHEER, POINT: A_POINT, PHONE: A_PHONE, WAVE: A_WAVE, FIST: A_FIST,
-  ARMS_CROSSED: A_ARMS_CROSSED, HANDS_HEAD: A_HANDS_HEAD, COVER_MOUTH: A_COVER_MOUTH, TURN_AWAY: A_TURN_AWAY,
+  ARMS_CROSSED: A_ARMS_CROSSED, HANDS_HEAD: A_HANDS_HEAD, COVER_MOUTH: A_COVER_MOUTH, TURN_AWAY: A_TURN_AWAY, SOB: A_SOB,
   SHIELD_KID: A_SHIELD_KID, KNEEL_WORK: A_KNEEL_WORK, FLAG: A_FLAG, SWEEP: A_SWEEP, SCREEN: A_SCREEN, CUTTER: A_CUTTER,
   STEADY: A_STEADY, SIGNAL: A_SIGNAL, SPRAY: A_EXTINGUISH, ESCORT: A_ESCORT, HELPED: A_HELPED, RADIO: A_RADIO, CARRY: A_CARRY,
   THUMBS_UP: A_THUMBS_UP, SIT: A_SIT, SIT_CHEER: A_SIT_CHEER, NAP: A_NAP,
@@ -639,7 +640,7 @@ class Actor {
     // Two wrist angles per hand. The last flag turns the left palm up.
     this.cupWrist = new Float32Array(6);
     this.signFit = 0;
-    this.breath = this.effort = 0; this.speaking = false;
+    this.breath = this.effort = this.calling = 0; this.speaking = false;
     this.fig = -1; this.look = -1; this.hands = null; this.simple = false; this.figT = 0; // the body from crew-figures.js
     this.pose = new Float32Array(NPOSE); this.speeds = new Float32Array(NPOSE); this.aim = new Float32Array(NPOSE); this.eased = false; this.wasV = this.wasYaw = this.wasSpun = 0; this.wasDt = 0; this.worked = -9;
     this.tgt = new Float32Array(NPOSE);
@@ -684,7 +685,8 @@ class Actor {
     this.passOn = false; this.passN = 0; this.passT = 0; this.passGap = 0; this.passLook = false; this.passCheer = false; this.passPeak = 0; this.passRow = 0;
     this.aside = 0; this.asideYaw = 0; // direction along the pane before ducking, or zero away from it
     this.leadR = false;       // the child they lead away walks on their right
-    this.grief = 0;
+    this.grief = this.hearAt = 0;
+    this.returnTo = null; this.parted = 0;
     this.solemn = 0; this.homeX = NaN; this.homeZ = 0; this.pair = -1; this.returned = false;
   }
 }
@@ -3241,6 +3243,8 @@ export class CrowdLife {
   _somebodyHurt(x, y, z, dead) {
     const inc = this._inc, far = (inc.x - x) * (inc.x - x) + (inc.z - z) * (inc.z - z) > 60 * 60, was = inc.hurt;
     if (!inc.on || far && !was) this._openIncident(3, x, y, z, false);
+    if (!was) { inc.lossAt = -1; inc.hurtT = 0; }
+    if (dead && was < 2) { inc.lossAt = this._time; inc.lossX = x; inc.lossZ = z; }
     inc.hurt = Math.max(was, dead ? 2 : 1); inc.grade = 3; inc.ok = false;
     this._clapT = 0;
     this._shock = Math.max(this._shock, 1.1);
@@ -3387,6 +3391,7 @@ export class CrowdLife {
   _late(a) { return a.seed * 29.3 % 1 < 0.5 && a.stand < 0 && !a.cast && !a.inPit && !a.taken && a.pair < 0 && a.attachTo < 0 && a.role !== R_KID && this.casualties.canDive; }
   _breakAway(a, wait) {
     this._gather(a, wait);
+    if (a.vig >= 0) { a.returnTo = companions(this, a); a.parted = this._time; }
     a.lift = 0;
     a.panicStage = 0; a.reply = 0;
     a.startle = 0; a.f_evacStop = NaN;
@@ -4399,7 +4404,7 @@ export class CrowdLife {
     a.dodgeWait = a.dodgeV = a.diveAt = 0; a.dodgePart = false;
     a.gazeT = 0; a.gazeWait = 0; a.gazeCar = null;
     a.trackS = NaN; a.passOn = false; a.passN = 0; a.passGap = 0; a.passLook = false; a.passRow = 0;
-    a.solemn = 0; a.grief = 0; a.homeX = NaN; a.pair = -1; a.returned = false;
+    a.solemn = 0; a.grief = a.calling = a.hearAt = 0; a.returnTo = null; a.parted = 0; a.homeX = NaN; a.pair = -1; a.returned = false;
     a.x = x; a.y = y; a.z = z;
     a.yaw = yaw; a.faceYaw = yaw; a.faceMode = FM_YAW;
     a.lookMode = L_NONE; a.lookRef = -1;
@@ -5384,9 +5389,72 @@ export class CrowdLife {
     }
   }
 
-  /** What somebody who saw it does until they know: hands to the mouth or the head, pointing, filming, turning away. */
+  /** Concern during treatment and a second response when news reaches them. */
+  _witness(a, inc) {
+    // Nobody in a working role or still dodging stops to perform a
+    // reaction. Hold the impression between glances, even behind a wall.
+    if (a.moving || a.exiting || !this._canReact(a) || isRescueRole(a.role) ||
+        this.isStaff(a) || a.role === R_KID || a.pair >= 0 || a.react ||
+        this._time < a.hearAt) return;
+    a.hearAt = this._time + .83 + 1.37 * a.seed;
+    let x = inc.x, y = inc.y, z = inc.z, distance = 140, friend = null;
+    for (const h of this.casualties.hurt) {
+      if (!h.on || h.quiet || !h.marked) continue;
+      const d = Math.hypot(a.x - h.px, a.z - h.pz), known = acquainted(h, a);
+      if (d > 140 || !known && (d >= distance || friend)) continue;
+      x = h.px; y = h.y; z = h.pz; distance = d; friend = known ? h : null;
+    }
+    if (distance === 140) distance = Math.hypot(a.x - x, a.z - z);
+    if (distance > 140) return;
+    const visible = !this.casualties.solids.blocksFlight(a.x, a.y + 1.48 * a.scale, a.z, x, y + .5, z);
+    // A loss across the enclosure doesn't tell anyone what happened
+    // to their own companion. Wait for that person's team.
+    const since = friend ? friend.over ? this.casualties.time - friend.cared : -1
+      : inc.hurt > 1 ? this._time - inc.lossAt : -1;
+    const phase = witnessPhase(a.seed, distance, visible, inc.hurtT, since, !!friend);
+    if (phase === "wait") return;
+    a.solemn = 1;
+    const free = this._handsFree(a);
+    if (phase === "quiet") {
+      this._look(a, L_NONE);
+      a.faceMode = FM_YAW; a.faceYaw = a.yaw;
+      a.hearAt = this._time + 5;
+      return;
+    }
+    a.faceMode = FM_LOOK;
+    this._look(a, L_POINT, x, y + .5, z);
+    a.reactT = 2.1 + 2.45 * hash2(a.seed, ++a.grief);
+    if (phase === "ask" || !visible && phase !== "down") {
+      // Ask someone nearby, rather than staring through a wall.
+      let other = null, nearest = 2.7;
+      for (const b of this._actors) {
+        if (b === a || !b.active || b.taken || b.moving || b.cast || b.dodge ||
+            b.stand !== a.stand || Math.abs(b.y - a.y) > .75) continue;
+        const d = Math.hypot(b.x - a.x, b.z - a.z);
+        if (d >= nearest || this.casualties.solids.between(a.x, a.z, b.x, b.z, a.y + 1.4)) continue;
+        nearest = d; other = b;
+      }
+      if (other) this._look(a, L_POINT, other.x, other.y + 1.45 * other.scale, other.z);
+      else { this._look(a, L_NONE); a.faceMode = FM_YAW; a.faceYaw = a.yaw; }
+      a.react = free ? A_ARMS_CROSSED : 0;
+    } else if (phase === "down") {
+      this._look(a, L_POINT, a.x + Math.sin(a.yaw), a.y, a.z + Math.cos(a.yaw));
+      a.react = free ? A_ARMS_CROSSED : 0;
+    } else if (phase === "turn") {
+      a.react = A_TURN_AWAY; a.faceMode = FM_YAW;
+      a.faceYaw = Math.atan2(x - a.x, z - a.z) + (a.seed < .5 ? -1.67 : 1.67);
+    } else if (phase === "cry" && free) {
+      a.react = friend && a.stand < 0 && this._verge(a.x, a.z) > 2.4 &&
+        !this.careNear(a.x, a.z, 3.5) && this._roomToKneel(a) ? A_KNEES : A_SOB;
+      a.reactT = 6 + 4 * a.seed;
+    } else if (phase === "mouth" && free) a.react = A_COVER_MOUTH;
+    else if (phase === "tremble" && free) a.react = A_NERVES;
+    else if (phase === "freeze" && free) a.react = A_GASP;
+  }
+
   _grieve(a) {
     const inc = this._inc;
+    if (inc.hurt) { this._witness(a, inc); return; }
     if (a.solemn === 1 && !a.react && inc.t > 8) { a.solemn = 0; a.grief++; } // one feeling gives way to the next
     if (a.solemn === 1 || a.react || inc.t < 2.1 + a.seed * 1.6 || !this._canReact(a) || a.exiting || isRescueRole(a.role) || a.role === R_VENDOR || a.role === R_SECURITY) return;
     const dx = a.x - inc.x, dz = a.z - inc.z;
@@ -5395,18 +5463,13 @@ export class CrowdLife {
     const r = (a.seed * 31.7 + a.grief * 0.37) % 1;
     this._look(a, L_POINT, inc.x, inc.y + 0.4, inc.z);
     if (!a.moving) a.faceMode = FM_LOOK;
-    const near = dx * dx + dz * dz < 60 * 60, free = this._handsFree(a);
+    const free = this._handsFree(a);
     a.reactT = 14 + 16 * hash2(a.seed, a.grief);
-    if (inc.hurt && near && free) { // somebody lies there: this goes deeper
-      if (r < (inc.hurt > 1 ? 0.2 : 0.12) && a.stand < 0 && !a.moving && a.role !== R_KID && a.pair < 0 && this._roomToKneel(a)) { a.react = A_KNEES; a.reactT += 14; return; }
-      if (r < 0.38) { a.react = A_SOB; return; }
-      if (r < 0.54) { a.react = A_NERVES; return; }
-    }
     if (r < 0.2) a.react = A_COVER_MOUTH;
     else if (r < 0.34) a.react = A_HANDS_HEAD;
     else if (r < 0.47) a.react = free ? A_NERVES : A_HANDS_HEAD;
-    else if (r < 0.6 && !inc.hurt) { a.react = A_POINT; a.reactT = 4 + a.seed * 3; a.solemn = 0; a.grief++; }
-    else if (r < 0.74 && !inc.hurt && this._handProp(a, CAST_PROP.PHONE, true)) a.react = A_PHONE;
+    else if (r < 0.6) { a.react = A_POINT; a.reactT = 4 + a.seed * 3; a.solemn = 0; a.grief++; }
+    else if (r < 0.74 && this._handProp(a, CAST_PROP.PHONE, true)) a.react = A_PHONE;
     else if (r < 0.85 && !a.moving) { a.react = A_TURN_AWAY; a.faceMode = FM_YAW; a.faceYaw = Math.atan2(-dx, -dz) + (a.seed < 0.5 ? -1.9 : 1.9); }
     else a.react = A_ARMS_CROSSED;
   }
@@ -9144,7 +9207,7 @@ export class CrowdLife {
       if (lowering < 1 || guardingRider) act = A_DUCK;
     }
     if (a.f_ground && act === A_NAP) act = A_GROUND_SIT;
-    a.speaking = act === A_TALK;
+    a.speaking = act === A_TALK || a.calling === 2;
     a.sip = a.toss = 0;
     const t = a.time;
     const s = a.seed;
@@ -9177,7 +9240,7 @@ export class CrowdLife {
     const thrust = jump || a.hop >= 0 ? celebrate(a, dt, jump) : 0;
     if (jump && a.hop < 0) act = A_CHEER;
     const phone = (act === A_PHONE || act === A_SELFIE || act === A_PHONE_LOW) && a.propR >= 0 &&
-      !a.panicStage && !a.dodge && !a.taken && this._props[a.propR].portrait;
+      !a.panicStage && !a.dodge && (!a.taken || a.calling) && this._props[a.propR].portrait;
     const folded = !friends && standing && act === A_IDLE && s < .25 && !this._vigs[a.vig]?.response;
     if (folded) act = A_ARMS_CROSSED;
     const gesture = greeting || friends && (act === A_CHEER || act === A_IDLE) ||
@@ -9315,6 +9378,15 @@ export class CrowdLife {
       case A_PHONE_LOW:
         tg[RR] = 0.55; tg[RE] = 1.45; tg[RT] = 0.4; tg[HP] = 0.55; tg[LR] = 0.3; tg[LE] = 1.2; tg[LT] = 0.4;
         if (phone) { tg[HY] = a.skinBody < 0 ? -.22 : -.13; tg[HP] = .79; }
+        if (a.calling > 1) {
+          // Speaker mode. Hold the phone below the mouth while the
+          // free arm points out access, listen, look back at the team.
+          const point = a.calling === 2 ? smooth01((a.actT - 2.2) * 1.5) * smooth01((5.1 - a.actT) * 2.2) : 0;
+          tg[RR] = .83; tg[RE] = 1.74; tg[RT] = .34; tg[RA] = .1;
+          tg[LR] = .21 + point * 1.18; tg[LE] = .55 - .34 * point; tg[LA] = .14 + .17 * point;
+          tg[HY] = a.calling === 2 ? .17 : -.15;
+          tg[HP] = a.calling === 2 ? .24 : .46;
+        }
         osc[RT] = 0.04 * Math.sin(t * 6);
         break;
       case A_SELFIE:
@@ -11315,7 +11387,7 @@ export class CrowdLife {
       case P_BALLOON: upright = true; oy = -0.03; break;
       case P_CUP: upright = true; oy = -0.07; oz = 0.03; break;
       case P_PHONE:
-        if (src === F_HANDR && !a.taken && p.portrait) {
+        if (src === F_HANDR && (!a.taken || a.calling) && p.portrait) {
           framePhone(a, this._palm.array, tmp);
           p.x = tmp[9]; p.y = tmp[10]; p.z = tmp[11];
           fWrite(tmp, 0, arr, o);
@@ -11537,6 +11609,8 @@ export class CrowdLife {
     r.panicIntensity = intensity;
     r.glad = this.joy; r.gladRadius = GLAD_R; r.gladX = this._clapX; r.gladZ = this._clapZ;
     r.mourn = this._mourn; r.mournRadius = this._mournR; r.mournPos = this._mournAt;
+    r.lossAge = this._inc.hurt > 1 ? Math.max(0, this._time - this._inc.lossAt) : 0;
+    r.lossX = this._inc.lossX; r.lossZ = this._inc.lossZ;
     r.wavePhase = this._wavePhase;
     r.waveActive = this._waveActive;
     const set = this._amb?.userData?.setCrowdReaction;

@@ -57,7 +57,18 @@ export function supportPost(crew, h, pair, now) {
   if (h.drv || !h.over || call.unsafe || now < call.nextRelief || pair.length < 2) return;
   const choice = reliefFor(crew.trackId, h.e, call.peak);
   if (!choice) return;
-  const lead = pair[choice.which], peer = pair[1 - choice.which];
+  const lead = pair[choice.which];
+  // The screen or the patient can be between two colleagues. Choose
+  // another free colleague with a clear route if the first cannot come.
+  for (const peer of pair) {
+    if (peer !== lead && standAside(crew, h, lead, peer, choice, now)) {
+      call.nextRelief = now + 90;
+      return;
+    }
+  }
+}
+
+function standAside(crew, h, lead, peer, choice, now) {
   const C = crew.crowd, S = crew.space;
   const a0 = Math.atan2(lead.a.x - h.px, lead.a.z - h.pz);
   const free = (w, x, z) => C._verge(x, z) > 2 && S.clear(x, z, .4, w.id) &&
@@ -81,9 +92,9 @@ export function supportPost(crew, h, pair, now) {
       w.gyaw = w === lead ? angle + .26 * side : Math.atan2(x - x1, z - z1);
       w.v = w === lead ? 1.03 : 1.25;
     }
-    call.nextRelief = now + 90;
-    return;
+    return true;
   }
+  return false;
 }
 
 // The clinician gathers themselves and covers their eyes for a moment.
@@ -102,7 +113,10 @@ export function supportPose(crew, w, dt, rest) {
   }
   const a = w.a, b = lead.a, P = w.P;
   const d = Math.hypot(a.x - b.x, a.z - b.z);
-  if (w === lead && p.start < 0) {
+  // Start the interaction when both have reached their places and
+  // turned to face each other. A longer path mustn't skip the reach.
+  if (w === peer) p.ready = true;
+  if (w === lead && p.ready && p.start < 0) {
     p.start = now; p.limit = now + p.duration;
     lead.pauseUntil = peer.pauseUntil = p.limit;
     crew.response.reliefs++;

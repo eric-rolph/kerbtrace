@@ -48,9 +48,22 @@ function runUp(R, from) {
   throw new Error("no open way");
 }
 function camera(R, p, far = 9) { R.ctx.camPos.set(p.x + far, p.y + 3, p.z); R.ctx.camFwd.set(-1, -0.25, 0).normalize(); }
-function run(R, sec, each = null) {
-  for (let i = 0; i < Math.round(sec / DT); i++) { R.ctx.tick = Math.round((R.t = (R.t || 0) + DT) * 400); R.cl.update(DT, R.ctx); if (each && each(R.t) === false) return; }
+function run(R, sec, each = null, step = DT) {
+  for (let i = 0; i < Math.round(sec / step); i++) { R.ctx.tick = Math.round((R.t = (R.t || 0) + step) * 400); R.cl.update(step, R.ctx); if (each && each(R.t) === false) return; }
 }
+function crowdedScene(step = DT, arrest = false) {
+  const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
+  camera(R, p, 14); run(R, .2, null, step);
+  const list = [6, 5, 5, 4, 3, 5, 5, 4, 4, 3, 6, 4].map((state, i) =>
+    C.place(state, p.x + (i % 4) * 2.6 - 4, p.z + Math.floor(i / 4) * 2.6 - 3, {
+      seed: 11 + i * 7, region: i % 5, ais: [0, 0, 1, 2, 3, 4, 6][state],
+      breathing: arrest ? state < STATE.STILL : undefined,
+      vx: Math.cos(i * 2.1) * 3, vz: Math.sin(i * 2.1) * 3
+    }));
+  expect(list.every(Boolean)).toBe(true);
+  return { R, C, list };
+}
+
 /** The player's car drives in a straight line through a point. */
 function driveThrough(R, p, v, { yaw = 0.7, before = 0.8, after = 1.2, each = null, off = 0 } = {}) {
   const ux = Math.sin(yaw), uz = Math.cos(yaw), t0 = R.t || 0;
@@ -543,14 +556,7 @@ describe("who comes and what they do", () => {
     expect(h.on).toBe(false);
   });
   it("reaches all twelve, sends reserves in stages and keeps treating survivors after two losses", () => {
-    const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
-    camera(R, p, 14); run(R, .2);
-    const list = [6, 5, 5, 4, 3, 5, 5, 4, 4, 3, 6, 4].map((state, i) =>
-      C.place(state, p.x + (i % 4) * 2.6 - 4, p.z + Math.floor(i / 4) * 2.6 - 3, {
-        seed: 11 + i * 7, region: i % 5, ais: [0, 0, 1, 2, 3, 4, 6][state],
-        vx: Math.cos(i * 2.1) * 3, vz: Math.sin(i * 2.1) * 3
-      }));
-    expect(list.every(Boolean)).toBe(true);
+    const { R, C, list } = crowdedScene();
     const checks = new Set(), posts = new Set();
     let last = 0, peak = 0, unattended = false;
     run(R, 420, t => {
@@ -721,5 +727,139 @@ describe("privacy and reinforcement", () => {
     expect(C.help.some(w => w.on && w.panel)).toBe(false);
     expect(others.every(q => !q.on || q.assessed)).toBe(true);
     expect(h.over).toBe(true);
+  });
+});
+
+describe("help from the public", () => {
+  it("keeps care going until a medic actually reaches the other side in a crowded enclosure", () => {
+    // At 30 Hz the previous handoff rule left a 121 s gap at the
+    // seventh place when the incoming medic could not get past a bag.
+    const step = 1 / 30, { R, list, C } = crowdedScene(step, true);
+    const health = list.map(h => h.signs);
+    const previous = new Map();
+    let gap = 0, duplicate = false;
+    run(R, 300, () => {
+      for (const q of health) {
+        if (q.last !== C.time || q.owner < 0) continue;
+        if (previous.has(q)) gap = Math.max(gap, C.time - previous.get(q));
+        previous.set(q, C.time);
+        const h = list.find(h => h.signs === q);
+        const m = h?.who[K.MEDIC], a = h?.who[K.AID];
+        if (m?.k > .86 && a?.k > .86 && Math.hypot(m.a.x - a.a.x, m.a.z - a.a.z) < .45) duplicate = true;
+      }
+      if (list.filter(h => h.over).length === 2 && health.filter(q => q.recovered).length === 4) return false;
+    }, step);
+    expect(duplicate).toBe(false);
+    expect(previous.size).toBe(6);
+    expect(gap).toBeLessThan(3);
+    expect(health.filter(q => q.recovered)).toHaveLength(4);
+    expect(health.filter(q => q.cpr && !q.recovered)).toHaveLength(2);
+  });
+
+  it("waits for news about the right companion in a multiple incident", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), { cl, C } = R;
+    camera(R, p, 14); run(R, .2);
+    const friend = cl._care("FAN", p.x + 4, R.ground(p.x + 4, p.z), p.z, 0, 16);
+    const inc = cl._inc;
+    const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, vx: 0, vz: 0 });
+    h.friends = [{ actor: friend, seed: friend.seed, gen: friend.gen }];
+    cl._somebodyHurt(p.x + 12, p.y, p.z, true);
+    friend.busy = friend.moving = false; friend.react = 0;
+    inc.hurtT = 84; cl._time += 11;
+    cl._witness(friend, inc);
+    expect(friend.solemn).toBe(1);
+    expect(friend.react).toBe(0);
+    C.time += 22; h.cared = C.time - 11; h.over = true;
+    cl._time += 11;
+    cl._witness(friend, inc);
+    expect(friend.react).toBeTruthy();
+  });
+
+  it("signals, calls, guides a helper and hands over for a patient whose breathing returns", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
+    camera(R, p, 14); run(R, .2);
+    const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, ais: 5, breathing: false, vx: 0, vz: 0 });
+    const q = h.signs, phone = new Set(), workers = new Set();
+    let helper = false, team = false, caller, prop, hand = 0;
+    let calls = 0, assists = 0, transfers = 0;
+    run(R, 95, () => {
+      // The public response resets when the last patient leaves.
+      calls = Math.max(calls, C.response.calls);
+      assists = Math.max(assists, C.response.assists);
+      transfers = Math.max(transfers, C.response.transfers);
+      for (const w of C.help) {
+        if (w.on && w.phone) {
+          caller = w.a; prop = w.phone.prop;
+          phone.add(w.phone.stage);
+          expect(caller.propR).toBe(prop);
+        }
+        if (!w.on || w.id !== q.owner || q.last !== C.time) continue;
+        workers.add(w.id);
+        expect(w.job === K.AID || w.job === K.MEDIC).toBe(true);
+        expect(w.h).toBe(h);
+        expect(w.phase).toBe(K.DO);
+        expect(q.checked).toBeGreaterThan(0);
+        expect(q.breathing).toBe(false);
+        helper ||= !w.service;
+        team ||= w.service;
+        if (w.a.posed && w.a.hands && w.t > 5) hand++;
+      }
+    });
+    expect([...phone]).toEqual([1, 2, 3]);
+    expect(caller.calling).toBe(0);
+    expect(workers.size).toBe(2);
+    expect(helper && team).toBe(true);
+    expect(q.bystander).toBeGreaterThan(q.checked - DT);
+    expect(q.recovered).toBeGreaterThan(q.bystander);
+    expect(q.breathing).toBe(true);
+    expect(hand).toBeGreaterThan(80);
+    expect(calls).toBe(1);
+    expect(assists).toBe(1);
+    expect(transfers).toBe(1);
+    expect(C.scene.dead).toBe(false);
+    expect(h.on).toBe(false);
+  });
+
+  it("checks a motionless person who is breathing and never starts compressions", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8);
+    camera(R, p, 14); run(R, .2);
+    const h = R.C.place(STATE.STILL, p.x, p.z, { seed: 18, ais: 4, vx: 0, vz: 0 });
+    const q = h.signs;
+    run(R, 48);
+    expect(q.checked).toBeGreaterThan(0);
+    expect(q.work).toBe(0);
+    expect(R.C.response.attempts).toBe(0);
+    expect(R.C.scene.dead).toBe(false);
+  });
+
+  it("delays news, gives an adult companion priority and keeps the witness behind a barrier", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), { cl, C } = R;
+    camera(R, p, 14); run(R, .2);
+    const adult = dx => cl._care("FAN", p.x + dx, R.ground(p.x + dx, p.z), p.z, 0, Math.floor(dx * 23));
+    const friend = adult(3.5), bystander = adult(2.5), witness = adult(-4.5);
+    const h = C.place(STATE.STILL, p.x, p.z, { seed: 18, vx: 0, vz: 0 });
+    h.friends = [{ actor: friend, seed: friend.seed, gen: friend.gen }];
+    C._need(h, K.KIN, 12);
+    expect(h.who[K.KIN].a).toBe(friend);
+    expect(bystander.taken).toBe(0);
+    const inc = cl._inc;
+    witness.busy = false; witness.moving = false; witness.react = 0;
+    C.solids = new Solids({ worldColliders: [{ pos: [p.x - 1.1, p.y + 1.25, p.z], half: [.04, 1.4, 4] }] }, null, R.ground);
+    inc.hurtT = 6;
+    cl._witness(witness, inc);
+    expect(witness.solemn).toBe(0);
+    expect(witness.taken).toBe(0);
+    cl._time += 3; inc.hurtT = 22;
+    cl._witness(witness, inc);
+    expect(witness.solemn).toBe(1);
+    expect(witness.taken).toBe(0);
+    expect(inc.hurt).toBe(1);
+    expect(cl._reaction.lossAge).toBe(0);
+    cl._somebodyHurt(p.x, p.y, p.z, true);
+    cl._time += 3; cl._pushReaction();
+    expect(cl._reaction.lossAge).toBeCloseTo(3);
+    cl.reset();
+    cl._pushReaction();
+    expect(cl._reaction.lossAge).toBe(0);
   });
 });

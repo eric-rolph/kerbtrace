@@ -15,7 +15,33 @@ function texture(gl, program, name, unit) {
   };
 }
 
-export function readRows(gl, probe, source, mode, fps, old = false) {
+// Compare two otherwise identical renders at the very same time.
+// Silence can begin well before a public loss is confirmed.
+function observe(stand, count) {
+  stand.uniform("uCrowdMourn", 0, 0, 250, 1.5);
+  stand.uniform("uCrowdWatch", 0, .45, 0, .8);
+  const at = (age, loss) => {
+    stand.uniform("uCrowdLoss", 0, 0, loss);
+    return stand.sample(79 + age);
+  };
+  const changed = [], hands = new Set(), heads = new Set();
+  for (const age of [1, 6, 12, 21, 32, 50, 80]) {
+    const a = at(age, 0), b = at(age, age);
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      const j = i * 4;
+      const head = Math.hypot(a[j] - b[j], a[j+1] - b[j+1]);
+      const arms = Math.hypot(a[j+2] - b[j+2], a[j+3] - b[j+3]);
+      if (head > .08) heads.add(i);
+      if (arms > .25) hands.add(i);
+      if (head > .03 || arms > .05) ++n;
+    }
+    changed.push(n);
+  }
+  return { count, changed, hands: hands.size, heads: heads.size };
+}
+
+export function readRows(gl, probe, source, mode, fps, old = false, news = false) {
   const columns = 32, count = 3 * columns, stride = 20;
   const page = { image: { data: new Float32Array(4), width: 1, height: 1 }, dispose() {} };
   const escape = new RowEscape(page, { PERSON: 4, MODE: 3, WHEELS: 8192 }, stride);
@@ -37,7 +63,7 @@ export function readRows(gl, probe, source, mode, fps, old = false) {
   const venues = [{ v: { yaw: 0 }, x: 0, z: 2, r: 18, array, count }];
   const stand = probe(source, `
     crowdDrive(iB.x, int(iB.z), iB.w);
-    result = vec4(iA.xyz + gMove, gGone);
+    result = ${news ? 'vec4(gHeadYaw, gHeadPitch, gArmL.x, gArmR.x)' : 'vec4(iA.xyz + gMove, gGone)'};
   `, count);
   for (const [name, start] of [["iA", 0], ["iB", 4], ["iD", 12]]) {
     stand.set(name, items.flatMap(({ rec }) => rec.slice(start, start + 4)));
@@ -47,6 +73,11 @@ export function readRows(gl, probe, source, mode, fps, old = false) {
   });
   const upload = texture(gl, stand.program, "uCrowdEscape", 1);
   const active = gl.getUniformLocation(stand.program, "uCrowdEscapeN");
+  if (news) {
+    upload(page.image);
+    gl.uniform1i(active, 0);
+    return observe(stand, count);
+  }
   let prev = null, top = 0, first = 10, gap = Infinity, distance = 0, gone = 0, last = 0;
   const c = { x: -9, y: 2, z: 6.8, w: 0 }, circles = [c];
   for (let f = 0; f <= fps * 10; f++) {

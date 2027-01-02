@@ -780,6 +780,7 @@ uniform float uCrowdNight;
 uniform vec4 uCrowdWave;
 uniform vec4 uCrowdWaveAxis;
 uniform vec4 uCrowdMourn;
+uniform vec3 uCrowdLoss;
 uniform vec4 uCrowdWatch;  // unresolved incident, independent of the initial flinch
 uniform vec4 uCrowdFlight[2];  // exposed row and lateral extent
 uniform vec4 uCrowdFlightK[2]; // approach direction, time to crossing, elapsed
@@ -1418,6 +1419,38 @@ void crowdDrive(float seed, int fl, float scl) {
   }
   else if (gesture < 0.29 && mourn < 0.01) gArmR = mix(gArmR, vec4(1.45, clamp(gTwist + gTurn - ly, -0.5, 1.2), 0.10, 0.0), g1);
   gBend -= 0.10 * g1 * step(0.3, uCrowdShock);
+
+  // One passing wave of news. At first, people look to a neighbour or
+  // the scene. A few nearby adults cover their mouths or turn aside.
+  // A later alarm or the need to move always overrides the gesture.
+  if (uCrowdLoss.z > 0.0 && mourn > 0.0 && !holder && !serving && !mobile) {
+    float d = distance(wp.xz, uCrowdLoss.xy);
+    float dtNews = uCrowdLoss.z - (2.0 + d * .12 + 11.0 * h2 + 3.0 * h6);
+    float free = (1.0 - smoothstep(.0, .19, max(afraid, shift))) * (1.0 - max(stare, duck));
+    float pause = smoothstep(0.0, 1.1, dtNews) * (1.0 - smoothstep(12.0, 26.0 + 14.0 * h8, dtNews)) * free;
+    float lookAcross = pause * (1.0 - smoothstep(2.1, 5.8, dtNews));
+    float local = 1.0 - smoothstep(17.0, 86.0, d);
+    float fallen = pause * smoothstep(1.6, 6.3, dtNews) * (.48 + .52 * local);
+    bool child = (fl & ${F.KID}) != 0;
+    float glanceTo = h3 < .46 ? partner : h5 < .5 ? -1.0 : 1.0;
+    float turn = h4 < .23 || child ? lookAcross : .0;
+    ly = mix(ly, glanceTo * .89, turn);
+    lp = mix(lp, child ? -.14 : .13, turn);
+    if (!child) {
+      float down = fallen * smoothstep(.15, .70, h3);
+      lp = mix(lp, .43 + .17 * h1, down);
+      ly *= 1.0 - .74 * down;
+      gBend += (.047 + .077 * h5) * down;
+      float gesture = local * pause * (1.0 - smoothstep(4.6, 7.1 + 4.0 * h7, dtNews));
+      if (h8 < .21) {
+        if (h6 < .52) gArmL = mix(gArmL, mouth, gesture);
+        else gArmR = mix(gArmR, mouth, gesture);
+      } else if (h8 < .31) {
+        ly = mix(ly, glanceTo * .98, gesture);
+        gTwist += glanceTo * .13 * gesture;
+      }
+    }
+  }
 
   // Looking up happens first. One person may reach for a phone while
   // friends put hands to faces. Decide once per seat and incident, never
@@ -3151,6 +3184,7 @@ export function createCrowdSystem({
   const flight = [V4(), V4()], flightK = [V4(), V4()], flightN = { value: 0 };
   const evac = { value: [V4(), V4()] };
   const zone = { value: [V4(), V4()] }, zoneK = { value: [V4(), V4()] };
+  const loss = { value: new THREE.Vector3() };
   const mourn = { value: new THREE.Vector4(0, 0, 0, 0) }, glad = { value: new THREE.Vector4(0, 0, 100, 0) };
   const watch = { value: new THREE.Vector4(0, 0, 0, 0) };
   const look = { value: new THREE.Vector4(0, 0, 0, 0) }, beat = { value: V4() }, rates = { value: V4() }, lod = { value: new THREE.Vector4(NEAR_R, MID_R, 150, 0) };
@@ -3169,7 +3203,7 @@ export function createCrowdSystem({
     uCrowdFlight: { value: flight }, uCrowdFlightK: { value: flightK }, uCrowdFlightN: flightN,
     uCrowdCars: cars, uCrowdCarVel: carVel, uCrowdClear: clear, uCrowdEvac: evac, uCrowdZone: zone, uCrowdZoneK: zoneK,
     uCrowdHeat: heat, uCrowdHeatInfo: heatInfo, uCrowdHeatN: heatN,
-    uCrowdLook: look, uCrowdBeat: beat, uCrowdRates: rates, uCrowdLod: lod, uCrowdMourn: mourn, uCrowdGlad: glad, uCrowdClose: { value: 0 },
+    uCrowdLook: look, uCrowdBeat: beat, uCrowdRates: rates, uCrowdLod: lod, uCrowdMourn: mourn, uCrowdLoss: loss, uCrowdGlad: glad, uCrowdClose: { value: 0 },
   };
   // Double sided at every distance so the four materials share a program.
   const mats = [0, 1, 2, 3].map((kind) => crowdMaterial(kind, uniforms, atmosphere));
@@ -3760,6 +3794,8 @@ export function createCrowdSystem({
       }
     }
     if (r.mourn !== undefined && r.mournPos) mourn.value.set(clampFinite(r.mournPos.x, -1e5, 1e5, 0), clampFinite(r.mournPos.z, -1e5, 1e5, 0), clampFinite(r.mournRadius, 0, 1e4, 0), clampFinite(r.mourn, 0, 2, 0));
+    if (r.lossAge !== undefined) loss.value.set(clampFinite(r.lossX, -1e5, 1e5, 0),
+      clampFinite(r.lossZ, -1e5, 1e5, 0), clampFinite(r.lossAge, 0, 1e4, 0));
     if (r.glad !== undefined) glad.value.set(clampFinite(r.gladX, -1e5, 1e5, 0), clampFinite(r.gladZ, -1e5, 1e5, 0), clampFinite(r.gladRadius, 1, 1e4, 100), clampFinite(r.glad, 0, 1, 0));
     if (r.panicRadius !== undefined) p.w = clampFinite(r.panicRadius, 0.01, 120, p.w);
     if (r.panicIntensity !== undefined) amt.value = clampFinite(r.panicIntensity, 0, 1.5, amt.value);
