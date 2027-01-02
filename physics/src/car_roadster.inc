@@ -64,6 +64,7 @@
 	.brush_a0 = 0.074f,
 	.brush_fz0 = 2800.0f,
 	.brush_mu_s = 1.575f,
+	.mu_long = 0.055f,
 	.mu_front = 1.025f,
 	.mu_rear = 1.000f,
 	.stiff_front = 1.00f,

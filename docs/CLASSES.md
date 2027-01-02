@@ -59,15 +59,17 @@ Today one table `kTuning` holds one car, and the car of 2026 lies over it behind
 4. `sim_set_car(car)` before the first tick; the number goes into the log of a run, into the key of an event and into the hash.
 5. `tools/car_table.mjs` writes one table per car. Rivals, guide, pit wall, sound (`engine`) and help read it.
 
-Done so far (2 January 2027): steps 1 and 4, lock and traction control without their live steps, and the roadster as a first draft (`physics/src/car_roadster.inc`). All 21 stored laps of the single-seater end in the same state. The cars other than the single-seater do not use its tyre of 2026: their tyre is the one in their table, and it wears by the older law.
+Done (2 January 2027): steps 1 to 4, lock and traction control with their live steps (`SIM_CTL_ABS`, `SIM_CTL_TC`), and the roadster as a first draft (`physics/src/car_roadster.inc`). All 21 stored laps of the single-seater end in the same state. The cars other than the single-seater do not use its tyre of 2026: their tyre is the one in their table, and it wears by the older law.
 
-`node tools/class-check.mjs 1` measures a car against its targets. First draft of the roadster: 1,130 kg, 51.9 % in front, 0 to 100 km/h in 6.3 s, 219 km/h, 31.5 m from 100 km/h, 1.24 g at 54 and 1.19 g at 144 km/h, the front lets go first.
+`node tools/class-check.mjs 1` measures a car against its targets. The roadster: 1,140 kg, 51.9 % in front, 0 to 100 km/h in 6.3 s, 219 km/h, 31.5 m from 100 km/h, 1.24 g at 54 and 1.19 g at 144 km/h, the front lets go first.
 
 ## The seven GT cars in the kernel
 
 `tools/gt_tables.py` writes `physics/src/car_gt.inc`. What sets a car apart is one line there: wheelbase, weight and its share in front, power, limit, the way the engine gets there, lift, drag and balance of the air, springs, bars, differential, where the engine sits. Springs, dampers, ride height, gears, places of the masses and brake torques follow from that. Kernel numbers: 2 `falken`, 3 `lupo`, 4 `toro`, 5 `bison`, 6 `lance`, 7 `sabre`, 8 `isen`.
 
-First drafts measured (`node tools/class-check.mjs 2` to `8`): 0 to 100 km/h in 2.7 to 3.1 s, 0 to 200 in 8.5 to 9.2 s, 273 to 282 km/h, 24 to 25 m from 100 km/h, 1.42 to 1.50 g at 54 km/h, 1.83 to 2.0 g at 216 km/h. The cars with the engine in front let go in front first, the others with both axles together.
+Measured after the first round of balance (`node tools/class-check.mjs 2` to `8`): 0 to 100 km/h in 3.1 to 3.3 s, 270 to 280 km/h, 25.5 to 26.5 m from 100 km/h with the full pedal, 1.42 to 1.50 g at 54 km/h, 1.90 to 2.05 g at 216 km/h. The cars with the engine in front let go in front first. A tyre of these cars holds 6.5 % less along than across (`mu_long`), the single-seater 5.5 % more: without that they stopped from 100 km/h in 22.5 m and left the line like a dragster.
+
+Balance: one driver, one out lap and one flying lap on four circuits (`tools/gt-balance.mjs`). The first tables lay 1.8 % apart from the quickest to the slowest car. Weight, power, lift and the share of grip in front and behind are the screws; aim 0.3 %.
 
 Controls while driving (GT only): brake balance, lock control and traction control (`SIM_CTL_ABS`, `SIM_CTL_TC`): 0 is step 7 of 12, +5 helps most, -7 is off. `sim_set_rolling(speed)` sets a car rolling with wheels, gear and engine together.
 
@@ -84,3 +86,8 @@ The roadster's body is there as a first draft (`worker/public/js/class-cars.js`,
 
 1. List of cars in the kernel, car 0 unchanged. 2. Roadster: handling, then model. 3. Lock and traction control. 4. GT handling for the seven cars, then the balance: same driver, all circuits, within 0.3 %. 5. The seven models. 6. Choice of class in the game, rivals, online, campaign.
 Done when each class has been driven in full races against full fields and looks right from the cockpit and on television.
+
+## The driver and the cockpit
+- `tools/carshop/driver.py` models one figure for every car from measures: eyes, hip, wheel, grips, feet. Bone 11 is the body with arms and belts, bone 12 the head. `S.live` leaves both out, because there the player's own arms hold the wheel.
+- The roof sets the height of the eyes, not a wish: 0.95 m in the lowest car, 1.045 m in the highest. `cage()` prints eyes and mirror; they stand in `EYES` in `class-cars.js`.
+- The front legs of the cage follow the pillars of the screen. Look from every seat after a change: `node tools/fleet-shots.mjs <folder> --kinds toroLive --views drive`.

@@ -122,6 +122,7 @@ typedef struct VehicleTuning
 	float brush_a0;			// patch half-length at reference load (m)
 	float brush_fz0;		// reference load Fz0 (N)
 	float brush_mu_s;		// bristle static friction at T_opt
+	float mu_long;			// how much more a tyre holds along than across (share)
 	float mu_front;			// friction of the front tyres against brush_mu_s
 	float mu_rear;			// and of the wider rear ones
 	float stiff_front;		// cornering stiffness factor, front
@@ -312,6 +313,7 @@ static const VehicleTuning kCars[SIM_CAR_COUNT] = {
 	// shapes the way past the peak, and a decay with slip speed, which makes a
 	// locked wheel stop about 10 % longer than one held at its peak.
 	.brush_mu_s = 1.595f,
+	.mu_long = 0.055f,
 	.mu_front = 0.985f,
 	.mu_rear = 1.065f,
 	.stiff_front = 1.05f,
@@ -1633,7 +1635,7 @@ static float sBrushPatchEx( float sigma_x, float sigma_y, float fz, float t_surf
 	// Radial racing slick friction ellipse: modest +5.5% longitudinal belt
 	// advantage over lateral cornering within a unified friction budget.
 	float sx_hat2 = sx_hat * sx_hat;
-	float mu_ellip = 1.0f + 0.055f * sx_hat2 * sx_hat2;
+	float mu_ellip = 1.0f + t->mu_long * sx_hat2 * sx_hat2;
 	float mu_s = t->brush_mu_s * mu_t * mu_load * mu_scale * cam_dir * mu_ellip;
 	const float capacity = mu_s * fz;
 
