@@ -4543,7 +4543,8 @@ export class AIRaceManager {
       // Stay in the tow until it is time to get alongside for the corner, unless there is a run on him
       if ((c.atkLook -= dt) <= 0) { c.atkLook = 0.1; c.atkSees = this._reach(c, env, ds, oV); c.atkWay = this._toBrake; }
       const at = c.atkSees, run = closing > 2 && ds < 9.5 + closing * 1.1;
-      if (!run && c.atkWay > c.v) return oLat;
+      // A car on the full physics needs a second and a half to get across, so he pulls out that much earlier
+      if (!run && c.atkWay > (this.field?.seat(c.idx) ? 1.6 : 1) * c.v) return oLat;
       const inside = env.turn > 0 ? -1 : 1, want = env.gapLat + (player ? 0.75 : 0.35), bold = player ? 1 + 1.6 * c.nerve : 3 + 2 * c.nerve;
       // The inside of the next corner if there is room for a car, otherwise round the outside, but only level with him
       const side = (run || at < bold) && this._laneFree(c, env, oLat + inside * want, ds) ? inside
@@ -4726,7 +4727,8 @@ export class AIRaceManager {
     c.damage = clamp(c.damage + this.damageShare * clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
     if (approach > 8.5) this._recordHeavyIncident(i, this.raceElapsedMs * 0.001);
     if (c.pitPhase !== "track" || c.retired) return;
-    if (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
+    // On the full physics the kernel says what is broken (rival-field.js)
+    if (!this.field?.seat(i) && (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE)) {
       this._retire(c, i, clamp(0.55 + approach * 0.024, 0.8, 1.25), nx, nz);
     }
     // A high yaw impulse can spin the car. A centred hit need not do so.

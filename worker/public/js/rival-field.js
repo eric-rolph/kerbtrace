@@ -34,7 +34,7 @@ export class RivalField {
       c, car: cars[i], on: false, standing: false,
       driver: new RivalDriver(this.road, c.profile, race.settings.seed + 7919 * (c.idx + 1)),
       wish: { mul: 1, grip: 1, cap: Infinity, lane: NaN, quick: false, drs: false, boost: false, hold: false, late: 0, keep: Infinity },
-      feel: 1, from: null, own: null, idx: 0, fitted: null, kick: 0, kickV: 0, damage: 0, helps: 0, away: 0, waited: 0, drag: 1, aero: 1, told: false, vLast: 0,
+      feel: 1, behind: false, from: null, own: null, idx: 0, fitted: null, kick: 0, kickV: 0, damage: 0, helps: 0, away: 0, waited: 0, drag: 1, aero: 1, told: false, vLast: 0,
     }));
     for (const k of this.seats) { k.driver.share = CAR.topSpeed > 82 ? 1.05 : 1; this.plan(k.c); this.stand(k); }
   }
@@ -126,7 +126,7 @@ export class RivalField {
     w.drs = c.drs; w.boost = c.boostOn;
     // Brakes later than on his own: the share of the brakes he adds, in metres
     w.late = 0;
-    if (c.late > 0 && !(k.wish.keep < 20)) { const low = c.plan[c.apex[env.idx]] * mul; w.late = Math.min(6, c.late / 0.85 * Math.max(0, c.v * c.v - low * low) / 50); }
+    if (c.late > 0 && !(w.keep < 20) && !k.behind) { const low = c.plan[c.apex[env.idx]] * mul; w.late = Math.min(6, c.late / 0.85 * Math.max(0, c.v * c.v - low * low) / 50); }
     // Tow and wake of the car ahead
     const ease = 8 / 400, bad = c.dirtyAirLevel;
     k.drag += (1 - 0.25 * c.draftLevel - k.drag) * ease;
@@ -137,6 +137,7 @@ export class RivalField {
       w.hold = this._comes(c) && (k.waited += EVERY / 400) < 12;
     } else { w.hold = false; k.waited = 0; }
     w.keep = this._keep(c);
+    if (d.error && w.keep < Infinity && d.onBrake === 0) d.error = ERROR.NONE; // brake lights right ahead: he is awake again
     const s = k.state, o = d.step(s, k.car.rpm(), k.gear = k.car.gear(), w);
     k.car.drive(o.steer, o.throttle, o.brake, o.flags);
     k.car.setDraftFactor(clamp(k.drag, 0.75, 1), clamp(k.aero, 0.82, 1));
@@ -150,13 +151,15 @@ export class RivalField {
 
   /** The most he may accelerate, in m/s², so as not to run into the back of the car ahead: with its brake lights, its speed and the gap. */
   _keep(c) {
-    const { race } = this, L = race.geom.totalLen;
-    let most = Infinity;
+    const { race } = this, L = race.geom.totalLen, bend = race.geom.kappa[race.idxAt(c.s)];
+    let most = Infinity, behind = false;
     const look = (s, lat, v, vLat, ax) => {
-      const d = ((s - c.s + 1.5 * L) % L) - L / 2;
+      let d = ((s - c.s + 1.5 * L) % L) - L / 2;
       if (d < 3 || d > 70) return;
+      d += Math.min(d, 12) * clamp(bend * (lat + c.lat) / 2, -0.4, 0.3); // on the inside of a bend there is less road between them than in its middle
       const aside = lat - c.lat, soon = aside + (vLat - c.vLat) * 0.35;
-      if (Math.abs(aside) > 2.1 && Math.abs(soon) > 1.9 && !(d > 4.6 && Math.abs(lat - c.targetLat) < 1.8)) return; // in his way now, soon, or where he is going
+      if (d < 16 && Math.abs(aside) < 2.5) behind = true;
+      if (Math.abs(aside) > 2.25 && Math.abs(soon) > 1.95 && !(d > 4.6 && Math.abs(lat - c.targetLat) < 1.8)) return; // in his way now, soon, or where he is going
       const spare = d - 5.3 - 0.06 * c.v - (race.wet ? 1 : 0), closing = c.v - v;
       const need = closing > 0 ? closing * closing / (2 * Math.max(1, d - 5.3)) : 0; // m/s² to be as slow as he is on reaching him
       if (spare > 1 + 1.2 * Math.max(0, closing) && need < 6) return;
@@ -164,6 +167,7 @@ export class RivalField {
     };
     for (const o of race.cars) if (o !== c && o.pitPhase === "track" && !o.retired) look(o.s, o.lat, o.v, o.vLat, o.ax);
     if (!race._ghostPlayer) look(race._projBuf.s, race._projBuf.lat, race.playerPrevSpeed, race.playerVLat, race.playerAx);
+    this.seats[c.idx].behind = behind; // not clear of him yet: no late braking
     return most;
   }
 

@@ -128,7 +128,7 @@ export class RivalDriver {
     this.onIt = 1;        // 1 on his line, 0 in a lane of his own
     this.lane = lane; this.laneV = 0;
     this.wait = 0;        // steps until the next gear
-    this.slip = this.slide = this.lock = 0;
+    this.slip = this.slide = this.lock = this.stands = 0; this.lifted = 9; this.meek = 1; this.again = false;
     this.hand = 0;
     this.corner = -1; this.shift = 0; this.nerve = 1;
     this.error = 0; this.errorT = -1; this.errorAt = -1; this.rash = false;
@@ -176,11 +176,14 @@ export class RivalDriver {
     // What he feels, a moment after it happens
     const feel = DT / (DT + this.late);
     this.slip += (Math.max(W[2].slipRatio, W[3].slipRatio) - this.slip) * feel;
-    // An unloaded wheel on the inside may stand still; it matters when the other one of the axle does too
+    // One wheel with little load may stand still while its axle still brakes: a short lift sets it turning again.
+    // Only when the other one goes too has he to brake less
     const a = W[0].slipRatio, b = W[1].slipRatio, e = W[2].slipRatio, g = W[3].slipRatio;
-    this.lock += (0.4 * Math.min(a, b, e, g) + 0.6 * Math.min(Math.max(a, b), Math.max(e, g)) - this.lock) * feel;
+    this.lock += (0.1 * Math.min(a, b, e, g) + 0.9 * Math.min(Math.max(a, b), Math.max(e, g)) - this.lock) * feel;
     const rear = v > 4 ? (side - 1.3 * yaw) / v : 0;     // the angle at which the tail runs, left positive
     this.slide += (rear - this.slide) * feel;
+
+    this.stands = Math.min(a, b) < -0.3 ? this.stands + DT : 0;
 
     o.flags = 0;
     this.t += DT;
@@ -243,7 +246,7 @@ export class RivalDriver {
     if ((off > 0.3 || this.over > 0.9) && !this.error && !this.warned) { this.warned = true; this.fear.set(corner, Math.max(0.9, (this.fear.get(corner) ?? 1) - 0.02)); }
     // When he gets it wrong he aims at what the tyres hold at the very most, and that six metres late or a little faster
     const late = wrong === ERROR.LATE, bold = wrong === ERROR.FAST, shift = late ? LATE_M : this.shift + (wish.late > 0 ? wish.late * clamp(((corner - i + S) % S) * R.step / 40, 0, 1) : 0), brave = late || bold ? 2 : mul;
-    const hold = wish.grip * (late ? this.wet ? 1 : 1.08 : bold ? this.wet ? 1.07 : 1.15 : this.fear.get(corner) ?? 1);
+    const hold = wish.grip * (late ? 1 : bold ? 1.08 : this.fear.get(corner) ?? 1);
     const read = (table, d) => { let k = along + d, m = i; while (k > R.seg[m]) { k -= R.seg[m]; m = m + 1 === S ? 0 : m + 1; } const e = m + 1 === S ? 0 : m + 1; return table[m] + (table[e] - table[m]) * Math.max(0, k) / R.seg[m]; };
     const ahead = 0.1 * v + 1, own = Math.max(0, ahead - shift), edge = late ? own : ahead, reach = Math.max(4, 0.12 * v);
     const at = (d) => Math.min(read(P.v, own + d) * brave, read(P.most, edge + d) * hold), v0 = at(0), v1 = at(reach), v2 = at(2 * reach);
@@ -283,11 +286,16 @@ export class RivalDriver {
         if (loose > -0.02) gas *= clamp(1 - (loose + 0.02) * 9, 0.1, 1);
       }
     }
+    // A front wheel that stands does not steer either: off the brake until it turns. In a bend much less of it afterwards, and a little less each time it stands again
+    if (this.stands > this.late && this.lifted > 0.5 && v > 5 && brake > 0.05) { this.lifted = 0; this.meek = used > 0.5 ? 0.5 : this.again ? Math.max(0.6, 0.85 * this.meek) : this.meek; this.again = true; }
+    const lifting = (this.lifted += DT) < 0.05 || (this.lifted < 0.25 && Math.min(a, b) < -0.15);
+    if (brake < 0.02 && this.lifted > 0.5) { this.meek = 1; this.again = false; }
+    brake *= lifting ? 0 : this.meek;
     if (sliding) brake *= 0.5;
     const foot = (now, to, up, down) => now + clamp(to - now, -down * DT, up * DT);
     // The brake goes down in a fifth of a second and comes off slowly, the throttle is fed in
     const hit = this.brake, feed = 0.6 + 0.4 * (1 - this.smooth) + 5 * Math.max(0, this.share - 1.06); // with the car straight he need not wait
-    this.brake = foot(hit, brake, 4.6, sliding || this.lock < -0.12 || gas > 0.6 ? 5 : 1.5);
+    this.brake = foot(hit, brake, this.lifted < 0.3 ? 8 : 4.6, lifting ? 14 : sliding || this.lock < -0.12 || gas > 0.6 ? 5 : 1.5);
     this.gas = foot(this.gas, this.brake > 0.03 ? Math.min(gas, this.overlap) : gas, v < 12 || this.rash && this.error ? 4 : feed + (4 - feed) * clamp(1 - (used - 0.2) / 0.25, 0, 1), 9);
 
     // ---- Battery and wing. What the plan allows him on a lap he spends early on the straights
