@@ -1,7 +1,7 @@
 // Public medical posts complement track cover. No vehicle in this pool
 // is a track ambulance. Staff attend on foot, transport waits outside the
 // enclosure. Timings describe this game's venues, not clinical cut-offs.
-import { STATE } from "./injury.js";
+import { Harm, REGION, STATE } from "./injury.js";
 
 const { WALKING, SITTING, WEAK, STILL } = STATE;
 export const PRIORITY = Object.freeze({ WATCH: 0, IMMEDIATE: 1, DELAYED: 2, WALKING: 3, CLOSED: 4 });
@@ -29,6 +29,27 @@ export function sceneFire(crowd, x, y, z, margin = 0) {
     nearest = f;
   }
   return nearest;
+}
+
+// Exposure belongs to this person, including when they move away and
+// return. Only sustained direct exposure adds dose. Do not infer a
+// plume from a nearby incident or use the cockpit's extinguisher.
+export function fireDose(existing, f, x, y, z, dt, protectedSuit, track, person) {
+  const depth = 1 - Math.hypot(f.x - x, f.z - z) / Math.max(.5, f.radius);
+  const level = Math.min(f.level, f.source?.level ?? 1);
+  const strength = Math.min(1, depth * 1.8) * Math.max(0, 1 - Math.abs(y - f.y) / 1.75) * level;
+  if (!(strength > .04 && dt > 0)) return existing;
+  const gear = protectedSuit ? 1 : 0;
+  const dose = existing || new Harm().reset(track, person, { overalls: gear, helmet: gear, extinguisher: 0 });
+  return dose.heat(dt, strength, .25 * strength);
+}
+
+export function stateFromDose(dose) {
+  if (!dose) return STATE.NONE;
+  if (dose.gone) return STATE.DEAD;
+  const injury = dose.grade[REGION.BURNS];
+  return injury >= 4 || dose.fainted ? STILL : injury >= 3 ? WEAK :
+    injury >= 2 ? SITTING : injury >= 1 ? WALKING : STATE.NONE;
 }
 
 export function responseOrder(h) {
@@ -72,7 +93,7 @@ export class PublicResponse {
       if (h.priority === PRIORITY.IMMEDIATE) immediate++;
       else if (h.priority === PRIORITY.DELAYED) delayed++;
       else walking++;
-      if (h.assessed || h.cared) attended++;
+      if (h.assessed || h.cared && !h.stopped) attended++;
       else if (h.state >= SITTING) awaiting++;
       const hot = sceneFire(crowd, h.px, h.y, h.pz, 2.1);
       if (hot) h.safeAfter = now + 1.6;

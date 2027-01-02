@@ -3209,6 +3209,7 @@ export class CrowdLife {
   /** What casualties.js asks for by name, to keep the numbers in here. */
   isChild(a) { return a.role === R_KID; }
   isCrew(a) { return isRescueRole(a.role); }
+  fireSuit(a) { return a.role === R_FIRE || a.role === R_DRIVER; }
   /** Who is with somebody at this place: 0 nobody, 1 a marshal, 2 a medic. Only those who have arrived count. */
   careNear(x, z, r = 2.9) {
     let best = 0;

@@ -18,7 +18,7 @@
  *   vehicles                                 the vehicles of the crews, [{ x, z, yaw, state, spec: { W, L } }]: people walk round them
  */
 import { chance, strike, injuriesShown, STATE, REGION } from "./injury.js";
-import { PublicResponse, responseOrder, sceneFire } from "./spectator-response.js";
+import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } from "./spectator-response.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
 import { DrawnSolids } from "./drawn-solids.js";
 import { COLLIDER_KIND, COLLIDER_MAT } from "./world-colliders.js";
@@ -198,7 +198,8 @@ class Hurt extends Walker {
     super.clear();
     this.priority = this.safeAfter = this.assessed = this.checkedAt = 0;
     this.unsafe = this.exposed = false;
-    this.stopped = 0;
+    this.stopped = this.told = this.change = 0;
+    this.marked = false; this.dose = null;
     this.on = false; this.phase = FREE; this.t = 0; this.age = 0; this.state = 0; this.ais = 0; this.region = 0; this.u = 0;
     this.sideSet = false; this.px = this.pz = this.y = 0; this.vx = this.vz = this.vy = 0; this.yaw = 0; this.yawTo = 0; this.spin = 0; this.spinTo = 0; this.tip = 0; this.tipT = 0.5; this.lift = 0;
     this.stand = -1; this.side = 1; this.team = 0; this.over = false; this.cover = 0; this.coverTo = 0; this.kit = -1; this.collar = -1; this.bed = -1; this.bedAt = 0; this.bedLong = 0; this.bagAt = this.helmet = this.belts = -1;
@@ -472,7 +473,7 @@ export class Casualties {
     if (!h) return false;
     if (this.log.length < 30) this.log.push(e);
     this.stats.dived++;
-    if (state >= WALKING) this._tell(e, false, false);
+    if (state >= WALKING) this._tell(h, false, false);
     return true;
   }
   /** Not quite far enough: the car catches somebody who is already in the air or on the ground, mostly at the legs. */
@@ -480,9 +481,8 @@ export class Casualties {
     h.clipped = true;
     const o = strike({ v, mass: 800, high: 0.3, hard: 1, graze: clamp(1 - deep / 1.1, 0, 0.9) }, chance(this.trackId, this.tick, Math.floor(h.a.seed * 1e6), 8), _hit), e = h.e;
     if (o.state <= h.state || !e) return;
-    h.state = e.state = o.state; h.ais = e.ais = o.ais; h.region = e.region = REGION.LEGS; h.dive = e.dive = 1; h.quiet = false;
     this.stats.struck++; if (c.player) this._lastHit = this.time;
-    this._mark(h); this._tell(e, c.player, false);
+    this._worse(h, o.state, o.ais, REGION.LEGS, c.player);
   }
 
   /** The car is still moving where somebody already lies: they are pushed aside, not driven over. */
@@ -508,12 +508,55 @@ export class Casualties {
     const e = { tick: this.tick, x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx, vz, state: o.state, ais: o.ais, region: o.region, down: o.down, seed: a.seed, stand: a.stand, role: C.isCrew(a) ? a.role : -1 };
     if (this.log.length < 40) this.log.push(e);
     const h = this._begin(a, e);
-    if (h) this._tell(e, byPlayer, deliberate);
+    if (h) this._tell(h, byPlayer, deliberate);
     return h;
   }
-  _tell(e, byPlayer, deliberate) {
-    const i = this._info; i.state = e.state; i.dead = e.state === DEAD; i.byPlayer = !!byPlayer; i.deliberate = deliberate; i.x = e.x; i.y = e.y; i.z = e.z; i.tick = e.tick;
+  _tell(h, byPlayer, deliberate) {
+    if (this.replaying || h.drv) return;
+    const state = h.over ? DEAD : Math.min(STILL, h.state);
+    if (state <= h.told) return;
+    const i = this._info;
+    i.previous = h.told;
+    h.told = i.state = state;
+    i.dead = h.over;
+    i.byPlayer = !!byPlayer; i.deliberate = deliberate;
+    i.x = h.px; i.y = h.y; i.z = h.pz; i.tick = this.tick;
     this.onHurt?.(i);
+  }
+
+  // Record the time of each change separately. A replay before a
+  // second contact has to show the original movement and prognosis.
+  _worse(h, state, ais, region, player = false) {
+    if (state <= h.state || h.over || h.drv) return;
+    if (!this.replaying) (h.e.changes ??= []).push({ tick: this.tick, state, ais, region });
+    if (h.dive) { h.dive = 1; h.clipped = true; }
+    h.quiet = false;
+    h.state = state; h.ais = ais; h.region = region;
+    h.assessed = h.cared = 0;
+    if (state > SITTING && h.phase > LIE && h.phase < LED) {
+      h.laid = true; h.lay = 0; h.phase = LIE; h.t = 0;
+      h.spinTo = 0; this._box(h);
+    }
+    this._mark(h); this._tell(h, player, false);
+  }
+
+  _exposure(h, dt) {
+    if (h.drv || h.over || h.phase >= LED || !this.shown) return;
+    if (this.replaying) {
+      const changes = h.e.changes;
+      while (changes && h.change < changes.length && changes[h.change].tick <= this.tick) {
+        const c = changes[h.change++];
+        this._worse(h, c.state, c.ais, c.region);
+      }
+      return;
+    }
+    const C = this.crowd;
+    const f = C._stats.fires && sceneFire(C, h.px, h.y, h.pz);
+    h.exposed = !!f;
+    if (!f || h.state === DEAD) return;
+    h.dose = fireDose(h.dose, f, h.px, h.y, h.pz, dt, C.fireSuit(h.a), this.trackId, h.slot);
+    const state = stateFromDose(h.dose);
+    if (state > h.state) this._worse(h, state, state === DEAD ? 6 : state - 1, REGION.BURNS);
   }
 
   /** The replay: the same people, the same end, at the same ticks. */
@@ -577,8 +620,14 @@ export class Casualties {
   /** From now on this is a place where somebody has been hurt. */
   _mark(h) {
     const s = this.scene, C = this.crowd;
-    s.active = true; s.count++; if (h.state >= s.worst) { s.worst = h.state; s.x = h.px; s.y = h.y; s.z = h.pz; } s.r = 6; s.dead ||= h.state === DEAD;
-    if (h.state >= WALKING) C._somebodyHurt(h.px, h.y, h.pz, h.state === DEAD);
+    // Hold the incident immediately. Only the team that has examined
+    // the person can change "motionless" to a confirmed loss.
+    const state = h.over ? DEAD : Math.min(STILL, h.state);
+    s.active = true;
+    if (!h.marked) { s.count++; h.marked = true; }
+    if (state >= s.worst) { s.worst = state; s.x = h.px; s.y = h.y; s.z = h.pz; }
+    s.r = 6; s.dead ||= h.over;
+    if (state >= WALKING) C._somebodyHurt(h.px, h.y, h.pz, h.over);
   }
 
   // While diving, zero extra lift does not mean the body is sliding.
@@ -703,6 +752,7 @@ export class Casualties {
   }
 
   _stepHurt(h, dt) {
+    this._exposure(h, dt);
     h.t += dt; h.age += dt;
     const a = h.a, P = h.P, st = h.state;
     if (!a.active) { this._finish(h); return; }
@@ -1437,7 +1487,11 @@ export class Casualties {
       if (h.collar < 0 && h.state >= WEAK && h.state < DEAD && t > 7 && this._busy(h, MEDIC2)) h.collar = C._allocProp(this.kitKind, -1, 0, this.kits.COLLAR);
       if (h.kit < 0 && h.state < DEAD && t > 11 && h.phase === LIE && Math.abs(h.spin) < 0.1) { h.kit = C._allocProp(this.kitKind, -1, 0, this.kits.COVER); if (h.kit >= 0) C._tintProp(h.kit, C._palPicnic, [1, 2, 5][h.slot % 3]); h.coverTo = 1; }
       if (h.state === DEAD) {
-        if (t > 38 + 14 * h.u) { h.team = 2; h.cared = this.time; h.over = true; if (h.drv) h.drv.still = true; } // they have done what they could
+        if (t > 38 + 14 * h.u && M.phase === DO) {
+          h.team = 2; h.cared = this.time; h.over = true;
+          if (h.drv) h.drv.still = true;
+          this._mark(h); this._tell(h, false, false);
+        }
       } else if (h.phase === SIT && t > 9) { // looked at, then laid down for the way, once there is room behind them
         if (!h.laid) { h.laid = true; if (N) this._post(N); }
         else if (!N || N.phase === DO) { h.phase = LIE; h.t = -1e3; h.lay = 0; h.spinTo = 0; h.spin = 0; this._box(h); }

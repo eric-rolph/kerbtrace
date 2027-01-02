@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { STATE } from "../public/js/injury.js";
-import { priorityOf, PRIORITY, PublicResponse, responseOrder, sceneFire } from "../public/js/spectator-response.js";
+import { fireDose, priorityOf, PRIORITY, PublicResponse, responseOrder, sceneFire, stateFromDose } from "../public/js/spectator-response.js";
 
 const { WALKING, SITTING, WEAK, STILL, DEAD } = STATE;
 
@@ -74,6 +74,22 @@ describe("spectator medical posts", () => {
     control.reset();
     expect(control.level + control.requested + control.transfers + control.peak).toBe(0);
     expect(control.units.every(u => u.state === "standby" && u.patient === -1)).toBe(true);
+  });
+  it("ties exposure to the fire footprint, time and protective gear", () => {
+    const f = ground()._wreck;
+    expect(fireDose(null, f, 4, 0, 0, 15, false, 7, 9)).toBeNull();
+    expect(fireDose(null, f, 0, 3, 0, 15, false, 7, 9)).toBeNull();
+    const civil = fireDose(null, f, 0, 0, 0, 4.6, false, 7, 9);
+    const suited = fireDose(null, f, 0, 0, 0, 4.6, true, 7, 9);
+    expect(stateFromDose(civil)).toBe(WEAK);
+    expect(stateFromDose(suited)).toBe(STATE.NONE);
+    const old = civil.burn;
+    f.level = .01;
+    fireDose(civil, f, 0, 0, 0, 20, false, 7, 9);
+    expect(civil.burn).toBe(old);
+    f.level = 1;
+    fireDose(civil, f, 0, 0, 0, 2, false, 7, 9);
+    expect(stateFromDose(civil)).toBe(DEAD);
   });
   it("holds the approach at a live fire, never for a wreck, a different deck or a fire behind a wall", () => {
     const control = new PublicResponse(), site = ground(), blocked = ground(true);
