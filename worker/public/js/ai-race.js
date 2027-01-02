@@ -940,6 +940,7 @@ export class AIRaceManager {
       wetness: 0,
       wingPosition: 0,
       drs: false,
+      pitLimiter: false,
       backfire: 0,
       latG: 0,
       lonG: 0,
@@ -1447,7 +1448,7 @@ export class AIRaceManager {
         pitHold: 0,        // s of a penalty in the time he stands
         pitWork: true,     // and whether the crew may touch the car afterwards
         _lodVisKey: -1,
-        _lodNextTelT: 0,
+        _lodWing: 0,
         _lodFrame: slot & 1,
         ...(() => {
           const rivalBoxes = (this.pitLane?.boxes || []).filter((b) => !b.isPlayer);
@@ -5107,54 +5108,46 @@ export class AIRaceManager {
     const wetness = this.wet ? 1 : 0;
     const drsFlag = Boolean(c.drs);
 
-    // Distance/Frustum Telemetry LOD: skip expensive cockpit IK, steering wheel & interior LEDs > 35 m away or behind camera!
     const nearFull = dist <= 35 && !behindCam;
-    if (behindCam && dist > 18) {
-      this._identifyCar(c, mesh);
-      return;
-    }
-
     const lodFrame = (c._lodFrame = (c._lodFrame + 1) & 3);
-    if (nearFull || dist <= 60 || (lodFrame & 1) === 0) {
+    // A rival behind the eye can fill a mirror. Keep its wheels turning
+    // and give the crew the final say over a wheel while it is in the box.
+    if (nearFull || (!behindCam && dist <= 60) || (lodFrame & 1) === 0) {
       mesh.userData.setWheelPose?.(c.steerRad, c.shownSpin, c.brakeGlow, wetness, c.v, 1, null,
         c.pitPhase === "track" && !c.retired ? road : null);
     }
-    mesh.userData.pitPose?.(mesh); // a crew at work on it holds its wheels
+    mesh.userData.pitPose?.(mesh);
 
-    const braking = c.lightSec > 0 || c.brake > 0.2;
-    const visKey = (braking ? 1 : 0)
-      | (drsFlag ? 2 : 0)
-      | (c.overrunPop > 0.08 ? 4 : 0)
-      | (wetness > 0.35 ? 8 : 0)
-      | (headlightIntensity > 0.3 ? 16 : 0);
-    const needFarExteriorSync = !nearFull && dist <= 115 && (
-      visKey !== c._lodVisKey
-      || (wetness > 0.35 && dist <= 95 && tNow >= c._lodNextTelT)
-      || (c.overrunPop > 0.08 && tNow >= c._lodNextTelT)
-    );
-    if (nearFull || needFarExteriorSync) {
+    const tel = this._telBuf;
+    tel.rpm = c.rpm;
+    tel.throttle = c.throttle;
+    tel.brake = c.lightSec > 0 || c.brake > 0.2 ? Math.max(0.1, c.brake) : 0;
+    tel.wetness = wetness;
+    tel.backfire = c.overrunPop;
+    tel.pitLimiter = c.pitPhase === "pitting";
+    tel.timeSec = tNow + c.rainLightPhase;
+
+    // Distant lamps and exhaust need the time of this picture. Only
+    // run the full dash and driver when close or when a wing moves.
+    const visKey = (drsFlag ? 1 : 0) | (headlightIntensity > .3 ? 2 : 0);
+    if (nearFull || !mesh.userData.updateRear || visKey !== c._lodVisKey || c._lodWing !== c.wingOpen) {
       c._lodVisKey = visKey;
-      c._lodNextTelT = tNow + 0.125;
-      const tel = this._telBuf;
-      tel.rpm = c.rpm;
+      c._lodWing = c.wingOpen;
       tel.gear = c.gear;
       tel.speed = c.v;
       tel.speedKmh = c.v * 3.6;
-      tel.throttle = c.throttle;
-      tel.brake = braking ? Math.max(0.1, c.brake) : 0;
       tel.steerAngle = nearFull ? c.steerRad : 0;
       tel.rimAngle = nearFull ? c.steerRad * 2.4 : 0;
       tel.steer = nearFull ? clamp(c.steerRad / 0.52, -1, 1) : 0;
-      tel.wetness = wetness;
       tel.wingPosition = c.wingOpen;
       tel.drs = drsFlag;
-      tel.backfire = c.overrunPop;
       tel.latG = (nearFull && c.pitPhase === "track") ? clamp(-(c.v * c.v * c.shownCurvature) / 9.81, -3.2, 3.2) : 0;
       tel.lonG = nearFull ? clamp(c.ax / 9.81, -3.2, 3.2) : 0;
       tel.cameraMode = "chase";
-      tel.timeSec = tNow + c.rainLightPhase;
-      mesh.userData.updateTelemetry?.(tel);
       mesh.userData.setHeadlights?.(headlightIntensity);
+      mesh.userData.updateTelemetry?.(tel);
+    } else {
+      mesh.userData.updateRear?.(tel, headlightIntensity);
     }
     this._identifyCar(c, mesh);
   }
