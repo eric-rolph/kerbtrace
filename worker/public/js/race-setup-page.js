@@ -1,6 +1,6 @@
 // The length of a race, its pit rules and the first set of tyres on the race setup page. The short races look as they
 // always did: what they have no use for stays hidden.
-import { mostStops, pitRule, ruleWords } from "./pit-rules.js";
+import { pitRule, ruleWords } from "./pit-rules.js";
 import { estimateMs, isLong, lapsOf, lengthWords } from "./race-length.js";
 
 import { startKind } from "./race-start.js";
@@ -20,19 +20,16 @@ const note = (el, text) => { el.hidden = !text; if (el.textContent !== text) el.
 /** `circuit`: { lapM, lapMs, wet }, or null while the page does not know it yet. */
 export function syncRaceSetup(settings, circuit) {
   if (!$("rcLaps")) return;
-  press($("rcLaps"), settings.laps);
-  if ($("rcStart")) press($("rcStart"), startKind(settings));
+  press($("rcLaps"), settings.minutes ? "" : settings.laps);
   if ($("rcStartNote")) note($("rcStartNote"), START_NOTE[startKind(settings)]);
   const long = isLong(settings.laps), known = circuit?.lapM > 0 && circuit.lapMs > 0;
   const laps = known ? lapsOf(settings.laps, circuit.lapM) : long ? 99 : lapsOf(settings.laps, 0);
   const rule = pitRule(settings.pitRules, settings.laps, laps);
   note($("rcLapsNote"), known ? lengthWords(settings.laps, laps, circuit.lapM, estimateMs(settings.laps, laps, circuit.lapMs, long ? 2 : 0)) : "");
-  $("rcPitRow").hidden = laps < 5;
-  press($("rcPitRules"), rule.kind === "stops" ? rule.stops : rule.kind);
-  for (const b of $("rcPitRules").querySelectorAll("button")) b.hidden = Number(b.dataset.val) > mostStops(laps);
-  note($("rcPitNote"), laps < 5 ? "" : ruleWords(rule, circuit?.wet));
+  note($("rcPitNote"), laps < 5 || rule.kind === "free" ? "" : ruleWords(rule, circuit?.wet));
   $("rcTyreRow").hidden = !long || Boolean(circuit?.wet);
   press($("rcTyre"), settings.startTyre);
+  return laps;
 }
 
 /** `changed()`: store the settings and show the page again. */
@@ -42,14 +39,11 @@ export function wireRaceSetup(settings, changed) {
     if (val) {
       take(val);
       changed();
-      if (id === "rcStart") $("rcStartNote")?.scrollIntoView?.({ block: "nearest" });
     }
   });
   on("rcLaps", (val) => {
     settings.laps = isLong(val) ? val : Number(val) || 3;
-    settings.pitRules = null; // every length starts with its usual rule
+    settings.minutes = null;
   });
-  on("rcStart", (val) => { settings.start = val; });
-  on("rcPitRules", (val) => { settings.pitRules = val; });
   on("rcTyre", (val) => { settings.startTyre = val; });
 }

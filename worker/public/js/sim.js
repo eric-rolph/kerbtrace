@@ -450,6 +450,16 @@ export class Sim {
   tireGraining(wheel) { return this.tireLife(wheel, 9); }
   tireBlistering(wheel) { return this.tireLife(wheel, 10); }
 
+  /** How much of the damage of a hit this car keeps from now on: 1 all of it (ranked laps, and after loadTrack() or
+   *  addCars()), 0 nothing bends, breaks or comes off, about 0.25 light damage for arcade rules. The push of a hit and
+   *  tyre wear stay as they are. Kept by a reset. Not in the state hash: store it with a local race. Returns whether
+   *  the kernel knows it. */
+  setDamage(scale) {
+    if (!this.e.sim_set_damage) return false;
+    this.e.sim_set_damage(Number(scale));
+    return true;
+  }
+
   /** Wear of tyre 0..3 (FR FL RR RL), 0 = new, 1 = worn out. */
   tireWear(i) { return this.e.sim_tire_wear ? this.e.sim_tire_wear(i) : 0; }
 

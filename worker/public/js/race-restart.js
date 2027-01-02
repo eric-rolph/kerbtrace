@@ -129,6 +129,7 @@ export function placeCar(race, sim, { pose }, kind = "") {
   const old = readSet(sim, race.playerCompound), set = kind ? race.takePlayerSet(kind, old) ?? { kind, wear: 0 } : old;
   sim.setCompound?.(compoundOf(set.kind, sim));
   sim.setWear?.(race.tyreWearRate);
+  sim.setDamage?.(race.damageShare);
   sim.setGridPose(pose.pos[0], pose.pos[1], pose.pos[2], pose.yaw);
   writeSet(sim, set);
   if (kind) race.recordPlayerPitStop(set.kind, set.wear > 0);

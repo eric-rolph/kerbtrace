@@ -70,7 +70,9 @@ async function inspectGrid() {
       path.push(el.parentElement.id);
       if (el === more.querySelector("summary")) break;
     }
-    if (!path.includes("rcFormat") || path.at(-1) !== "rcMore") throw Error("Missed Format or Race rules via " + path);
+    if (!path.includes("rcGridSize") || path.at(-1) !== "rcMore") throw Error("Missed Grid or Adjust rules via " + path);
+    for (const el of visible("#rcEvent button, #rcTime button, #rcStyle button")) { pad.take(el); check(pad.at(root)); }
+    pad.take(more.querySelector("summary"));
     pad.press(root);
     await frame();
     if (!more.open) throw Error("Race rules did not open");

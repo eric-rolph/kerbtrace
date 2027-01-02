@@ -189,7 +189,7 @@ try {
 
   stage = "local AI race";
   await click("#raceTab");
-  await click('#rcFormat button[data-val="straight"]');
+  await click('#rcStyle button[data-val="arcade"]'); // no qualifying before it
   await click('#rcGridSize button[data-val="4"]');
   await drive();
   await page.waitForFunction(() => window.__sttr.aiRace.active && window.__sttr.aiRace.cars.length > 0);

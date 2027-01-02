@@ -26,6 +26,7 @@ import {
   LIFE_WORN_THROUGH, tyreCondition, tyreLoad, tyresOf,
 } from "./rival-pace.js";
 import { CAR as SPEC } from "./car-data.js";
+import { DAMAGE_SHARE } from "./rulebook.js";
 import { raceLifeFactor } from "./tyre-life.js";
 import { mediumLaps } from "./surface-map.js";
 import { hasDriveline, startPedal } from "./rival-launch.js";
@@ -340,6 +341,10 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   level: null,                // 0..100; wins over skillMode unless that is "adaptive"
   gridOrder: "pace",          // "pace" | "reversed": the slowest car in front
   stewards: null,             // "off" | "warnings" | "full"; null picks warnings for easy fields and full for the others
+  tyreWear: "matched",        // "off" | "matched" to the distance | "real"
+  damage: "real",             // "off" | "light" | "real": what a hit leaves on the cars (rulebook.js, DAMAGE_SHARE)
+  failures: true,             // cars that break down or miss the start; a championship brings its own
+  caution: "all",             // "off" | "virtual": never the real safety car, no red flag | "all"
   qualiFormat: "one",         // "one": a single lap from standstill | "laps": out-lap and timed flying laps
 });
 
@@ -812,6 +817,8 @@ export class AIRaceManager {
     this.playerDrsOpen = false;
     this.playerGapAheadSec = Infinity;
     this.playerCompound = "S";
+    this.tyresWear = true;
+    this.damageShare = 1;
     this.tyreWearRate = 1;      // for sim.setWear(): how much faster than real life tyres wear in this race
     this.tyreLife = false;      // a circuit whose tyres have a life: the kernel's tyre of package 7
     this.tyres = CAR.compounds; // grip and wear per compound, as rivals, engineer and pit window count them
@@ -1210,8 +1217,10 @@ export class AIRaceManager {
     const cautionAtStart = clamp((80-level)/65, 0, 1);
     const DRY_COMPOUNDS = this.totalLaps >= 5 ? ["S", "M", "S", "M", "H", "S", "M"] : ["S"];
     // On a circuit whose tyres have a life the race matches it to its distance (tyre-life.js); "real" is the other choice.
-    this.tyreWearRate = tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
-      : raceWearRate(this.geom, this.totalLaps);
+    this.tyresWear = this.settings.tyreWear !== "off";
+    this.tyreWearRate = !this.tyresWear ? 0 : tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
+      : this.settings.tyreWear === "real" ? 1 : raceWearRate(this.geom, this.totalLaps);
+    this.damageShare = DAMAGE_SHARE[this.settings.damage] ?? 1; // for sim.setDamage() as well
     this.tyreLife = !!tyreLife;
     this.tyres = tyresOf(this.tyreLife, mediumLaps(this.track.bytes), this.geom); // how long a set lasts on this circuit
     this._playerWears = false;
@@ -2162,7 +2171,7 @@ export class AIRaceManager {
 
   /** Trigger a Virtual Safety Car (VSC) period (15–18 s default) capping AI pace to ~62% and opening a cheap pit window. */
   triggerVsc(durationSec = 16.5) {
-    if (!this.active || this.phase !== "racing") return false;
+    if (!this.active || this.phase !== "racing" || this.settings.caution === "off") return false;
     const dur = clamp(Number.isFinite(durationSec) ? durationSec : 16.5, 5.0, 25.0);
     const refSec = this.wet ? this.geom.refWetSec : this.geom.refDrySec;
     const avgRaceV = this.geom.totalLen / Math.max(10, refSec);
@@ -2180,7 +2189,7 @@ export class AIRaceManager {
 
   /** The real safety car, in a race that is long enough for it. False: only the virtual one is possible. */
   callSafetyCar(leads = false) {
-    if (this.vsc.active || this._vscCooldownSec > 0 || !(leads ? this.sc.lead() : this.sc.call())) return false;
+    if (this.vsc.active || this._vscCooldownSec > 0 || this.settings.caution !== "all" || !(leads ? this.sc.lead() : this.sc.call())) return false;
     this.vsc.active = true;
     this.vsc.ending = false;
     this.vsc.remainingSec = 0;
@@ -2833,7 +2842,7 @@ export class AIRaceManager {
    * started again (race-restart.js); otherwise the order at this moment is the result. `holdSec` is how long the cars are still seen driving.
    */
   redFlag({ reason = "", holdSec = RED_HOLD_SEC } = {}) {
-    if (!this.active || (this.phase !== "racing" && this.phase !== "cooldown")) return false;
+    if (!this.active || this.settings.caution !== "all" || (this.phase !== "racing" && this.phase !== "cooldown")) return false;
     const story = this.story, kept = (this._halt = canGoOn(this) ? stopOrder(this) : null) && { ...story };
     this._redRows = this._stoppedRows();
     this.phase = "red";
@@ -3184,7 +3193,7 @@ export class AIRaceManager {
     this.playerHintIdx = pProj.idx;
     // Tyres that wear in this race wear for everybody: the rivals wait until the player's car shows it too
     if (!this._playerWears && this.tyreWearRate > 1 && mostWornTyre(playerSim) > 0) this._playerWears = true;
-    const wearRate = this._playerWears ? this.tyreWearRate : 1;
+    const wearRate = this._playerWears || !this.tyresWear ? this.tyreWearRate : 1;
     const pTan = this.track.tangent[pProj.idx];
     const pSx = this.geom.sideX[pProj.idx];
     const pSz = this.geom.sideZ[pProj.idx];
@@ -4669,10 +4678,10 @@ export class AIRaceManager {
     c.incidentCaution = Math.max(c.incidentCaution, 0.25);
     c.atkOn = false;
     if (approach < 4.6) return;
-    c.damage = clamp(c.damage + clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
+    c.damage = clamp(c.damage + this.damageShare * clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
     if (approach > 8.5) this._recordHeavyIncident(i, this.raceElapsedMs * 0.001);
     if (c.pitPhase !== "track" || c.retired) return;
-    if (approach >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
+    if (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
       this._retire(c, i, clamp(0.55 + approach * 0.024, 0.8, 1.25), nx, nz);
     }
     // A high yaw impulse can spin the car. A centred hit need not do so.
