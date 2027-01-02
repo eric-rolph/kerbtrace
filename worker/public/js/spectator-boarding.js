@@ -2,12 +2,17 @@
 // The two ends can be on different ground. The frame follows the team
 // until it meets the guides, then follows the actual slope of the truck.
 import { loadPosition } from "./spectator-cot.js";
-import { armTo, BODY, CH, shoulderAt } from "./crew-space.js";
+import { armTo, braceArm, BODY, CH, gloveContacts, shoulderAt } from "./crew-space.js";
 
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 function ease(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+const steady = ["PALM", "PALM"];
 const hands = ["GRIP", "GRIP"], rightOnly = ["LOOSE", "GRIP"], leftOnly = ["GRIP", "LOOSE"];
-const origin = new Float64Array(3);
+const origin = new Float64Array(3), root = new Float64Array(5), elbowAt = new Float64Array(3);
+const pads = new Float64Array(9);
+const handRoot = { x: 0, y: 0, z: 0, scale: 1, yaw: 0 };
+const latch = new Float32Array([.96, .25, .67, .64, .48]);
+const fasteners = [latch, latch];
 const { SH_X, SH_Y } = BODY;
 const { LR, RR, LT, RT, HP, SB } = CH;
 
@@ -20,23 +25,38 @@ export function freeRails(w) {
   }
   if (!a?.railGrip) return;
   a.railGrip = null;
-  if (a.hands === hands || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
+  if (a.hands === steady || a.hands === hands || a.hands === fasteners || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
 }
 
 // The pole is just inside a closed palm. A scaled stretcher has
 // full-size tubes and feet, even with a small patient on board.
-function hold(w, side, x, y, z, weight, twist = .76) {
-  const a = w.a, reach = w.rails ??= new Float64Array(10);
+export function hold(w, side, x, y, z, weight, twist = .76, guide = 0) {
+  const a = w.a, reach = w.rails ??= new Float64Array(18);
   if (!a.railGrip) {
     if (weight <= 0) return;
     reach[3] = reach[7] = 0;
     a.railGrip = reach;
-    a.hands = hands;
+    a.hands = guide ? fasteners : hands;
   }
   const i = side > 0 ? 0 : 4;
   reach[i] = x; reach[i + 1] = y; reach[i + 2] = z; reach[i + 3] = weight;
   reach[i ? 9 : 8] = twist;
+  reach[i ? 11 : 10] = guide;
   if (weight > 0) armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, x, y, z, twist, true);
+}
+
+// While the empty frame goes underneath, keep the palms around
+// the passenger's head. Shift to the handles only after fastening.
+export function supportHead(w, h, remaining) {
+  const f = h.a.fr, k = h.a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
+  const weight = ease(h.t / .32) * ease(remaining / .38);
+  if (!weight) return;
+  for (let hand = -1; hand <= 1; hand += 2) {
+    const side = .135 * hand * k;
+    hold(w, hand, f[45] + f[39] * .2 + c * side, f[46] + f[40] * .2 + .048 * k,
+      f[47] + f[41] * .2 - s * side, weight, .28);
+  }
+  w.a.hands = steady;
 }
 
 // Set the bag down at the head as the clinician drops to one knee.
@@ -91,7 +111,28 @@ export function reachRails(a, torso) {
     for (let k = 0; k < 3; k++)
       origin[k] = f[torso + 9 + k] + side * SH_X * f[torso + k] + SH_Y * f[torso + 3 + k] - origin[k];
     const arm = p[j], out = p[j + 1], elbow = p[j + 2], twist = p[t];
-    armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], r[i ? 9 : 8], true);
+    const guide = r[i ? 11 : 10];
+    if (guide) {
+      // A hand close to the ribs can be reached with the elbow either
+      // behind the spine or out to the side. Guide it outside the jacket.
+      root.set(origin); root[3] = a.yaw;
+      for (let k = 0; k < 3; k++)
+        elbowAt[k] = f[torso + 9 + k] + side * guide * f[torso + k] + .23 * f[torso + 3 + k] + .13 * f[torso + 6 + k];
+      // The strap belongs between the fingers. Correct the wrist for
+      // the glove's actual curl, with the upper arm free to swivel.
+      handRoot.x = root[0]; handRoot.y = root[1]; handRoot.z = root[2];
+      handRoot.scale = scale; handRoot.yaw = a.yaw;
+      let x = r[i], y = r[i+1], z = r[i+2];
+      const point = i ? 15 : 12;
+      for (let pass = 0; pass < 4; pass++) {
+        braceArm(p, side, root, scale, x, y, z, elbowAt);
+        if (pass === 3) break;
+        gloveContacts(handRoot, p, side, i ? a.rightHand : a.leftHand, pads);
+        x += r[point] - (.58 * pads[0] + .42 * pads[3]);
+        y += r[point+1] - (.58 * pads[1] + .42 * pads[4]);
+        z += r[point+2] - (.58 * pads[2] + .42 * pads[5]);
+      }
+    } else armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], r[i ? 9 : 8], true);
     p[j] = arm + weight * wrap(p[j] - arm);
     p[j+1] = out + weight * (p[j+1] - out);
     p[j+2] = elbow + weight * (p[j+2] - elbow);

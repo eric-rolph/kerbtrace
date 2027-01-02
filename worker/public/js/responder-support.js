@@ -191,7 +191,7 @@ export function supportPose(crew, w, dt, rest) {
     P[SY] += side * (.52 * returnLook + .19 * recover);
     P[HY] += side * (.98 * returnLook + .24 * recover);
     P[SB] -= .13 * returnLook + .07 * recover;
-    P[HP] += .139 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
+    P[HP] += .19 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
     meetEyes(a, returnLook > .13 && !a.lids ? peer.a : null);
   } else {
     C._look(a, 0);
@@ -201,6 +201,8 @@ export function supportPose(crew, w, dt, rest) {
     P[HY] = .04 * Math.sin(1.5 * t) + side * (.32 - .23 * answer) * follow;
     P[HP] += follow * (-.16 + .19 * phase + .035 * Math.sin(2.4 * t) - .23 * answer);
     P[SB] += .10 * phase - .06 * answer;
+    // A smaller acknowledgment after the first nod has settled.
+    P[HP] += .122 * fade((t - release - .94) / .4) * fade((release + 2.04 - t) / .7);
     meetEyes(a, follow > .12 && t < release + 3.5 ? b : null);
     const hand = -side, easeOff = release - 1.33;
     const touch = fade((Math.min(t, w.t) - 1.19) / .91) * fade((easeOff + 1.57 - t) / .99);

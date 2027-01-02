@@ -33,6 +33,7 @@ import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdS
 import { acquainted, companions, pressing } from "./spectator-witness.js";
 import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
 import { reachRails } from "./spectator-boarding.js";
+import { BANDS, buckle, beltVertex } from "./spectator-straps.js";
 import { sheetVertex } from "./spectator-sheet.js";
 import { armTo, headBalance, SCREEN, shoulderAt, wristFrame } from "./crew-space.js";
 import { filledWrap } from "./concession-food.js";
@@ -1529,6 +1530,7 @@ if (aAux.y > 5.5) vColor.xyz = color;
 // through every level of detail, including the hand-over-hand turn.
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
 else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
+  if (aAux.x == ${T_BELTS}.0) {${beltVertex}}
   // The belt and the blanket underneath it rise together at the chest.
   float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
   transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
@@ -1989,12 +1991,20 @@ function buildHandToolGeo(THREE) {
     part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
     part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
     part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
-    ...[-.42, -.92, -1.35].flatMap(z => {
-      const x = z < -1.2 ? .07 : .1, top = z < -1.2 ? .022 : .012;
+    ...BANDS.flatMap(z => {
+      const x = buckle(z), top = z < -1.2 ? .022 : .012, y = overHim(x, z) + top;
+      // Separate webbing at the buckle. Each half can come up from
+      // its own side without a triangle stretched across the gap.
+      const band = side => {
+        const end = side * .376;
+        const g = drape(THREE, .5 * Math.abs(x - end), z + .026, z - .026, 2, top, .5 * (x + end));
+        return finishGeo(THREE, g, .041, .044, .05, T_BELTS, -1, side);
+      };
       return [
-        part(drape(THREE, .376, z + .026, z - .026, 2, top), .041, .044, .05, T_BELTS),
-        part(box(THREE, .074, .018, .057, x, overHim(x, z) + top + .004, z), .18, .20, .23, T_BELTS),
-        part(box(THREE, .042, .01, .04, x, overHim(x, z) + top + .016, z), .64, .09, .046, T_BELTS),
+        band(-1), band(1),
+        finishGeo(THREE, box(THREE, .041, .011, .033, x - .029, y, z), .32, .34, .36, T_BELTS, 0, -1, y),
+        finishGeo(THREE, box(THREE, .074, .018, .057, x, y + .004, z), .18, .20, .23, T_BELTS, 0, 1, y),
+        finishGeo(THREE, box(THREE, .042, .01, .04, x, y + .016, z), .64, .09, .046, T_BELTS, 0, 1, y),
       ];
     }),
     part(cyl(THREE, 0.068, 0.082, 0.085, 12, 0, 0, 0, 1, 1.05), 0.86, 0.85, 0.80, T_COLLAR),
@@ -2079,9 +2089,9 @@ function overHim(x, z) {
   return Math.max(y, flat + .022 * Math.exp(-(((a - w) / .035) ** 2)) * Math.min(1, H / .2)) + ridges;
 }
 /** A cloth that lies on him: a blanket up to the chest, a sheet over all of him, a belt. */
-function drape(THREE, half, z0, z1, nz, up = 0) {
-  const g = new THREE.PlaneGeometry(half * 2, z0 - z1, 18, nz);
-  g.rotateX(-Math.PI / 2); g.translate(0, 0, (z0 + z1) / 2);
+function drape(THREE, half, z0, z1, nz, up = 0, x = 0) {
+  const g = new THREE.PlaneGeometry(half * 2, z0 - z1, x ? 11 : 18, nz);
+  g.rotateX(-Math.PI / 2); g.translate(x, 0, (z0 + z1) / 2);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, overHim(p.getX(i), p.getZ(i)) + up);
   g.computeVertexNormals();

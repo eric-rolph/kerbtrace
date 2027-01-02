@@ -242,10 +242,20 @@ export function holdTier(C, r, panel) {
   });
 }
 
+// As the litter comes underneath, centre its width between the front
+// seat backs and the attendant. Ease back to the aisle line once up.
+export function centreLitter(h) {
+  const r = h.row;
+  const next = .074 * ease((h.t - 1.69) / .92);
+  h.px += r.s.fx * (next - (r.shift || 0));
+  h.pz += r.s.fz * (next - (r.shift || 0));
+  r.shift = next;
+}
+
 export function rowSpot(w, who, raise) {
   const h = w.h, r = h.row, { s, i, x, feet } = r, k = h.a.scale;
   const limit = s.L / 2 - .33;
-  let walk, work, z = landing(s, i);
+  let walk, work, z = landing(s, i) + (raise ? r.shift || 0 : 0);
   if (w.seat?.calling) {
     // No need to cross a row or go down the stairs to call for help.
     walk = work = w.seat.along;
@@ -277,7 +287,7 @@ export function rowSpot(w, who, raise) {
         // or inside the turn on to the stairs.
         walk = work = lane + (Math.sign(lane - x) || feet) * 1.08;
       }
-      z += .475;
+      z += .522;
     } else if (who === "watch" && w.service && h.over) {
       // Keep the two people leaving the head in the order in which
       // they knelt. One waits until the other is up and a step away.
@@ -291,7 +301,7 @@ export function rowSpot(w, who, raise) {
       if (w.service) {
         // Step back to the bench until both carriers have passed.
         walk = work = along(s, w.a.x, w.a.z);
-        z += .484;
+        z += .49 + .48 * Math.max(0, k - .96);
       } else walk = work = x - r.exit * (1.99 + .72 * w.u);
     }
   }
@@ -542,8 +552,9 @@ export function carryRow(d, h, head, foot, dt) {
   // both pairs of hands in front even as the litter swings over the rail.
   const facing = Math.atan2((fx - tx) * s.rx + (frontZ - backZ) * s.fx,
     (fx - tx) * s.rz + (frontZ - backZ) * s.fz);
-  carrier(d, lead, r, fx, frontZ, fy(frontZ), facing + Math.PI, t > 0 ? b.first : null, dt);
-  carrier(d, tail, r, tx, backZ, fy(backZ), facing, t > 0 ? b.last : null, dt);
+  const settle = (r.shift || 0) * (1 - ease(h.t / Math.min(.86, b.time)));
+  carrier(d, lead, r, fx, frontZ + settle, fy(frontZ), facing + Math.PI, t > 0 ? b.first : null, dt);
+  carrier(d, tail, r, tx, backZ + settle, fy(backZ), facing, t > 0 ? b.last : null, dt);
   const M = head.a, B = foot.a;
   const dx = B.x - M.x, dz = B.z - M.z;
   h.yaw = Math.atan2(dx, dz);

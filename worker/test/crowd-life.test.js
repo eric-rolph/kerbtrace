@@ -7,7 +7,7 @@ import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
 import { Solids, _test as K } from "../public/js/casualties.js";
-import { gloveContacts } from "../public/js/crew-space.js";
+import { gloveContacts, shoulderAt } from "../public/js/crew-space.js";
 import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
@@ -933,6 +933,88 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(grip).toBeLessThan(.022);
     expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
     expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  // Use the hand pose actually sent to the skin. A correct wrist
+  // location can still leave a hand-width of daylight at the buckle.
+  function claspGap(a, side, point) {
+    const f = a.fr, base = new Float64Array(3), pads = new Float64Array(9);
+    shoulderAt(a.fin, side, 0, 0, 0, a.yaw, a.scale, base);
+    for (let i = 0; i < 3; ++i)
+      base[i] = f[33+i] + side * .19 * f[24+i] + .42 * f[27+i] - base[i];
+    const root = { x: base[0], y: base[1], z: base[2], yaw: a.yaw, scale: a.scale };
+    gloveContacts(root, a.fin, side, side > 0 ? a.leftHand : a.rightHand, pads);
+    for (let i = 0; i < 3; ++i) point.setComponent(i, .58 * pads[i] + .42 * pads[i+3]);
+    return point.distanceTo(new THREE.Vector3().fromArray(a.railGrip, side > 0 ? 12 : 15));
+  }
+
+  it.each([[1, .9], [1, 1.06], [-1, 1.06], [-1, .963]])("takes both ends of each strap from side %i at scale %f", (sign, stature) => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 5, 1, true, 3 * sign);
+    h.a.scale = stature;
+    const seen = [0, 0, 0], point = new THREE.Vector3(), bed = new THREE.Matrix4();
+    let worst = 0, overlap = Infinity, separation = Infinity, latched = 0, head = 0, lifted = 0;
+    const person = new Person();
+    run(cl, ctx, 117, () => {
+      if (!h.on || h.phase === K.CARRY) return false;
+      if (h.phase !== K.LOAD && h.phase !== K.RAISE) return;
+      const prop = cl._props[h.belts];
+      if (prop) {
+        bed.fromArray(cl._propArr[prop.kind], prop.idx * 16);
+        const data = cl._propKit[prop.kind].array, j = prop.idx * 4;
+        expect(point.setFromMatrixScale(bed).x).toBeCloseTo(h.a.scale, 4);
+        if (h.phase === K.RAISE) {
+          expect(data[j+2]).toBe(0);
+          lifted++;
+        } else {
+          expect(data[j+2]).toBe(1);
+          expect(data[j+1]).toBeCloseTo(h.t, 4);
+        }
+        bed.invert();
+      }
+      if (h.phase !== K.LOAD) return;
+      for (const w of C.help) {
+        if (!w.on || w.h !== h || !w.rowDuty || !w.a.posed) continue;
+        const a = w.a, r = a.railGrip;
+        if (!r || r[3] < .99 || r[7] < .99) continue;
+        if (w.rowDuty === "head") {
+          for (const i of [0, 4]) {
+            const f = h.a.fr;
+            point.fromArray(a.fr, i ? 69 : 57);
+            const dx = point.x - f[45] - .20 * f[39], dz = point.z - f[47] - .20 * f[41];
+            expect(Math.abs(Math.hypot(dx, dz) - .135 * h.a.scale)).toBeLessThan(.015);
+            expect(Math.abs(point.y - f[46] - .20 * f[40] - .048 * h.a.scale)).toBeLessThan(.018);
+          }
+          head++;
+          continue;
+        }
+        if (!r[10] || !r[11]) continue;
+        expect(prop?.active).toBeTruthy();
+        const band = w.rowDuty === "foot" ? 1 : h.t < 5.36 ? 0 : 2;
+        seen[band]++;
+        const body = readPerson(cl, a, person).C;
+        for (const j of [35, 42, 56, 63]) for (const k of [7, 14, 21, 70, 91])
+          overlap = Math.min(overlap, segSeg(body, j, body, k) - body[j+6] - body[k+6]);
+        separation = Math.min(separation, segSeg(body, 42, body, 63) - body[48] - body[69]);
+        for (const hand of [1, -1]) {
+          worst = Math.max(worst, claspGap(a, hand, point));
+          point.applyMatrix4(bed);
+          expect(Math.abs(point.z - [-1.35, -.42, -.92][band])).toBeLessThan(.075);
+          if (h.t > [5, 5.47, 6.59][band]) {
+            expect(Math.abs(point.x - (band === 0 ? .07 : .10))).toBeLessThan(.075);
+            latched++;
+          }
+        }
+      }
+    }, 1 / 30);
+    expect(Math.min(...seen)).toBeGreaterThan(27);
+    expect(latched).toBeGreaterThan(28);
+    expect(worst).toBeLessThan(.02);
+    expect(overlap).toBeGreaterThan(-.015);
+    expect(separation).toBeGreaterThan(0);
+    expect(head).toBeGreaterThan(178);
+    expect(lifted).toBeGreaterThan(86);
     cl.reset(); cl.dispose();
   });
 
