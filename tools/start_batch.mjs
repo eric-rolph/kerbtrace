@@ -2,6 +2,7 @@
 // Exercise every start in the game with the real track, simulation, driver
 // inputs, contact solver and race officials. No browser or velocity writes.
 //   node tools/start_batch.mjs --seeds 50 --json /path/to/report.json
+//   node tools/start_batch.mjs --size 22 --handover --json /path/to/handover.json
 //   node tools/start_batch.mjs --delayed --json /path/to/rejoins.json
 //   node tools/start_batch.mjs --size 22 --vacancies --json /path/to/absent.json
 import { readFileSync, writeFileSync } from "node:fs";
@@ -24,6 +25,14 @@ const modes = ["standing", "formation", "short", "rolling"];
 function course(id) {
   if (circuits.has(id)) return circuits.get(id);
   const src = new Uint8Array(readFileSync(join(root, "assets/tracks", id, "track.bin")));
+  if (values.handover) {
+    // Retain every original feature bit for the browser regression.
+    const track = { ...parseTrack(src.buffer), bytes: src };
+    const { pitLane } = buildWorldLayout(track);
+    const data = { track, pitLane, walls: buildWorldColliders(track) };
+    circuits.set(id, data);
+    return data;
+  }
   const bytes = src[4] === 3 ? src : storedTwin(id, FEATURE_SURFACE | FEATURE_CONTROLS |
     FEATURE_CAR2 | FEATURE_TYRE2 | FEATURE_TYRELIFE | DRIVELINE);
   // A stored v3 circuit can predate the launch clutch. Keep its surface,
@@ -39,7 +48,7 @@ function course(id) {
   return data;
 }
 
-async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) {
+async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, coast = null) {
   const { track, pitLane, walls } = course(id);
   const sim = await Sim.instantiate(kernel);
   sim.loadTrack(track.bytes, wet);
@@ -47,7 +56,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   if (!walls.length || registered !== walls.length) throw new Error("Missing barriers on " + id);
   if (sim.wet !== wet || sim.wetness !== Number(wet)) throw new Error("Wrong weather on " + id);
   let impacts = 0;
-  if (!(sim.features() & DRIVELINE)) throw new Error("Missing driveline on " + id);
+  if (!values.handover && !(sim.features() & DRIVELINE)) throw new Error("Missing driveline on " + id);
   let impulses = 0;
   const apply = sim.applyCarContact.bind(sim);
   sim.applyCarContact = (...args) => { ++impulses; return apply(...args); };
@@ -67,13 +76,19 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
   sim.setWear(m.moving ? .25 : r.tyreWearRate);
   let state = sim.state(), shownAt = null, leadOut = null, lightsOff = null;
   let slowest = 0, fastest = 0, maxError = 0, maxDrift = 0, falseStart = false, ticks = 0;
-  let passedBy = 0, surge = 0;
+  let passedBy = 0, surge = 0, manualTicks = 0;
   const initialHeat = [sim.brakeTemp(0), sim.tireTemp(1)];
   while (m.moving && ticks++ < 320*400) {
     if (shownAt == null && !m.joining) shownAt = m.elapsed;
     if (r.sc.on && !r.sc.lights && lightsOff == null) lightsOff = m.elapsed;
     if (r.sc.inLane && leadOut == null) leadOut = m.elapsed;
-    const u = m.controls(DT, sim, state);
+    const at = Math.round((m.elapsed - shownAt) / DT);
+    const manual = coast && shownAt !== null && at >= coast.begin && at < coast.begin + coast.duration;
+    const u = m.controls(DT, sim, state, manual ? { steer:0, throttle:0, brake:0 } : null);
+    if (manual) {
+      if (u.throttle || u.steer || u.brake || u.flags) throw Error("Follow fought the driver");
+      manualTicks++;
+    }
     // A delayed launch at the front, or a slowing car in a double row.
     // Hand back to Follow and exercise recovery through the same inputs.
     if (m.elapsed < hold) {
@@ -138,13 +153,15 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false) 
       Math.abs(m.you.actual - m.you.grid.lat) > .85 || state.speed > .35)) errors.push("box");
   const heat = [sim.brakeTemp(0), sim.tireTemp(1)];
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
-  return { id, size, absent, registered, wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  if (coast && (manualTicks !== coast.duration || Math.abs(m.you.d - m.you.target) > 4 ||
+      Math.abs(m.you.actual - m.you.lat) > 1 || state.speed < 4)) errors.push("manual handover");
+  return { id, size, absent, registered, ...(coast && { coast, manualTicks }), wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
 
 const { values } = parseArgs({ options: {
-  vacancies: { type: "boolean", default: false },
+  vacancies: { type: "boolean", default: false }, handover: { type: "boolean", default: false },
   tracks: { type: "string", default: "rot-970009,rot-916936,rot-916937,rot-916938,rot-916939,gp,club" },
   offset: { type: "string", default: "0" }, size: { type: "string", default: "8" }, seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
 } });
@@ -154,7 +171,22 @@ if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Expected a sta
 if (!Number.isSafeInteger(size) || size < 2 || size > 22) throw new Error("Expected a field of 2 to 22.");
 if (!Number.isSafeInteger(seeds) || seeds < 1) throw new Error("Expected at least one seed.");
 const report = [];
-if (values.vacancies) {
+if (values.handover) {
+  if (size !== 22 || values.vacancies || values.delayed) throw Error("Use --handover with --size 22 on its own");
+  // Hand the controls back during a chicane. Time both clicks from the
+  // moment the player actually sees the grid, in ticks at 400 Hz.
+  for (let begin = 0; begin <= 1320; begin += 120) {
+    for (const duration of [100, 310, 450, 600, 800, 1000, 1200]) {
+      const row = await drive("rot-916938", "short", 1537, 22, false, 45, 0, false, { begin, duration });
+      if (row.errors.length) {
+        console.error(JSON.stringify(row));
+        process.exitCode = 1;
+      }
+      report.push(row);
+    }
+  }
+  console.log("Manual coasts at P22", report.filter(r => !r.errors.length).length + "/" + report.length);
+} else if (values.vacancies) {
   if (size !== 22 || values.delayed) throw new Error("Use --vacancies with --size 22 on its own");
   // One, two and three missing entries. Include pole, the tail, a
   // straggler who misses the cutoff and both lanes of the final pair.

@@ -144,6 +144,54 @@ try {
           slot:r.playerGridSlot + 1, size:r.cars.length + 1, absent:r.absent?.length ?? 0, fault:h.fault?.message, ranked:i.ranked,
           guide:document.querySelector("#startGuide").innerText, level:h.input.level };
       });
+      // Observe each launch frame in the page. A screenshot can take
+      // longer to save than the message stays on screen.
+      await page.evaluate(() => {
+        // A faded gantry is translated two screens up. It still has a
+        // layout box. Check the portion painted in the player's viewport.
+        function visible(node) {
+          if (!node || !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+          const { top, bottom, left, right, width, height } = node.getBoundingClientRect();
+          return width > 0 && height > 0 && top < innerHeight && bottom > 0 && left < innerWidth && right > 0;
+        }
+        const log = window.startFrames = { overlaps: [], shown: 0, first: null, lastMessage: null, firstGap: null, done: false };
+        // Measure the actual handover on the car's clock. Saving the
+        // picture and checking the button both take wall clock time.
+        const start = __sttr.aiRace.start, controls = start.controls;
+        start.controls = function (dt, sim, state, manual) {
+          const m = log.coast;
+          if (manual) {
+            if (!m) log.coast = { begin: this.elapsed, duration: dt, speed: state.speed };
+            else m.duration += dt;
+          } else if (m && m.resume == null) {
+            m.resume = this.elapsed; m.at = this.you.d; m.speedAt = state.speed;
+            m.lateral = this.you.actual - this.you.lat;
+          }
+          return controls.call(this, dt, sim, state, manual);
+        };
+        function sample() {
+          if (log.done) { start.controls = controls; return; }
+          const game = __sttr, tick = game.info().ticks;
+          if (game.aiRace.phase === "racing" && tick > 0) {
+            const message = visible(document.querySelector("#countdown.launch.go"));
+            const gap = visible(document.querySelector("#comparison.battle-pill"));
+            if (gap) log.firstGap ??= tick;
+            if (message) {
+              log.lastMessage = tick;
+              log.shown++;
+              if (gap) log.overlaps.push(tick);
+            }
+            if (tick >= 80 && !log.first) log.first = {
+              tick, gap, message,
+              earlySplit: /[+≈]\d+\.\d/.test(document.querySelector("#rtList").innerText),
+              sector: document.querySelector("#sectorId").textContent,
+              stale: visible(document.querySelector("#sectorBanner")),
+            };
+          }
+          requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      });
       const first = await read();
       console.log(opt, "first", JSON.stringify(first));
       assert.equal(first.ranked, false);
@@ -190,7 +238,10 @@ try {
           await advanceTo(-330);
           await page.waitForTimeout(160);
           console.log(opt, "approach",JSON.stringify(await read()));
+          const approach = await read();
+          console.log(opt,"manual", JSON.stringify(await page.evaluate(() => window.startFrames.coast)));
           await shot("approach");
+          assert.ok(Math.abs(approach.error) < 12 && approach.speed > 3, "lost the field on the last approach");
           await advanceTo(mode === "formation" ? -75 : -159);
           await page.waitForTimeout(130);
           await shot("line");
@@ -236,7 +287,7 @@ try {
           if (await hints.isVisible()) assert.doesNotMatch(await hints.innerText(), /Accelerate|Restart/);
         }
       } else await pressGas(true);
-      await page.waitForFunction(() => __sttr.aiRace.phase === "racing" && __sttr.info().ticks >= 80, null, { timeout:24000 });
+      await page.waitForFunction(() => window.startFrames.first !== null, null, { timeout:24000 });
       await shot("green");
       if (mode === "standing") {
         assert.match(await page.locator("#countdown").textContent(), /go .*hold/i);
@@ -248,12 +299,19 @@ try {
         const a = gear.getBoundingClientRect(), b = speed.getBoundingClientRect();
         return parseFloat(getComputedStyle(gear).borderRightWidth) > 0 && b.x > a.right + 2 && b.width > a.width;
       }), "ambiguous gear or speed");
-      assert.doesNotMatch(await page.locator("#rtList").innerText(), /[+≈]\d+\.\d/, "gap before the line");
-      assert.equal(await page.locator("#sectorId").textContent(), "S1", "premature split");
-      assert.equal(await page.locator("#sectorBanner").isVisible(), false, "stale sector");
-      assert.equal(await page.locator("#comparison.battle-pill").isVisible(), false, "gap covers release");
       await page.waitForFunction(() => __sttr.info().ticks > 650);
       const finish = await read();
+      finish.launch = await page.evaluate(() => {
+        window.startFrames.done = true;
+        return window.startFrames;
+      });
+      const { first: release, overlaps, shown } = finish.launch;
+      assert.equal(release.earlySplit, false, "gap before the line");
+      assert.equal(release.sector, "S1", "premature split");
+      assert.equal(release.stale, false, "stale sector");
+      assert.equal(release.gap, false, "gap covers release");
+      assert.ok(shown > 0 && release.message, "missing release cue");
+      assert.deepEqual(overlaps, [], "gap covers release");
       await pressGas(false);
       finish.tyres = await wheels();
       console.log(opt, "finish", JSON.stringify(finish));
@@ -262,6 +320,10 @@ try {
       assert.equal(finish.lap, 1);
       assert.equal(finish.penalty, 0);
       assert.equal(finish.sector, "S1");
+      if (mode === "short" && !skip) {
+        assert.ok(finish.launch.coast?.duration > 0, "manual drive never reached the car");
+        assert.ok(Math.abs(finish.error) < 4, "outside the assigned row at green");
+      }
       assert.equal(finish.scene, false);
       assert.ok(finish.speed > 4 && Math.abs(finish.session - 2.5*finish.tick) < 3);
       assert.ok(!finish.fault);

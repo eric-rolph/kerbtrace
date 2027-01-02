@@ -328,12 +328,35 @@ export class RaceStart {
   // field may spend twice as long in the last turns as on a fast circuit.
   _joinPoint() {
     const r = this.race;
-    let line = -100, speed = 30;
+    // Prefer a stretch where somebody taking the controls has time
+    // to find the next bend. Measure the road under the player's row,
+    // not just under the safety car, which may be 80 m further along.
+    let line = -100, speed = 30, best = Infinity, handover;
     for (let i = 0; i < 300 && line > this.initial + 220; i++) {
       speed = Math.min(this.pace[r.idxAt(line)], speed + .31, 34);
       line -= speed * .1;
+      if (i < 249) continue;
+      const station = line - pairOffset(this.you.station);
+      const { x, z, sx, sz } = this.at(station, 0);
+      let bend = 0;
+      for (let k = 1; k <= 8; k++) {
+        const p = this.at(station + speed * .5 * k, 0);
+        bend = Math.max(bend, Math.abs((p.x - x)*sx + (p.z - z)*sz));
+      }
+      // Stay near thirty seconds on an open straight.
+      const cost = Math.max(0, bend - 1.5) + (299 - i)*.075;
+      if (cost < best) { best = cost; handover = line; }
     }
-    return line;
+    // With no clear straight, give the player time to orient before
+    // a hard turn. Ease up the whole field together on the approach.
+    const join = handover ?? line;
+    const row = join - pairOffset(this.you.station);
+    let curve = 0;
+    for (let i = 0; i <= 20; i++)
+      curve = Math.max(curve, Math.abs(r.geom.kappa[r.idxAt(row + 5*i)]));
+    this.entryPace = Math.max(12, Math.sqrt(2.5 / Math.max(.001, curve)));
+    this.entryEnd = join + 5 * this.entryPace;
+    return join;
   }
 
   get joining() {
@@ -364,6 +387,9 @@ export class RaceStart {
   _pace(dt) {
     const r = this.race, remaining = this.pole - this.front;
     let cap = this.pace[r.idxAt(wrap(this.front, this.length))];
+    if (this.mode === "short" && this.front < this.entryEnd) {
+      cap = Math.min(cap, Math.sqrt(this.entryPace**2 + 6*Math.max(0, this.joinAt - this.front)));
+    }
     if (this.mode !== "short" && this.front < -this.length + this.pole + FILE*this.rows.at(-1).station)
       cap = Math.min(cap, r.pitLane?.speedLimitMps ?? 20);
     if (this.rolling) {
