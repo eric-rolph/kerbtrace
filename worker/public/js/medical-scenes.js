@@ -1336,17 +1336,8 @@ function away(S, k) {
       p.hand(s > 0 ? R : L, walkingHold(S, i, false), 0, "CRADLE", 0.58)
         .hand(s > 0 ? L : R, walkingHold(S, i, true), 0, "CRADLE", 0.72);
     }
-    if (hurt >= 0) {
-      const s = hurt ? -1 : 1, g = m.gait[S._i(hurt)];
-      S.dFoot(hurt, AT.PELVIS, [s * 0.10, -0.70, -0.26], 0, 0, { pitch: 0.75, knee: [s * 0.1, 0.1, 1] });
-      // The raised boot follows the pelvis, but the gait solver still uses
-      // both ground heights to limit the hips. Never leave it at the height
-      // of the first footprint when the group walks uphill.
-      S.every(() => {
-        g.u = 1; g.x = g.tx = m.x; g.y = m.y; g.z = g.tz = m.z;
-        g.pitch = 0; g.since = 9;
-      });
-    }
+    // He puts the hurt foot down with little weight on it, in a short step, while the two carry him over it, and is quickly off it again.
+    if (hurt >= 0) m.limp = S._i(hurt) + 1;
     if (k.dizzy) { m.tilt.to(0.12 * side, 0); S.every((t) => { m.side.v = 0.07 * Math.sin(t * 1.9) * side; }); S.dLook(AT.SELF, 0, 0.3, 2.2, 3); }
   } else {
     const s = bad === 0 ? -1 : 1, q = s > 0 ? A : B, r = s > 0 ? B : A;
@@ -1420,7 +1411,7 @@ function away(S, k) {
       if (h.on && (h.shape === "CRADLE" || h.shape === "ELBOW")) supportPalm(a, torso, S._i(i), S.world(h.at[0], h.at[1], h.at[2]));
     }
   };
-  return { d: d + 3.9, support, see: [watch(S)], end: [0, 1.2, far - 0.2], cams: [
+  return { upright: true, d: d + 3.9, support, see: [watch(S)], end: [0, 1.2, far - 0.2], cams: [
     { from: [1.9, 1.85, far + 6.4], at, fov: 23 }, { from: [-2.1, 1.85, far + 6.2], at, fov: 23 }, { from: [6.4, 1.9, far * 0.55 + 2.5], at, fov: 25 }, { from: [-6.4, 1.9, far * 0.55 + 2.5], at, fov: 25 } ] };
 }
 /** On his feet, but bent double, hands on his knees; somebody has a hand on his back and nobody hurries him. */

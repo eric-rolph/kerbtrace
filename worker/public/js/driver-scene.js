@@ -851,6 +851,16 @@ class Actor {
     const held = this.fig.car && !this.info.fixed ? this.o.held?.(this.slot) : null;
     if (held) this.fig.back.compose(held.P, held.Q, this.model.scale).invert(); // he was posed in the car as the crews hold it, and it is drawn there
     this.fig.mesh.visible = true;
+    this._drawWheel();
+  }
+  /** Somebody else has one of his things in his hand: at place p of the world, turned by q, in this very picture. */
+  carried(name, p, q) {
+    this.m.show(name, AT.WORLD, p, q);
+    if (!this.fig || !this.on) return;
+    this.fig.again(this.m, name);
+    if (name === "wheel") this._drawWheel();
+  }
+  _drawWheel() {
     const W = this.ownWheel, w = this.m.props.wheel;
     // This mesh replaces the figure's wheel. It also leaves the shot
     // when a marshal walks it away from the car.

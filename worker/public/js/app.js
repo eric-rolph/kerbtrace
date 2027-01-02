@@ -21,6 +21,7 @@ import { leaveTyreMarks, RivalTyres } from "./tyre-marks.js";
 import { brakeReference } from "./brake-reference.js";
 import { parseTrack, buildTrackSections, buildReferenceLine, referenceLineMaterial, smoothedCurvature, Minimap, fnv1a64 } from "./track.js";
 import { setupBrakePreview } from "./brake-preview.js";
+import { Park } from "./park.js";
 import { Input, canChangeDirection, quantize, quantizeOnline, RIM_LOCK_DEG, wheelLockDeg, OPTIMAL_MANUAL_SHIFT_RPM, OPTIMAL_BOOST_SHIFT_RPM } from "./input.js";
 import { DriverFeedback } from "./pedal-guard.js";
 import { travelSlip, WheelContact } from "./wheel-contact.js";
@@ -5168,7 +5169,14 @@ $("testBalance").onclick = async () => {
   }
 };
 
+/** Two quick presses of the space bar: the car stays where it is until the throttle is pressed. */
+const park = new Park();
+input.onHandbrakeKey = (down, at) => park.key(down, at);
+function sayParked() {
+  setStatus(park.on ? `Parked. ${input.bindings.label("gas")} to drive on` : "");
+}
 async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exercise = null, keepAiRace = false, trial = null } = {}) {
+  park.reset();
   closeFinishFilm();
   if (trial && trial !== balanceTest) return;
   balanceEpoch++;
@@ -5832,7 +5840,12 @@ function endFormation(m, skip = false) {
   goLightUntil = performance.now() + 1150;
 }
 
-async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = false } = {}) {
+/** What the loading picture would open onto is the start screen's car. It waits until the cars stand or roll where the race begins. */
+async function startAIRace(options) {
+  const covered = loadMeter.hold();
+  try { await setUpRace(options); } finally { if (covered) void loadMeter.release(); }
+}
+async function setUpRace({ qualifyingLapMs = null, kept = null, weekendRace = false } = {}) {
   if (graphicsLost || config.open || stagingGrid || placingField || balanceTest) return;
   const weekendGrid = weekendRace || (weekend.racing && !kept) ? weekend.start() : null; // the grid of a weekend, also when it is started again
   if (!weekendGrid) weekend.racing = null;
@@ -5931,10 +5944,17 @@ async function placeField(gridResp, kept, qualifyingLapMs, weekendGrid) {
     $("countdown").style.display = "none";
     syncStartGantry(0);
     ambience.userData.setStartLights?.(0, false);
-    while (m.joining) {
-      prev = curr = m.runUp(sim, curr, 800);
-      if (m.joining) await new Promise(resolve => setTimeout(resolve, 0));
-    }
+    // The car is put down a hand's breadth above the road. In a start that rolls at once everybody would see it drop and shake
+    for (let i = 0; i < 300; i++) sim.step(0, 0, 65535, 0);
+    prev = curr = sim.state();
+    // Half a minute of driving in less than a second: the picture stands still meanwhile, or cars and camera fly about
+    warming = true;
+    try {
+      while (m.joining) {
+        prev = curr = m.runUp(sim, curr, 800);
+        if (m.joining) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } finally { warming = false; }
     snapCamera = true;
   }
   // Register AI car meshes into live PaintProbe before compile -> rich reflections & zero mid-drive WebGL hitches!
@@ -6573,6 +6593,7 @@ online = onlineRoom({
     const raw = input.sampleOnline(dt, curr, at, latest);
     if (after.out.cut || carGivenUp) letGo(raw);
     lastInputSource = raw.source ?? "keyboard";
+    if (park.apply(raw, curr.speed, performance.now())) sayParked();
     return quantizeOnline(raw);
   },
 });
@@ -10386,6 +10407,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       raw = inputOverride(curr);
     } else {
       raw = input.sample(DT_MS / 1000, curr, frameEndMs - acc);
+      if (!forming && !drill && park.apply(raw, curr.speed, frameEndMs - acc)) sayParked();
     }
     if (drill?.mark) easeSteering(drill.mark, raw, ticks.length);
     if (forming) {
@@ -13825,7 +13847,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     const ready = !viewer && !idle && canChangeDirection(gearNow, curr.speed, lastThrottle);
     if (!viewer) input.touch.direction(reverse, ready);
     gearEl.classList.toggle("reverse", reverse);
-    const gearTxt = gearLabel(gearNow);
+    const gearTxt = park.on && !viewer && !idle ? "P" : gearLabel(gearNow);
     if (gearEl.textContent !== gearTxt) {
       const hadGear = gearEl.textContent !== "";
       gearEl.textContent = gearTxt;
