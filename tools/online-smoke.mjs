@@ -595,6 +595,7 @@ try {
       await page.locator("#onlineConnectRelay").click();
     });
   } else {
+    await host.locator("#onlineDuel > summary").click();
     await host.locator("#onlineCreate").click();
     await passCode(host, guest);
     await picture(host, "invitation");

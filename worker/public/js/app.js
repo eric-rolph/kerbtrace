@@ -6426,6 +6426,25 @@ function selectTeamLivery(teamId) {
   return activeTeamLivery;
 }
 
+// The paint shop opens over the car and stays open while the car is turned. Esc, Drive and another page close it.
+function paintShop(open) {
+  $("liveryPicker").hidden = !open;
+  $("paintBtn").setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("painting", open);
+}
+// The rules open below the last row: bring them into view where the page scrolls.
+$("rcMore")?.addEventListener("toggle", (e) => { if (e.target.open) e.target.querySelector("summary").scrollIntoView({ block: "start" }); });
+if ($("paintBtn")) {
+  $("paintBtn").onclick = () => paintShop($("liveryPicker").hidden);
+  $("paintDone").onclick = () => { paintShop(false); $("paintBtn").focus(); };
+  addEventListener("keydown", (e) => {
+    if (e.code !== "Escape" || $("liveryPicker").hidden || document.querySelector("dialog[open]")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    paintShop(false); $("paintBtn").focus();
+  }, true);
+  for (const el of document.querySelectorAll("#grid nav button, #drive, .tools button")) el.addEventListener("click", () => paintShop(false), true);
+}
+
 if ($("liverySwatches")) {
   const wrap = $("liverySwatches");
   wrap.innerHTML = "";

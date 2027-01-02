@@ -53,7 +53,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
   }
   let pinned = false;
   const localHint = el("Local").textContent;
-  const describeGrid = () => { practice.textContent = el("Bots").checked ? "Race 3 AI" : "Race AI"; };
+  const describeGrid = () => { practice.lastElementChild.textContent = el("Bots").checked ? "Alone, against three AI drivers" : "Alone, against an AI driver"; };
   el("Bots").onchange = describeGrid;
   let link, race, busy = false, preparing = false;
   if (replayOnly) {
@@ -507,7 +507,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
         if (quick) {
           clearDuel();
           busy = false;
-          el("Title").textContent = "Direct duel";
+          el("Title").textContent = "Duel with a friend";
         }
         race = new OnlineRace({ event, seat: assignedSeat, cars: el("Bots").checked ? 4 : 2,
           laps: three.checked ? 3 : 1, relayed: l.relayed, send: p => l.send(p), change, sample });
@@ -524,7 +524,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     if (invite) el("Stun").checked = el("DuelStun").checked;
     const l = connect(invite ? 1 : 0, true);
     busy = true;
-    el("Title").textContent = "Direct duel";
+    el("Title").textContent = "Duel with a friend";
     el("Pair").hidden = relay.hidden = true;
     controls();
     status(invite ? "Checking your invitation…" : "Creating a private link…");

@@ -51,14 +51,16 @@ for (const size of sizes) {
   };
   const click = (sel) => page.evaluate((s) => document.querySelector(s)?.click(), sel), shut = () => page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
   await click("#trialTab"); await shot("home");
+  await click("#paintBtn"); await shot("paint"); await click("#paintBtn");
   await click("#raceTab"); await shot("race");
   await page.evaluate(() => { document.getElementById("rcMore").open = true; }); await shot("race-rules");
   await page.evaluate(() => { document.getElementById("rcMore").open = false; });
   await click("#boardTab"); await shot("standings");
   await click("#practiceTab"); await shot("practice");
-  await click("#raceTab"); await click("#champTab"); await shot("championship"); await shut();
+  await click("#raceTab"); await click("#champTab"); await shot("championship");
+  await page.evaluate(() => [...document.querySelectorAll("#championship .primary")].at(-1)?.click()); await shot("season"); await shut();
   await click("#pickCircuit"); await shot("circuits"); await shut();
-  await click("#onlineTab"); await shot("online"); await shut();
+  await click("#onlineTab"); await shot("online"); await click("#onlineMulti summary"); await shot("online-room"); await click("#onlineDuel summary"); await shot("online-duel"); await shut();
   await click("#btnSetup");
   for (const tab of ["display", "assists", "sound", "rig", "feedback"]) { await click(`#${tab}Tab`); await shot("setup-" + tab); }
   await shut();

@@ -34,6 +34,7 @@
                src: url("vendor/fonts/barlow-condensed-latin-800-italic.woff2") format("woff2"); }
 </style>
 <link rel="stylesheet" href="session.css">
+<link rel="stylesheet" href="kerb.css">
 <link rel="modulepreload" href="js/load-meter.js">
 <link rel="modulepreload" href="js/app.js">
 <link rel="modulepreload" href="js/car.js">
@@ -159,14 +160,14 @@
   </section>
   <section id="event">
     <div id="circuitChoices">
-    <div class="eyeline"><svg class="icon"><use href="#flag"/></svg><span id="series">3-day circuit</span>
-      <button id="newCircuit" hidden>Load the new circuit</button>
-      <button id="pickCircuit" hidden>Circuits <svg class="icon"><use href="#next"/></svg></button>
-      <button id="watchGuide" hidden><svg viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 1v12l10-6z"/></svg>Watch guide lap</button>
-    </div>
     <h1 id="trackName"></h1>
-    <div id="stats"><span id="distance"></span><span id="turns"></span><span id="gates"></span>
-      <button id="pickTurn" hidden>Practise a turn <svg class="icon"><use href="#next"/></svg></button></div>
+    <div id="stats"><span id="series">3-day circuit</span><span id="distance"></span><span id="turns"></span><span id="gates"></span></div>
+    <div class="eyeline">
+      <button id="newCircuit" hidden>Load the new circuit</button>
+      <button id="pickCircuit" hidden>Change circuit</button>
+      <button id="watchGuide" hidden><svg viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 1v12l10-6z"/></svg>Watch guide lap</button>
+      <button id="pickTurn" hidden>Practise a turn <svg class="icon"><use href="#next"/></svg></button>
+    </div>
     <div id="today">
     <svg id="layout" viewBox="0 0 255 164" role="img" aria-label="Circuit layout and split points">
       <path id="courseBed"/><path id="course"/><path id="firstSector"/><g id="markers"></g>
@@ -179,17 +180,6 @@
       <p id="todo"></p>
       <button id="dayTurn" type="button" hidden></button>
     </div>
-    </div>
-    <div id="liveryPicker" aria-label="Team livery">
-      <div class="lvHead" hidden>
-        <b id="liveryName">Rossavel Racing #27</b>
-        <span id="liveryTagline" class="lvMeta">Rossavel</span>
-      </div>
-      <div id="liverySwatches" class="lvSwatches" role="group" aria-label="Team livery"></div>
-      <div id="paintRow" role="group" aria-label="Paint of your car">
-        <select id="paint-design" aria-label="Design"></select><select id="paint-colours" aria-label="Colours"></select><select id="paint-finish" aria-label="Finish"></select>
-        <button id="paintRandom" type="button">Surprise me</button><button id="paintTeam" type="button" hidden>Team paint</button>
-      </div>
     </div>
     <div id="pbLine"><svg class="icon"><use href="#clock"/></svg>Best <b id="gridBest">—</b><button id="watchBest" hidden>Watch</button></div>
     <div id="rivalLine" hidden>Ghost <b id="rivalName"></b><button id="clearRival" aria-label="Switch back to personal best ghost">Clear</button></div>
@@ -356,7 +346,20 @@
   <div id="vehicle">
     <span class="orbitHint" title="Drag car to orbit"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M10 4C-4 6-1 15 14 15s18-9 4-11M10 11l5 4-5 4"/></svg></span>
     <span class="number" id="carNumBadge">27</span><div><b id="carTeamBadge">Rossavel Racing</b><small>AR-01</small></div>
+    <button id="paintBtn" type="button" aria-expanded="false" aria-controls="liveryPicker">Paint</button>
     <div class="switch"><button id="prev" aria-label="Previous car angle"><svg class="icon"><use href="#next"/></svg></button><span class="camPips" id="camPips" aria-hidden="true"><i class="on"></i><i></i><i></i></span><button id="nextAngle" aria-label="Next car angle"><svg class="icon"><use href="#next"/></svg></button></div>
+  </div>
+  <div id="liveryPicker" role="group" aria-label="Team and paint" hidden>
+    <div class="lvHead">
+      <b id="liveryName">Rossavel Racing #27</b>
+      <span id="liveryTagline" class="lvMeta">Rossavel</span>
+    </div>
+    <div id="liverySwatches" class="lvSwatches" role="group" aria-label="Team livery"></div>
+    <div id="paintRow" role="group" aria-label="Paint of your car">
+      <select id="paint-design" aria-label="Design"></select><select id="paint-colours" aria-label="Colours"></select><select id="paint-finish" aria-label="Finish"></select>
+      <button id="paintRandom" type="button">Surprise me</button><button id="paintTeam" type="button" hidden>Team paint</button>
+      <button id="paintDone" type="button">Done</button>
+    </div>
   </div>
   <div id="howTo" hidden></div>
   <footer>
@@ -748,8 +751,8 @@
     <small id="onlineRuleHint"></small>
   </section>
   <div id="onlinePair">
-    <details id="onlineMulti" open>
-      <summary>Room (up to 8 drivers)</summary>
+    <details id="onlineMulti" name="onlineWay" open>
+      <summary><b>Race in a room</b><span>Up to eight drivers, your rules</span></summary>
       <small id="onlineRoomHelp">Send a link, show a QR code or share the six-character code. The host chooses the rules and who joins.</small>
       <small id="onlineRoomConfirm">The host will see your name and can let you in. Check the code with your friend before joining.</small>
       <label for="onlineDriverName">Your name</label>
@@ -761,17 +764,19 @@
       </div>
     </details>
     <div id="onlineFirst">
-      <small class="netSectionLabel">Direct duel</small>
+      <details id="onlineDuel" name="onlineWay">
+      <summary><b>Duel</b><span>You and one friend, straight from device to device</span></summary>
       <label class="netDiscovery netChoice"><input type="checkbox" id="onlineBots"> Add two AI drivers</label>
-      <label class="netDiscovery"><input type="checkbox" id="onlineThree"> 3 laps (no relay)</label>
-      <label class="netDiscovery"><input type="checkbox" id="onlineStun" checked> Find internet routes (STUN)</label>
+      <label class="netDiscovery"><input type="checkbox" id="onlineThree"> Three laps</label>
+      <label class="netDiscovery"><input type="checkbox" id="onlineStun" checked> My friend is on another network</label>
       <small id="onlinePrivateHint">Share codes privately. Your friend may see your IP address.</small>
       <div class="netStarts">
         <button id="onlineDuelCreate" type="button" class="primary" hidden>Create duel link</button>
         <button id="onlineCreate" type="button" class="primary">Create invite</button>
-        <button id="onlinePractice" type="button" title="Practise the same start offline">Race AI</button>
       </div>
-      <button id="onlineManual" type="button" aria-expanded="false" aria-controls="onlineReceiver onlineCreate" hidden>Use manual codes / offline LAN</button>
+      <button id="onlineManual" type="button" aria-expanded="false" aria-controls="onlineReceiver onlineCreate" hidden>Connect with codes, without the server</button>
+      </details>
+      <button id="onlinePractice" type="button"><b>Practise the start</b><span>Alone, against an AI driver</span></button>
     </div>
     <div id="onlineSender" hidden>
       <label for="onlineOut" id="onlineOutLabel">Send your invite</label>
@@ -799,7 +804,7 @@
   <div id="onlineDuelPreview" hidden>
     <p>Join a direct race with a friend you trust.</p>
     <small>Kerbtrace passes the connection details between you. The race runs directly between your devices. Your friend may see your IP address.</small>
-    <label class="netDiscovery"><input type="checkbox" id="onlineDuelStun" checked> Find internet routes (STUN)</label>
+    <label class="netDiscovery"><input type="checkbox" id="onlineDuelStun" checked> My friend is on another network</label>
     <div class="netStarts"><button type="button" class="primary" id="onlineDuelJoin">Join duel</button></div>
   </div>
   <details id="onlineRelay" hidden>
