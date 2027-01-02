@@ -173,6 +173,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   // The table is offset 20 cm from the centre of the truck. Its
   // guides run to the stop at the far end of the patient compartment.
   const along = start + (-1.60 - start) * slide;
+  b.along = along;
   const flat = Math.cos(v.roll), roll = Math.sin(v.roll);
   const slope = Math.sin(v.pitch), level = Math.cos(v.pitch);
   const dx = -.2 * flat - 1.065 * roll, up = -.2 * roll + 1.065 * flat;

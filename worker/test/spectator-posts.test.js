@@ -3,7 +3,9 @@ import { EnclosurePosts, lanesOverlap } from "../public/js/spectator-posts.js";
 import { PublicResponse } from "../public/js/spectator-response.js";
 import * as THREE from "../public/vendor/three.module.js";
 import { vehicleGeometry } from "../public/js/rescue-models.js";
-import { numberedAmbulance } from "../public/js/spectator-ambulance.js";
+import { bodyCapsules, gloveContacts } from "../public/js/crew-space.js";
+import { HANDS } from "../public/js/crew-figures.js";
+import { numberedAmbulance, receive } from "../public/js/spectator-ambulance.js";
 import { STATE } from "../public/js/injury.js";
 
 function road(x0, z0, yaw = 0) {
@@ -22,7 +24,36 @@ function waiting() {
   return { posts, v, response, crowd };
 }
 
-describe("public ambulance identity", () => {
+describe("public ambulance crew and identity", () => {
+  it.each([.91, .96, 1, 1.07])("receives a stretcher at scale %f without leaning through the cabinet", scale => {
+    const P = new Float64Array(20), body = new Float64Array(7 * 16), hand = new Float64Array(9);
+    const h = { t: 0, boarding: { along: -1.6 }, a: { scale } };
+    const v = { owner: h, door: 1 };
+    const seat = { x: .08, y: .64, z: .366, yaw: Math.PI, scale: 1 };
+    let frames = 0, gap = Infinity, miss = 0, low = Infinity, high = -Infinity;
+    for (let j = 0; j <= 660; j++) {
+      h.t = j / 60;
+      const takes = receive(P, v, h.t, .28);
+      bodyCapsules(P, seat.x, seat.y, seat.z, seat.yaw, 1, body);
+      for (let i = 7 * 7; i < 10 * 7; i += 7)
+        gap = Math.min(gap, .52 - Math.max(body[i], body[i+3]) - body[i+6]);
+      if (takes && h.t >= 6.5) {
+        gloveContacts(seat, P, 1, HANDS.GRIP, hand);
+        // The palm pad should meet the 18 mm tube. Along the tube
+        // it can slide as far as its end at 1.31 times body scale.
+        miss = Math.max(miss, Math.hypot(hand[0] + .2 - .27 * scale,
+          hand[1] - 1.045, Math.max(0, Math.abs(hand[2] + 1.6) - 1.31 * scale)));
+        low = Math.min(low, body[1]);
+        frames++;
+      }
+      if (h.t > 8.5 && h.t < 9.6) high = Math.max(high, body[1]);
+    }
+    expect(frames).toBeGreaterThan(40);
+    expect(gap).toBeGreaterThan(.03);
+    expect(miss).toBeLessThan(.032);
+    expect(high - low).toBeGreaterThan(.19);
+  });
+
   it("matches the cab, roof and both plates without altering the circuit ambulance", () => {
     const base = vehicleGeometry("ambulance", { skinned: true });
     const { position, uv } = base.attributes, before = uv.array.slice();

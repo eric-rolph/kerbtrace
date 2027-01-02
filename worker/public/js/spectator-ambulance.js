@@ -3,9 +3,9 @@
 import { HANDS, crewLook } from "./crew-figures.js";
 import { RescueRiders, SEATED } from "./rescue-riders.js";
 import { CODE } from "./fleet-kit.js";
-import { CH } from "./crew-space.js";
+import { armTo, BODY, CH } from "./crew-space.js";
 
-const { SB, SY, HP, HY, HL, HR, KL, KR } = CH;
+const { SB, SY, HP, HY, HL, HR, KL, KR, HA, BOB } = CH;
 // Every "1" on the ambulance is the unit digit on its roof, both
 // cab doors and the two plates. All ten digits in the fleet atlas
 // have the same advance. Keep the rest of the track unit's buffers.
@@ -38,10 +38,10 @@ export function furniture(T, mesh) {
       rgb.push(tint.r, tint.g, tint.b);
     }
   };
-  box(.08, .80, .48, .20, .32, .25, 0xb6c4c6);
-  box(.08, .96, .44, .46, .10, .395, 0x345474);
-  box(.08, 1.318, .664, .46, .75, .09, 0x345474);
-  box(.08, 1.743, .669, .295, .193, .095, 0x253e5a);
+  box(.08, .80, .38, .20, .32, .25, 0xb6c4c6);
+  box(.08, .96, .34, .46, .10, .395, 0x345474);
+  box(.08, 1.318, .564, .46, .75, .09, 0x345474);
+  box(.08, 1.743, .569, .295, .193, .095, 0x253e5a);
   g.dispose();
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
@@ -55,16 +55,52 @@ export function furniture(T, mesh) {
   return fixture;
 }
 
+const chairZ = .366, rest = SEATED.ambulance[1].slice();
+rest[CH.LA] = .13; rest[CH.RA] = .11;
+// Keep the same ankle and hip heights as the seat frame when
+// solving the hands. The heel rests on the step at .64 m.
+rest[HL] = rest[HR] = 1.54;
+rest[KL] = rest[KR] = 1.72;
+rest[BOB] = 1.145 - .64 - BODY.HIP_H - Math.cos(rest[HA]) *
+  (BODY.THIGH * Math.cos(rest[HL]) + BODY.SHIN * Math.cos(rest[HL] - rest[KL]));
+function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+
+// The rear attendant sits facing the doors. Brace the right hand on
+// the knee, take the near end of the rail as the transfer locks in,
+// then look up at the outside crew before turning back to the patient.
+// All targets are in the sprung body frame, so bank cancels out.
+export function receive(P, v, time, seed) {
+  P.set(rest);
+  const h = v.owner, b = h?.boarding;
+  const t = b ? h.t : 0, watch = v.door;
+  const reach = ease((t - 3.76) / 2.28) * (1 - ease((t - 7.36) / 1.28));
+  const lookUp = ease((t - 7.84) / .87) * (1 - ease((t - 9.61) / .88));
+  const nod = ease((t - 8.78) / .31) * (1 - ease((t - 9.09) / .39));
+  const ready = ease((t - 2.76) / 1.73) * (1 - ease((t - 8.45) / 2));
+  P[SB] = -.075 + .16 * watch + .97 * reach + .007 * Math.sin(1.9 * time + seed);
+  P[SY] = .095 * watch - .155 * reach;
+  P[HP] = .255 + .13 * watch - .49 * reach - .35 * lookUp + .23 * nod + .04 * Math.sin(1.5 * time + seed);
+  P[HY] = .23 + .13 * Math.sin(time * .71 + seed) - .17 * reach - .24 * lookUp;
+  if (ready > 0) {
+    const k = h.a.scale;
+    // Stop short of the incoming bar until it comes within reach.
+    const z = Math.max(-.47, b.along + 1.25 * k);
+    armTo(P, 1, .08, .64, chairZ, Math.PI, 1, -.216 + .27 * k, 1.071 + .26 * (1 - reach), z, 1.12, true);
+    armTo(P, -1, .08, .64, chairZ, Math.PI, 1, .215, 1.194, .005, .69, true);
+    for (let j = CH.LR; j <= CH.RE; j++) P[j] = rest[j] + (P[j] - rest[j]) * ready;
+    P[CH.LT] = rest[CH.LT] + (P[CH.LT] - rest[CH.LT]) * ready;
+    P[CH.RT] = rest[CH.RT] + (P[CH.RT] - rest[CH.RT]) * ready;
+  }
+  return t > 6.21 && t < 7.47;
+}
+
 export class AmbulanceCrew {
   constructor(crowd, count) {
     this.crowd = crowd;
     this.cab = new RescueRiders(crowd, count);
     this.attendant = new Int16Array(count).fill(-1);
     this.frames = new Float64Array(24);
-    this.pose = new Float64Array(SEATED.ambulance[1]);
-    // Feet under the knees, on the floor ahead of the table stop.
-    this.pose[HL] = this.pose[HR] = 1.49;
-    this.pose[KL] = this.pose[KR] = 1.66;
+    this.pose = new Float64Array(rest.length);
   }
 
   clear(v) {
@@ -100,14 +136,10 @@ export class AmbulanceCrew {
     const e = origin.elements, f = this.frames, P = this.pose;
     for (let j = 0; j < 3; j++) {
       f[j] = -e[j]; f[6+j] = -e[8+j]; f[3+j] = f[15+j] = e[4+j];
-      f[9+j] = e[12+j] + .08 * e[j] + 1.145 * e[4+j] + .465 * e[8+j];
+      f[9+j] = e[12+j] + .08 * e[j] + 1.145 * e[4+j] + chairZ * e[8+j];
       f[21+j] = e[12+j] + .64 * e[4+j];
     }
-    const receive = v.door;
-    P[SB] = -.075 + .16 * receive + .007 * Math.sin(1.9 * time + i);
-    P[SY] = .095 * receive;
-    P[HP] = .255 + .13 * receive + .04 * Math.sin(1.5 * time + seed);
-    P[HY] = .19 + .16 * Math.sin(time * .71 + i);
-    F.pose(row, f, 0, 12, P, HANDS.LOOSE, HANDS.LOOSE, .11, .11, dt);
+    const hold = receive(P, v, time, seed);
+    F.pose(row, f, 0, 12, P, hold ? HANDS.GRIP : HANDS.LOOSE, HANDS.LOOSE, .11, .11, dt);
   }
 }

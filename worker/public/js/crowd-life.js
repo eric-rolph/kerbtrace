@@ -1513,10 +1513,13 @@ if (iTrim.w < -0.5 || (aAux.x > 1.5 && iTrim.w < 0.5)) transformed = vec3(0.0);
 // Prop meshes with several shapes: iKit = (shape, phase, swing, aux). Motion classes: 1 cloth, 2 and 3 legs in
 // opposite step (about the x axis at height z, depth w), 4 tail, 5 head turned by aux,
 // 6 fixed colour, 7 filling eaten along the bitten edge, 8 ink revealed by the pen.
+// -1 is stationary fabric. It shares a draw with polished tools and rails.
 const KIT_VERTEX_PARS = `attribute vec4 aAux;
 attribute vec4 iKit;
+varying float vFabric;
 `;
-const KIT_COLOR = `if (aAux.y > 5.5) vColor.xyz = color;
+const KIT_COLOR = `vFabric = step(0.5, -aAux.y);
+if (aAux.y > 5.5) vColor.xyz = color;
 `;
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5) transformed = vec3(0.0);
 else if (aAux.y > 8.5) {
@@ -1891,7 +1894,8 @@ function signatureInk(THREE) {
 }
 
 function buildHandToolGeo(THREE) {
-  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind, kind === T_SCREEN ? 9 : 0);
+  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind,
+    kind === T_SCREEN ? 9 : kind === T_COVER || kind === T_SHEET || kind === T_CLOTH ? -1 : 0);
   const tiltX = (g, a) => { g.rotateX(a); return g; };
   return mergeGeos(THREE, [
     // Broom: handle along +y from the lower hand, head about 0.95 m below it
@@ -1951,7 +1955,7 @@ function buildHandToolGeo(THREE) {
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
     part(drape(THREE, .375, .126, -1.93, 39), .80, .81, .80, T_SHEET),
-    part(drape(THREE, .37, .126, -1.437, 30), .5, .54, .57, T_COVER),
+    part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
     part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
     part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
     ...[-.42, -.92, -1.35].flatMap(z => {
@@ -2019,10 +2023,10 @@ function both(THREE, g) {
 // The close spectator model has wider trousers and shoes than the
 // background figure. Leave room for both and taper below the ankles.
 const OVER_HIM = [
-  [.126, .008, .10, .215, 0], [.082, .26, .11, .219, .046],
-  [.028, .37, .11, .229, .071], [-.045, .354, .11, .232, .078],
-  [-.10, .282, .104, .23, .059], [-.18, .256, .103, .225, .049],
-  [-.31, .254, .101, .222, .054], [-.48, .265, .101, .238, .058],
+  [.126, .008, .10, .216, 0], [.095, .212, .11, .229, .052],
+  [.061, .322, .11, .245, .064], [.018, .37, .11, .252, .06],
+  [-.053, .36, .11, .256, .075], [-.15, .306, .103, .25, .059],
+  [-.31, .262, .101, .242, .047], [-.48, .265, .101, .238, .058],
   [-.62, .265, .10, .303, .05], [-.76, .28, .10, .343, .03],
   [-.86, .29, .09, .35, .006], [-.96, .302, .09, .35, 0],
   [-1.10, .302, .09, .35, 0], [-1.26, .304, .10, .348, 0],
@@ -2036,7 +2040,12 @@ function overHim(x, z) {
   const H = at(1), c = at(2), w = at(3), a = Math.abs(x), out = Math.min(1, Math.max(0, (a - 0.30) / 0.07));
   const y = a < c ? H - at(4) * (1 - (a / c) ** 2) ** 1.4 : a < w ? H * Math.sqrt(1 - ((a - c) / (w - c)) ** 2.4) : 0, flat = 0.014 - 0.085 * out * out * (3 - 2 * out); // tucked in at the edge
   const fold = Math.sin(z * 27 + x * 11) * Math.sin(z * 9 - x * 23) + 0.6 * Math.sin(x * 58 + z * 19) + 0.5 * Math.sin(z * 47 - x * 17);
-  return Math.max(y, flat + 0.022 * Math.exp(-(((a - w) / 0.035) ** 2)) * Math.min(1, H / 0.2)) + 0.0055 * fold;
+  // Loose fabric gathers between the straps. Use the very same
+  // ridges under each band, including the folded top edge.
+  const slack = Math.min(1, 9 * Math.min(Math.abs(z + .42), Math.abs(z + .92), Math.abs(z + 1.35)));
+  const tuck = Math.cos(32 * z + 4 * Math.sin(10 * x) + 1.5 * Math.sin(12 * z - 9 * x));
+  const ridges = (.005 + .005 * slack) * fold + .016 * slack * Math.max(tuck, 0) ** 2;
+  return Math.max(y, flat + .022 * Math.exp(-(((a - w) / .035) ** 2)) * Math.min(1, H / .2)) + ridges;
 }
 /** A cloth that lies on him: a blanket up to the chest, a sheet over all of him, a belt. */
 function drape(THREE, half, z0, z1, nz, up = 0) {
@@ -2273,11 +2282,17 @@ export class CrowdLife {
             ? "\nvec3 palmPosition = position;\nif (aAux.y > 0.5) posePalm(palmPosition, objectNormal);\n" : ""))
           .replace("#include <color_vertex>", "#include <color_vertex>\n" + color)
           .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + vertex);
+        if (pars === KIT_VERTEX_PARS && typeof shader.fragmentShader === "string") {
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying float vFabric;")
+            .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .94, vFabric);")
+            .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - vFabric;");
+        }
       };
       return m;
     };
     this._bodyMat = mkMat("ApexCrowdLifeBody2026_v5", { color: 0xffffff, roughness: 0.84, metalness: 0.02, vertexColors: true }, BODY_VERTEX_PARS, BODY_COLOR, BODY_VERTEX);
-    this._propMat = mkMat("ApexCrowdLifeProp2026_v4", { color: 0xffffff, roughness: 0.46, metalness: 0.18, vertexColors: true }, KIT_VERTEX_PARS, KIT_COLOR, KIT_VERTEX);
+    this._propMat = mkMat("ApexCrowdLifeProp2026_v5", { color: 0xffffff, roughness: 0.46, metalness: 0.18, vertexColors: true }, KIT_VERTEX_PARS, KIT_COLOR, KIT_VERTEX);
     this._balloonMat = mkMat("ApexCrowdLifeBalloon2026_v1", { color: 0xffffff, roughness: 0.24, metalness: 0.06, vertexColors: true });
     // These are filled at draw time, after the grid has chosen its visible meshes.
     this._bodyMat.userData.atOnce = this._propMat.userData.atOnce = true;
