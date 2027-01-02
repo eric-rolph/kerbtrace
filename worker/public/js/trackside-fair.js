@@ -463,15 +463,15 @@ function boom(vb, lamp) {
     const y = side * SHEAVE;
     for (const rail of [-.924,.924]) {
       beam([-HALF,y,rail], [HALF,y,rail], .038, 0x313a41);
-      beam([-HALF,y*.87,rail], [HALF,y*.87,rail], .066, lime);
+      beam([-HALF,y*.805,rail], [HALF,y*.805,rail], .066, lime);
       for (let i = 0; i < 8; i++) {
         const x = HALF * (i / 4 - 1);
-        beam([x,i % 2 ? 0 : y*.87,rail], [x+HALF/4,i % 2 ? y*.87 : 0,rail], .049, ZINC, 4);
+        beam([x,i % 2 ? 0 : y*.805,rail], [x+HALF/4,i % 2 ? y*.805 : 0,rail], .049, ZINC, 4);
       }
       const at = i => [side*(HALF+SHEAVE*Math.sin(i*Math.PI/12)), SHEAVE*Math.cos(i*Math.PI/12), rail];
       for (let i = 0; i < 12; i++) beam(at(i), at(i+1), .047, lime, 4);
     }
-    for (const x of [-HALF, -HALF/2, 0, HALF/2, HALF]) beam([x,y*.87,-.92], [x,y*.87,.92], .053, lime, 4);
+    for (const x of [-HALF, -HALF/2, 0, HALF/2, HALF]) beam([x,y*.805,-.92], [x,y*.805,.92], .053, lime, 4);
     const tyre = side * (HALF - 1.13);
     beam([tyre,.36,-1.21], [tyre,.36,-.93], .224, 0x222632, 10);
     beam([tyre,.36,-1.24], [tyre,.36,-1.18], .095, ZINC, 7);
@@ -915,8 +915,19 @@ export function fairground(parent, layout, style, vb, builder, steel, led, site 
   hub.add(cars, fittings, distant, ...batches);
   const transform = new THREE.Matrix4(), pose = {};
   const phase = (style.seed % 79) * .39;
+  const clock = {
+    time:0, occupied:i => groups[i] >= 0,
+    position(i,out) {
+      m.seat(i,this.time,out);
+      const dx = out.x;
+      out.x = site.x + site.c*dx;
+      out.z = site.z - site.s*dx;
+      out.y += site.high + h - (wheel ? 1 : 0);
+      return out;
+    },
+  };
   function update(seconds) {
-    const time = seconds + phase;
+    const time = clock.time = seconds + phase;
     drive.rotation.z = m.angleAt(time);
     show.update(seconds);
     for (let i = 0; i < m.count; i++) {
@@ -952,7 +963,7 @@ export function fairground(parent, layout, style, vb, builder, steel, led, site 
     }
   }
   update(0);
-  return { site, update, focus, lights:show.update, pools: fairLamps(site) };
+  return { site, clock, update, focus, lights:show.update, pools: fairLamps(site) };
 }
 
 // Temporary trackway panels lead back to the fan village. Their ends

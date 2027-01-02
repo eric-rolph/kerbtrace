@@ -1,3 +1,4 @@
+import { RideSound } from "./ride-sound.js";
 import { RecordingBanks } from "./recording-banks.js";
 import { FIELD } from "./field-catalog.js";
 import { FieldVoice, SoundBarriers, clamp, inside, side } from "./field-sound.js";
@@ -82,8 +83,9 @@ export class TracksideRecordings {
     this.barriers = null;
   }
 
-  layout(places, posts, actors, flagMarshal) {
+  layout(places, posts, actors, flagMarshal, fair) {
     this.clear();
+    this.ride = fair?.clock ? new RideSound(fair) : null;
     this.places = places;
     this.posts = posts || [];
     this.actors = actors;
@@ -170,6 +172,7 @@ export class TracksideRecordings {
     // Keep their tails, but never start new calls or keep loops running there.
     if (a.scene === "results" && !a.still) {
       this.rivals.clear(t);
+      this.ride?.clear(t);
       this.bed?.stop(t);
       this.bed = null;
     } else if (!this.audible) this.clear();
@@ -181,6 +184,7 @@ export class TracksideRecordings {
 
   clearCrowd() {
     const t = this.audio.ctx?.currentTime ?? 0;
+    this.ride?.clear(t);
     this.bed?.stop(t);
     this.bed = null;
     for (const v of this.shots) v.stop(t);
@@ -197,6 +201,7 @@ export class TracksideRecordings {
   }
 
   alarm() {
+    this.ride?.stop(this.audio.ctx.currentTime);
     for (const v of this.shots) if (!v.danger) v.stop(this.audio.ctx.currentTime);
     this.reactAt = 0;
   }
@@ -544,7 +549,10 @@ export class TracksideRecordings {
       if (list && this.walls?.length) this.barriers ??= new SoundBarriers(this.walls);
       this.rivals.update(this, list, camera, t, wet);
     }
-    if (this.audio.mix.crowd) this.crowd(t);
+    if (this.audio.mix.crowd) {
+      this.crowd(t);
+      this.ride?.update(this,t);
+    }
     this.duck(this.audio._radioDuckActive || !!this.audio._activeRadioVoiceSrc);
   }
 }

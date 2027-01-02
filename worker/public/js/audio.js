@@ -2379,9 +2379,9 @@ export class EngineAudio {
    * Where people watch from: the zones of buildCrowdZones() (crowd-react.js), once per track; null for none.
    * Gives stands, banks, fan zones and camps their own voices from their own directions, and camps a radio.
    */
-  setCrowdZones(zones, posts = null, actors = null, flagMarshal = null) {
+  setCrowdZones(zones, posts = null, actors = null, flagMarshal = null, fair = null) {
     this._crowdZones = crowdPlaces(zones);
-    this.trackside.layout(this._crowdZones, posts, actors, flagMarshal);
+    this.trackside.layout(this._crowdZones, posts, actors, flagMarshal, fair);
     this.places?.setPlaces(this._crowdZones);
     this._campRadios.length = 0;
     const camps = this._crowdZones.filter((p) => p.camp);
