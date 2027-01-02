@@ -74,3 +74,15 @@ Still open, by how much one sees of it: hands at the car and at the stretcher mi
 - `upright` of a shot (away in medical-scenes.js) gives the walk with nearly straight knees. Do not switch it on where somebody is lifted or carried: 2 cm more height and the hands leave the rail (`helmet-contact.mjs`, `rescue-grips.mjs --banks`), and a walk in the shot before shifts the lift after it.
 - At the door of the medical car the hand lies on the near shoulder, not over the head: from beside the door an arm is 20 to 35 cm too short for the head, and closer stands the car. Look at shoulder, hand and target in numbers before moving anybody.
 - A door that somebody pushes follows his hand (`door.v` in medical-ride.js), not a clock.
+
+## Spectator transport
+
+Can the team leave the enclosure together with both doors secured? From `worker` run
+`node node_modules/vitest/vitest.mjs run test/casualties.test.js test/spectator-posts.test.js`.
+Follow the GP fixture from dispatch to departure. Check the actual hand and door matrices after gait, the stretcher centre in the sprung vehicle frame, both ends first and a blocked lane. A moving vehicle touching a person, an open door at departure or an abandoned patient fails the check. The 2 mm deck tolerance checks a rigid transform. It says nothing about how a hand looks.
+
+- The packed stretcher has two long handles and no tube between them. Keep the simple end tubes and head pad visible even on a detailed cot. View the turn from above, then look through the rear doors.
+- Freeze the circuit fleet's clock and check a spectator transfer at dusk. Its beacons must keep flashing and the work strip must light the crew until the doors shut.
+- Run `node tools/crew_clip.mjs --runs 32 --tracks club,gp` from the repository root. Reverse the circuit order for a different set of cases. The order changes both the seed and which circuit receives each case.
+
+2 January 2027, e4727283. During two twelve-person GP layouts at 24, 30, 60 and 120 Hz all 25 local vehicles left loaded. No moving contacts or full grip errors over 20 mm in 164,612 samples. Lowering the poles another 22 mm caused 1,098 misses in the same test. These are local scene checks. A safe lane is not available at every location.
