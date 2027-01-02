@@ -21,7 +21,7 @@ import { chance, strike, injuriesShown, STATE, REGION } from "./injury.js";
 import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } from "./spectator-response.js";
 import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spectator-privacy.js";
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
-import { sweepBody } from "./spectator-contact.js";
+import { sweepBody, sweepDiver } from "./spectator-contact.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
 import { clearSupport, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
@@ -222,7 +222,7 @@ class Helper extends Walker {
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
 const _w = { h: null, job: 0, a: null, id: -1, u: 0, i: 0, from: 0, mate: null, gx: 0, gz: 0, kx: 0, kz: 0, gyaw: 0, v: 0, slide: 0 };
-const _o = new Float64Array(8), _p = new Float64Array(3), _hit = {};
+const _o = new Float64Array(8), _p = new Float64Array(3), _hit = {}, _touch = {};
 
 export class Casualties {
   constructor(crowd, { acts, props, kits, kitKind, care }) {
@@ -325,10 +325,26 @@ export class Casualties {
       const across = Math.abs(ux * hc - uz * hs);
       const width = 1.2 * Math.abs(ux * hs + uz * hc) + 2.6 * across;
       const reach2 = (2.87 + go + 7 * dt) ** 2;
+      const fallen2 = (4.75 + go + 7 * dt) ** 2;
       for (const a of C._actors) {
         if (!a.active || a.attachTo >= 0) continue;
         const dx = a.x - x, dz = a.z - z;
-        if (dx * dx + dz * dz > reach2) continue;
+        const range = dx * dx + dz * dz;
+        if (a.taken === 1 && range < fallen2) {
+          const h = this._of(a);
+          if (h?.dive && h.phase <= LIE) {
+            // A turning body is no longer upright over the ankles.
+            // Keep the original push-off and record only a real
+            // second contact, with the body part reached first.
+            if (h.clipped) continue;
+            const t = sweepDiver(h, x, y, z, sx, sy, sz, hs, hc, dt, _touch);
+            if (t <= 1 && !this.solids.blocksFlight(x + sx * t, y + sy * t + .1, z + sz * t,
+              _touch.x, y + sy * t + .1, _touch.z))
+              this._clip(h, c, _touch.speed, _touch.depth, _touch.region);
+            continue;
+          }
+        }
+        if (range > reach2) continue;
         // Actor motion is applied later this frame. Include the part
         // of the planted stride that can occur before contact.
         const pace = a.dodge ? a.dodgeV : a.speed;
@@ -344,8 +360,6 @@ export class Casualties {
         const deep = Math.max(0, width - Math.abs(lat));
         const v = Math.hypot(sx - ax, sz - az) / dt;
         if (a.taken === 1) {
-          const h = this._of(a);
-          if (h?.dive && !h.clipped && h.phase <= LIE) this._clip(h, c, v, deep);
           this._pushOut(a, c, ux, uz, lat, (px - c.x) * ux + (pz - c.z) * uz, width, dt * (1 - t));
           continue;
         }
@@ -514,12 +528,12 @@ export class Casualties {
     return true;
   }
   /** Not quite far enough: the car catches somebody who is already in the air or on the ground, mostly at the legs. */
-  _clip(h, c, v, deep) {
+  _clip(h, c, v, deep, region) {
     h.clipped = true;
     const o = strike({ v, mass: 800, high: 0.3, hard: 1, graze: clamp(1 - deep / 1.1, 0, 0.9) }, chance(this.trackId, this.tick, Math.floor(h.a.seed * 1e6), 8), _hit), e = h.e;
     if (o.state <= h.state || !e) return;
     this.stats.struck++; if (c.player) this._lastHit = this.time;
-    this._worse(h, o.state, o.ais, REGION.LEGS, c.player);
+    this._worse(h, o.state, o.ais, region, c.player);
   }
 
   /** The car is still moving where somebody already lies: they are pushed aside, not driven over. */
@@ -741,8 +755,13 @@ export class Casualties {
   }
   _rest(h) {
     if (h.over || h.phase >= LOAD) return STRAIGHT;
-    if (!h.drv && h.signs?.breathing === false && Math.abs(h.spinTo) < .5) return BACK[0];
-    const s = Math.abs(h.spinTo); return s < 0.5 ? BACK[Math.floor(h.u * 2.999)] : (s < 1.6 ? SIDE : s > 1.9 ? FRONT : FRONT2)[h.spinTo > 0 ? 0 : 1];
+    // Starting a roll does not put the lower shoulder on top. Fold
+    // that arm from the current side before spreading it on the back.
+    const turning = !h.drv && h.phase === LIE && !h.spinTo;
+    const angle = turning ? h.spin : h.spinTo, s = Math.abs(angle);
+    if (!h.drv && h.signs?.breathing === false && s < .5) return BACK[0];
+    return s < .5 ? BACK[Math.floor(h.u * 2.999)] :
+      (s < 1.6 ? SIDE : s > 1.9 ? FRONT : FRONT2)[angle > 0 ? 0 : 1];
   }
   /** They have come to rest: how the ground runs under them, and the room they take up. */
   _settle(h) {
@@ -812,7 +831,7 @@ export class Casualties {
         else if (st < STILL) { // awake: they breathe hard, turn the head, draw up a knee, reach for where it hurts
           const w = 0.5 + 0.5 * Math.sin(T * 0.47), q = w * w * w;
           P[SB] += 0.03 * Math.sin(T * 2.2); P[HY] += (Math.abs(h.spinTo) < 0.5 ? 0.45 : 0.16) * Math.sin(T * 0.62) * (0.4 + 0.6 * w); P[HP] += 0.12 * q;
-          if (Math.abs(h.spinTo) < 0.5) { P[HR] += 0.35 * q; P[KR] += 0.72 * q; P[LE] += 0.3 * (1 - w); P[RR] += 0.15 * q; P[RE] += (1.5 - P[RE]) * q; P[RT] += (1 - P[RT]) * q; }
+          if (Math.abs(h.drv ? h.spinTo : h.spin) < 0.5) { P[HR] += 0.35 * q; P[KR] += 0.72 * q; P[LE] += 0.3 * (1 - w); P[RR] += 0.15 * q; P[RE] += (1.5 - P[RE]) * q; P[RT] += (1 - P[RT]) * q; }
         }
         if (h.spinTo !== 0 && (h.over || st >= WEAK && (this._busy(h, AID) || this._busy(h, MEDIC)))) { h.spinTo = 0; } // turned onto the back, gently, by whoever has got there first
         const dead = st === DEAD, far = Math.abs(h.spin - h.spinTo), rolls = !h.over && h.spinTo === 0 && far > 0.02;
