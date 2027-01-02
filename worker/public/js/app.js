@@ -105,6 +105,7 @@ import { HostedServiceVisit, JACK_DROP_LEAD } from "./service-visit.js";
 import { playerPitRejoin, playerPitWindowSec, playerStopWindow } from "./pit-strategy.js";
 import { isLong, longTime } from "./race-length.js";
 import { canKeep, gridOf, keepRace, RaceKeeper, resumeRace, wayOn } from "./race-save.js";
+import { due } from "./race-penalties.js";
 import { DutyRadio, firstChoice, fromShelf, laneWords, showDuty, showOwed, showSets, tyreTable, wheelPenalty } from "./race-pits-view.js";
 import { endHere, lineUp, placeCar } from "./race-restart.js";
 import { RestartPage, restartTyres } from "./race-restart-view.js";
@@ -3086,7 +3087,9 @@ function mendCar() {
 }
 const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
   serviceEnabled: practice,
+  mustPass: () => isLiveAiRace() && due(aiRace.stewards.player)?.kind === "through",
   onLaneEntry: () => {
+    if (isLiveAiRace() && !pitMgr.boxRequested && !pitMgr._through) { pitMgr.setBoxRequested(true); syncPitMfdUI(); } // who turns in wants to stop
     if (!isLiveAiRace()) return;
     aiRace.stewards.intoLane(aiRace);
     dutyRadio.penalties(aiRace, { boxing: true });
@@ -3191,6 +3194,7 @@ const pitMgr = new PitLaneManager(ambience.userData.pitLane, {
 /** The engineer about rain and tyres: words, no recording of his. */
 const tellWeather = (text, urgent) => engineer.emitExternal?.(text, "engineer", urgent ? ENGINEER_PRIORITY.PIT : null, performance.now() * 0.001, { code: "weather", category: "ext_strategy", bypassCooldown: urgent });
 
+const PIT_HELP = { push: "The crew is pushing you back. Throttle to drive on", behind: "Wait, a car is behind you", hold: "Wait, or hold the throttle to go round", round: "Steer round it slowly" };
 function renderPitHud(snap) {
   if (!pitHudEl) return;
   const visible = started && !viewer && !photo.active && Boolean(
@@ -3255,10 +3259,18 @@ function renderPitHud(snap) {
     limitTxt = `${snap.speedLimitKmh} km/h`;
     const dAlong = snap.boxDeltaAlong ?? 0;
     const dM = Math.round(dAlong);
-    const overshot = snap.serviceEnabled && !snap.servicedThisVisit && dAlong < -2.2 && dAlong > -14;
-    if (overshot) {
+    const overshot = snap.serviceEnabled && !snap.servicedThisVisit && dAlong < -2.2 && !snap.missedBox;
+    if (snap.help) {
+      badge = snap.help === "push" || snap.help === "behind" ? "Your box" : "Car ahead";
+      msg = PIT_HELP[snap.help];
+      cls = "amber";
+    } else if (snap.serviceEnabled && snap.missedBox) {
+      badge = "Box missed";
+      msg = "Drive on and come in again";
+      cls = "amber";
+    } else if (overshot) {
       badge = "Your box";
-      msg = "Too far, reverse";
+      msg = "Too far. Stop and the crew pushes you back";
       cls = snap.speedingWarn ? "warn" : "amber";
     } else {
       msg = dM > 2 ? `Your box in ${dM} m` : (dM < -4 ? "Pit exit" : "Approaching box");
@@ -10307,7 +10319,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     lastPreLimThrottle = raw.throttle;
     if (!forming && !match && !drill && pitMgr.pitLane) {
       pitMgr.setServiceEnabled(pitServiceAllowed());
-      pitMgr.setLocalCarAhead(isLiveAiRace() ? aiRace.pitCarAhead() : null, sim.wet);
+      pitMgr.setLocalCarAhead(isLiveAiRace() ? aiRace.pitCarAhead() : null, sim.wet, sim.gear?.(), isLiveAiRace() ? aiRace.pitGapBehind?.() : Infinity);
       pitMgr.filterInputs(raw, curr.speed);
     }
     if (carFailed) raw.throttle = 0; // whatever has broken, nothing drives the wheels any more

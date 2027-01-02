@@ -2991,10 +2991,19 @@ export class AIRaceManager {
       const c = this.cars[i];
       if (c.pitPhase === "track" || c.pitSide > 1.5 || c.pitSide < -1.5) continue;
       if (parallelLane && c.pitPhase === "pitting") continue;
+      if (Math.abs(c.pitSide - this._pitPath.playerSide) > 1.96) continue; // he is already beside him
       const gap = c.pitAt - at;
       if (gap > 0 && gap < out.gapM) { out.gapM = gap; out.speed = c.v; }
     }
     return out;
+  }
+
+  /** Metres to the next car behind the player in the pit lane, Infinity when nobody is there. */
+  pitGapBehind() {
+    const P = this._pitPath, at = P?.playerAt;
+    let gap = Infinity;
+    if (at >= 0) for (const c of this.cars) if (c.pitPhase !== "track" && c.pitAt < at && Math.abs(c.pitSide - P.playerSide) <= 1.96) gap = Math.min(gap, at - c.pitAt);
+    return gap;
   }
 
   /** Speed a car may do in the pit lane because of the one ahead of it. Keeps count of how long it has been waiting. */
