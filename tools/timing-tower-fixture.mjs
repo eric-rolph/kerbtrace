@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { exitBadge } from "../worker/public/js/entries.js";
 
 // The shoulder incident on 916938. At 5.948 s the player is fifth, at
 // 6.478 s the third and fifth pairs have swapped. Then reverse in one refresh.
@@ -26,16 +27,17 @@ export function towerScript(app = readFileSync(new URL("../worker/public/js/app.
   const aiRace = { playerGridSlot: 1, playerLap: 1, totalLaps: 3, cars: [{ profile: { id: "MOR" } }] };
   let lastTowerUpdateMs = 0, prevFlHolderKey = null, now = 0, rtGapMode = "int";
   const performance = { now: () => now };
+  const exitBadge = ${exitBadge};
   ${body("setText")}
   ${tower.includes("followsField(") ? body("followsField") : ""}
   ${tower}
-  return (order, ms, mode = "int", phase = "racing") => {
+  return (order, ms, mode = "int", phase = "racing", states = {}) => {
     now = ms;
     rtGapMode = mode;
     aiRace.phase = phase;
     aiRace.getStandings = () => order.split(" ").map((code, i) => ({
       code, id: code, isPlayer: code === "YOU", pos: i + 1, gapSec: i * .2,
-      gridSlot: grid.indexOf(code), hexCss: "#84bbff", compound: "S",
+      gridSlot: grid.indexOf(code), hexCss: "#84bbff", compound: "S", ...states[code],
     }));
     renderRaceTower();
   };

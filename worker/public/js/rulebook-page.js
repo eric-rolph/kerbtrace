@@ -49,7 +49,7 @@ export function wireRulebook(settings, { changed, career }) {
     row.append(label, pills);
     return row;
   }));
-  $("rcRules").querySelector("[data-rule=pits]").after($("rcPitNote")); // what the chosen rule asks for
+  for (const [key, id] of [["pits", "rcPitNote"], ["start", "rcStartNote"]]) $("rcRules").querySelector(`[data-rule=${key}]`).after($(id)); // what the chosen rule asks for
   on($("rcEvent"), (value) => {
     if (value === "career") { career(); return false; }
     settings.event = value;

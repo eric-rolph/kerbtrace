@@ -49,7 +49,7 @@ const STYLE = `#race #touchPad{position:absolute;inset:0;display:none;pointer-ev
 #touchPad .tcRing b{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:#e8eef7e0;box-shadow:0 2px 8px #0008;will-change:transform}
 #touchPad .tcRing.held{opacity:1;border-color:#ffffff80}
 #touchPad .tcPedals{position:absolute;right:var(--r);bottom:var(--b);display:flex;align-items:flex-end;gap:10px;pointer-events:auto;touch-action:none;padding:26px 0 0 14px}
-#touchPad .tcPedal{position:relative;box-sizing:border-box;width:96px;height:120px;border:1px solid #ffffff4d;border-radius:12px;overflow:hidden;background:#0b2a22c9;color:#fff;font-size:16px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;text-shadow:0 1px 3px #000}
+#touchPad .tcPedal{position:relative;touch-action:none;appearance:none;padding:0;font-family:inherit;box-sizing:border-box;width:96px;height:120px;border:1px solid #ffffff4d;border-radius:12px;overflow:hidden;background:#0b2a22c9;color:#fff;font-size:16px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;text-shadow:0 1px 3px #000}
 #touchPad .tcPedal.brake{width:84px;height:96px;background:#3a1210c9}#touchPad.auto .tcPedal.brake{width:112px;height:120px}#touchPad.auto .tcPedal.gas{display:none}
 #touchPad .tcPedal i{position:absolute;inset:0;transform-origin:50% 100%;transform:scaleY(0);background:#1c9a6e}#touchPad .tcPedal.brake i{background:#d13d33}
 #touchPad .tcPedal span{position:relative}
@@ -135,7 +135,13 @@ export class TouchControls {
     this.zone = el("div", "tcSteer", (this.ring = ring()));
     this.tiltBox = el("div", "tcTilt", (this.tiltRing = ring()));
     this.arrows = el("div", "tcArrows", el("b", "", "◀"), el("b", "", "▶"));
-    const pedal = (cls, text) => el("div", `tcPedal ${cls}`, el("i"), el("span", "", text));
+    // Give the pressure pads the same native hit testing as the keys.
+    // Otherwise a touch just inside full gas can be redirected to Boost.
+    const pedal = (cls, text) => {
+      const pad = el("button", `tcPedal ${cls}`, el("i"), el("span", "", text));
+      pad.type = "button";
+      return pad;
+    };
     this.brakeEl = pedal("brake", "Brake");
     this.gasEl = pedal("gas", "Gas");
     this.pedals = el("div", "tcPedals", this.brakeEl, this.gasEl);

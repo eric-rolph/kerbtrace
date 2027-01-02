@@ -142,6 +142,7 @@
     <p id="challengeText"></p><button id="challengeGo" type="button" class="primary">Accept</button><button id="challengeClose" type="button" aria-label="Close">×</button>
   </section>
   <section id="event">
+    <div id="circuitChoices">
     <div class="eyeline"><svg class="icon"><use href="#flag"/></svg><span id="series">3-day circuit</span>
       <button id="newCircuit" hidden>Load the new circuit</button>
       <button id="pickCircuit" hidden>Circuits <svg class="icon"><use href="#next"/></svg></button>
@@ -176,6 +177,7 @@
     </div>
     <div id="pbLine"><svg class="icon"><use href="#clock"/></svg>Best <b id="gridBest">—</b><button id="watchBest" hidden>Watch</button></div>
     <div id="rivalLine" hidden>Ghost <b id="rivalName"></b><button id="clearRival" aria-label="Switch back to personal best ghost">Clear</button></div>
+    </div>
     <div id="raceConfig" hidden aria-label="Race settings" data-pad-column>
       <div class="rcHead" hidden>
         <span class="rcBadge">AI Grid</span>
@@ -249,6 +251,7 @@
         <div class="rcMoreBody">
           <div id="rcRules"></div>
           <p id="rcPitNote" class="rcNote" role="status" hidden></p>
+          <p id="rcStartNote" class="rcNote" role="status" hidden></p>
           <div class="rcRow" id="rcSlotRow" hidden>
             <span class="rcLbl">Slot</span>
             <div class="rcPills rcSlots" id="rcSlotPills" role="group" aria-label="Starting grid position">
@@ -454,6 +457,15 @@
     <div id="launchPill" class="hud" hidden aria-live="polite">
       <span id="lpRt"></span><span id="lpSplit"></span>
     </div>
+    <section id="startGuide" class="hud" aria-label="Formation" hidden>
+      <div class="formationOrder"><b id="startPlace"></b><strong id="startCall" role="status"></strong></div>
+      <div class="formationStats"><span id="startGap"></span><i aria-hidden="true"><i id="startNeedle"></i></i><span id="startSpeed"></span></div>
+      <div class="formationButtons">
+        <button type="button" id="startFollow" aria-pressed="false">Follow for me</button>
+        <button type="button" id="skipStart">Skip to grid</button>
+      </div>
+      <div id="startControl"></div>
+    </section>
     <div id="raceRadio" class="hud" hidden aria-live="polite">
       <span class="rrTag">Engineer</span>
       <span class="rrWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>

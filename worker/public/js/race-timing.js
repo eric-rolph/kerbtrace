@@ -5,6 +5,13 @@ export function timingProgress(progress, cursor, beforeGrid) {
   return beforeGrid || (cursor === 0 && progress > 0.5) ? 0 : progress;
 }
 
+// A complete formation lap can leave every bit set on the grid. The
+// kernel clears them as the car crosses the line. Retain the temperature
+// and momentum of that car, but only time a new gate in race order.
+export function newRaceGate(distance, checkpoints, previous, sectors) {
+  return distance >= 0 && Boolean(checkpoints & ~previous & (1 << sectors));
+}
+
 // A flying lap and a standing-start time trial have different references.
 // Keep a grid's clock in memory for one start. No storage keys or lap proof.
 export class RaceTiming {

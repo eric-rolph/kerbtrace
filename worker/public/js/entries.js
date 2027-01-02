@@ -36,12 +36,34 @@ export function breakdowns(cars, laps, seed) {
   return out;
 }
 
+const lapsRequired = winnerLaps => Math.max(1, Math.floor(.9 * winnerLaps));
+
 /** The state of a row of the final order. Whoever has covered nine tenths of the winner's laps is classified, retired or not. */
 export function entryState(row, winnerLaps) {
   if (row.disqualified) return "disqualified";
-  if ((row.lapsDone ?? 0) >= Math.floor(0.9 * winnerLaps) && (row.lapsDone ?? 0) > 0) return "classified";
+  if (row.notStarted) return "not started";
+  if ((row.lapsDone ?? 0) >= lapsRequired(winnerLaps)) return "classified";
   return row.retired ? "retired" : "not classified";
 }
 
+// A lapped driver can take the flag without covering the distance
+// required by the weekend. Use the same count as the stored result.
+export function distanceNotice(row, winnerLaps) {
+  if (!row || !(winnerLaps > 0) || entryState(row, winnerLaps) !== "not classified") return "";
+  const laps = row.lapsDone ?? 0;
+  return `You completed ${laps} ${laps === 1 ? "lap" : "laps"}. You needed ${lapsRequired(winnerLaps)} of ${winnerLaps} for classification.`;
+}
+
 /** "Out, gearbox" */
-export const outText = (row) => (row.why ? `Out, ${row.why}` : "Out");
+export function outText(row) {
+  const result = row.notStarted ? "Did not start" : "Out";
+  return row.why ? `${result}, ${row.why}` : result;
+}
+
+// On the tower OUT means the lap leaving the pits. A driver who is
+// no longer racing needs a different mark, even on that lap.
+export function exitBadge(row, givenUp = false) {
+  if (row.disqualified) return "DSQ";
+  if (row.notStarted) return "DNS";
+  return row.retired || (row.isPlayer && givenUp) ? "RET" : "";
+}

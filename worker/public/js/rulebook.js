@@ -13,6 +13,7 @@ const freeze = (o) => Object.freeze(o);
 export const RULES = freeze({
   quali: freeze(["Qualifying", { none: "None", one: "One lap" }]), // a race weekend has its knock-out
   order: freeze(["Grid", { random: "Mixed", reversed: "Slowest first", choose: "My choice" }]), // only without qualifying
+  start: freeze(["Start", { standing: "Standing", formation: "Formation lap", short: "Rolling", rolling: "Rolling, full lap" }]),
   wear: freeze(["Tyre wear", { off: "Off", matched: "For the distance", real: "Real" }]),
   pits: freeze(["Pit stops", { free: "Free", gp: "Two compounds", 1: "1 stop", 2: "2 stops", 3: "3 stops" }]),
   damage: freeze(["Damage", { off: "Off", light: "Light", real: "Real" }]),
@@ -23,11 +24,11 @@ export const RULES = freeze({
 /** The styles. Everything that is not a number is a word of RULES. */
 export const STYLES = freeze({
   arcade: freeze({ name: "Arcade", words: "Straight to the racing. Nothing wears, little breaks.",
-    rules: freeze({ quali: "none", order: "random", wear: "off", pits: "free", damage: "light", failures: "off", stewards: "warnings", caution: "off" }) }),
+    rules: freeze({ quali: "none", order: "random", start: "standing", wear: "off", pits: "free", damage: "light", failures: "off", stewards: "warnings", caution: "off" }) }),
   sport: freeze({ name: "Sport", words: "Real racing without the waiting. Tyres wear to suit the distance.",
-    rules: freeze({ quali: "one", order: "random", wear: "matched", pits: "free", damage: "real", failures: "off", stewards: "full", caution: "virtual" }) }),
+    rules: freeze({ quali: "one", order: "random", start: "short", wear: "matched", pits: "free", damage: "real", failures: "off", stewards: "full", caution: "virtual" }) }),
   gp: freeze({ name: "Grand Prix", words: "The whole rulebook: two compounds, breakdowns, safety car, red flags.",
-    rules: freeze({ quali: "one", order: "random", wear: "real", pits: "gp", damage: "real", failures: "on", stewards: "full", caution: "all" }) }),
+    rules: freeze({ quali: "one", order: "random", start: "formation", wear: "real", pits: "gp", damage: "real", failures: "on", stewards: "full", caution: "all" }) }),
 });
 export const DEFAULT_STYLE = "sport";
 /** What a season of each style looks after between the races (campaign.js), and how long it is when nobody chooses. */
@@ -77,7 +78,7 @@ export function toSettings(book, { weekend = false, laps = 3, lapM = 0 } = {}) {
   return {
     raceFormat: quali === "knockout" ? "weekend" : quali === "one" ? "qualify_race" : "straight",
     placementMode: r.order === "choose" ? "choose" : "random", gridOrder: r.order === "reversed" ? "reversed" : "pace",
-    tyreWear: r.wear, pitRules: stops ? String(Math.min(stops, isLong(laps) && !lapM ? stops : mostStops(n)) || "free") : r.pits,
+    start: r.start, tyreWear: r.wear, pitRules: stops ? String(Math.min(stops, isLong(laps) && !lapM ? stops : mostStops(n)) || "free") : r.pits,
     damage: r.damage, failures: r.failures === "on", stewards: r.stewards, caution: r.caution,
   };
 }
@@ -87,6 +88,7 @@ export function bookFrom(old) {
   const changes = {};
   if (old?.raceFormat === "straight") changes.quali = "none";
   if (old?.gridOrder === "reversed") changes.order = "reversed"; else if (old?.placementMode === "choose") changes.order = "choose";
+  if (old?.start) changes.start = old.start;
   if (old?.pitRules) changes.pits = old.pitRules;
   if (STEWARDS.includes(old?.stewards)) changes.stewards = old.stewards;
   return cleanBook({ style: DEFAULT_STYLE, changes });

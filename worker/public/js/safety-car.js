@@ -24,7 +24,7 @@ export class SafetyCar {
   }
 
   reset() {
-    this.on = false;
+    this.on = this.departing = false;
     this.phase = "";
     this.s = this.lat = this.v = this.clock = 0;
     this.shown = 0;      // 0 not there, 1 there: it fades in and out
@@ -56,6 +56,7 @@ export class SafetyCar {
     this.reset();
     this.calls = calls + 1;
     this.on = this.lights = true;
+    r.start?.restart("formation");
     this.phase = "out";
     this.s = wrap(lead.s + AHEAD_M, L);
     this.v = QUEUE * this._usual(r.idxAt(this.s));
@@ -71,6 +72,7 @@ export class SafetyCar {
     this.reset();
     this.calls = calls + 1;
     this.on = this.lights = true;
+    r.start?.restart("formation");
     this.phase = "out";
     this.s = wrap(s + 45, r.geom.totalLen);
     this.lat = r.geom.lineOff[r.idxAt(this.s)] * 0.4;
@@ -138,11 +140,13 @@ export class SafetyCar {
         if (this.clock > MIN_SEC && clear && (this._tail() < 0.3 * toPits || this.clock > MAX_SEC) && toPits > 260 && toPits < L * 0.9) {
           this.phase = "last";
           this.lights = false;
+        r.start?.restart("forming");
           r.vsc.ending = true;
           r.onRadio?.("Safety car in at the end of this lap. Stay close, no passing before the line.", "race-control");
         }
       } else if (this.v * dt >= toPits || toPits > L - 30) {
         this.phase = "gone";
+        r.start?.restart("green_zone");
         this.lineLap = Math.floor(lead.dist / L);
         // Between the pits and the line, where he likes
         const toLine = L - wrap(lead.dist, L);
@@ -152,9 +156,7 @@ export class SafetyCar {
       return;
     }
     // Into the pit lane and out of sight
-    this.pitAt += this.v * dt;
-    this.v += clamp((r.pitLane?.speedLimitMps ?? 20) - this.v, -7 * dt, 4 * dt);
-    if (this.pitAt > 45) this.shown = Math.max(0, this.shown - dt / 1.2);
+    this.enterPits(dt);
     const toLine = L - wrap(lead.dist, L), crossed = Math.floor(lead.dist / L) > this.lineLap;
     if (!this.going && (crossed || (lead.car === null ? lead.v > 0.82 * this._usual(r.playerHintIdx) : toLine < this.goAt))) this.going = true;
     if (crossed) this._green();
@@ -166,12 +168,28 @@ export class SafetyCar {
     this.phase = "";
     this.shown = 0;
     this.overAt = r.raceElapsedMs;
+    r.start?.restart("racing");
     r._safetyCarOver();
   }
 
   _entry() {
     const r = this.race, P = r.pitLane;
     return P ? r.geom.cumS[P.entryTrackIdx % r.geom.S] : r.geom.totalLen * 0.94;
+  }
+
+  // The race can go green while the lead car is still in view in the pit
+  // entry. Let it finish the turn without imposing a speed limit on the field.
+  leaveFormation() {
+    this.on = this.lights = false;
+    this.departing = this.shown > .01;
+    this.phase = this.departing ? "gone" : "";
+  }
+
+  enterPits(dt) {
+    this.pitAt += this.v * dt;
+    this.v += clamp((this.race.pitLane?.speedLimitMps ?? 20) - this.v, -7 * dt, 4 * dt);
+    if (this.pitAt > 45) this.shown = Math.max(0, this.shown - dt / 1.2);
+    if (this.departing && this.shown <= .01) { this.departing = false; this.phase = ""; }
   }
 
   /** What the stewards allow at a place. */

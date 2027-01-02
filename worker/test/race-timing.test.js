@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RaceTiming, timingProgress } from "../public/js/race-timing.js";
+import { RaceTiming, timingProgress, newRaceGate } from "../public/js/race-timing.js";
 import { flankWarning, rearWarning, signedSplit, splitClass } from "../public/js/race-display.js";
 
 describe("flying laps", () => {
@@ -8,6 +8,17 @@ describe("flying laps", () => {
     expect(timingProgress(0.011, 0, true)).toBe(0);
     expect(timingProgress(0.011, 0, false)).toBe(0.011);
     expect(timingProgress(0.998, 7, false)).toBe(0.998);
+  });
+
+  it("waits for the first fresh gate after a complete formation lap", () => {
+    // On the grid, even a moving car can still carry the whole mask.
+    for (const before of [-310, -38, -.01]) expect(newRaceGate(before, 7, 0, 0)).toBe(false);
+    expect(newRaceGate(.01, 0, 0, 0)).toBe(false);
+    expect(newRaceGate(850, 2, 0, 0)).toBe(false);
+    expect(newRaceGate(850, 1, 0, 0)).toBe(true);
+    expect(newRaceGate(851, 1, 1, 1)).toBe(false);
+    expect(newRaceGate(1910, 3, 1, 1)).toBe(true);
+    expect(newRaceGate(2920, 7, 3, 2)).toBe(true);
   });
 
   it("keeps personal and sector references within a single grid", () => {

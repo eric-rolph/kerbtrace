@@ -17,6 +17,76 @@ Then `node tools/race_batch.mjs` for places, passes, contacts and retirements at
 
 **A good race** (our own targets, estimates until people have judged them): 60 to 80 % of the time somebody within a second ahead; 0.2 to 0.5 passes a car and lap; under 0.1 touches a car and lap; one to three places between grid and flag; a field 1.5 to 2.5 s a lap long. Few passes and a high share of company is a procession; many passes and many touches is a brawl.
 
+## Do we line up and launch fairly?
+
+Run from the repository root with the checked-in practice kernel. The batch copies the circuits into memory and turns on the launch clutch in that copy. It drives at 400 Hz. The gas, brakes and steering go through the player's car.
+
+```sh
+node tools/start_batch.mjs --size 8 --seeds 50 --json starts.json
+node tools/start_batch.mjs --size 8 --delayed --json delayed.json
+node tools/driveline-table.mjs --check
+node tools/launch-comparison.mjs launches.json 18
+node tools/start-browser.mjs starts-chrome
+```
+
+Use the same commands with `--size 22` and `--grid=22` after the browser output folder. Check empty boxes with `node tools/start_batch.mjs --size 22 --vacancies --json vacancies.json`. For one of each start with a smaller field, use `--size N --seeds 1 --offset K` with K one less than N. Check every size from 2 to 21.
+
+The race brief requires 50 clean starts of each kind with no contact, incorrect order or unfair decision. A short rolling start should give 20–40 seconds of driving. Compare equal reactions to isolate acceleration. Level 80 should be within 0.10 s of the player to 100 km/h and 0.30 s to 200. Expect about 0.30 and 0.80 s lost at level 15. Repeat with each driver's own reaction.
+
+**1 January 2027 UTC.** On `c4fcfa6`, 50 seeds per mode on seven circuits, 25 dry and 25 wet in each group. Each of 400 starts passed. No contact, barrier hit, penalty for following the order, or wrong order at release. Another 89 delayed starts with eight cars, 103 with 22, 84 with one to three vacant boxes and 80 across sizes 2 to 21 passed. Standing begins at the lamps. Times in seconds from control to the lights or green are medians with the 10th and 90th percentiles.
+
+| Cars | Short rolling | Full rolling | Formation to standing |
+|---|---|---|---|
+| 8 | 31.93 (28.77–33.48) | 168.20 (115.05–195.62) | 176.66 (122.88–205.78) |
+| 22 | 31.40 (29.74–32.95) | 204.36 (128.34–239.71) | 215.91 (136.67–249.41) |
+
+**2 January 2027 UTC.** On `1e7b7f4`, coast in the last row when a short start becomes visible. Use `node tools/start_batch.mjs --size 22 --handover --json coast.json`. It keeps the original car and dry surface of rot-916938. At 12 instants from 0 to 3.3 seconds in steps of 0.3, release Follow and leave the controls alone for 0.25, 0.775, 1.125, 1.5, 2, 2.5 or 3 seconds. Follow must recover the gap to within 4 m and the row to within 1 m by green.
+
+All 84 reached green in order without contact or a penalty. Peak lateral error was 1.04 m (p10 1.04, p90 3.00) across the runs. Worst case was 1.51 m or less through 1.5 seconds of coasting and 7.21 m at 3 seconds. A car left to itself that long may run onto the grass. Check a real handover as well with `node tools/start-browser.mjs bend --grid=22 --slot=22 --circuit=rot-916938 short`.
+
+**2 January 2027 UTC, second check.** A longer bend on Pista Dormenza exposed a gap in the first test. The car could reach the outside wall when the two clicks were 3.085 seconds apart. Use the current `--handover` command above to exercise both archived circuits. It now includes those clicks, 4.03 seconds after the player sees the road. To cover eight roads in both conditions use
+
+```sh
+node tools/start_batch.mjs --size 22 --handover --tracks rot-916940,rot-916938,rot-916939,rot-970009,rot-916936,rot-916937,gp,club --json handovers.json
+```
+
+On `a0f31d2` all 96 runs in P22 reached green without contact, a penalty or a wrong order. The slowest corner can be under the player's row after the lead pair has left it. Allow the driver to find the bend before accelerating and let the escort ease off to keep the queue together. The same test without the last recovery corrections left 13 drivers more than 4 m out of place. Column values below are the 10th percentile, median, 90th percentile and maximum. These are simulated inputs at the original grip and in rain. They do not measure human reactions.
+
+| Quantity | p10 | Median | p90 | Maximum |
+|---|---:|---:|---:|---:|
+| Time to green, s | 25.575 | 30.070 | 34.150 | 35.093 |
+| Largest departure from the row, m | 0.617 | 1.239 | 2.865 | 3.187 |
+| Distance from the station at green, along the road, m | 0.064 | 0.235 | 0.507 | 0.566 |
+| Distance from the station at green, across the road, m | 0.000 | 0.003 | 0.275 | 0.344 |
+
+**2 January 2027 UTC, the first three seconds after green.** Run this with the unaltered car in each stored circuit.
+
+```sh
+node tools/start_batch.mjs --size 22 --release --tracks rot-916940,rot-916938,rot-916939,rot-916937,rot-916936,rot-970009,club,gp --json release.json
+```
+
+- On `203f2b4` the back row waited for each car ahead to accelerate. At full pedal from P22 on Dormenza the player hit P20 after 0.780 s. The same problem took 0.935 s on rot-916938. A driver can see green without waiting for the row ahead. Allow a little closing speed between moving rivals with room, while still watching the brake, the lane and the corner.
+- With the player on pole in the wet on five of the roads, P3 would dodge a car still taking up the clutch and touch P4 during the automatic run-up. Hold the row through the first metre of clutch slip. Keep testing real delays as well.
+- The corrected start in `cefb767` passed 112 runs. In both conditions, brake hard from P1 and P4, partly from P12, take full throttle in P21 and either coast or use 70 or 100 percent from P22. No contact from the first tick through three seconds of racing. Under full braking the smallest distance back to the next car in the same column was 7.14 m between centres. This checks the release, not how to take the next corner.
+
+On dry rot-970009 with Normal controls the held trigger gave 2.160 s to 100 and 4.205 s to 200. Seven rivals on 18 seeds per level, 126 runs per cell. Each entry gives the median and the 10th and 90th percentiles in seconds. Measured on `ffd9173` and reproduced on `37471e5`.
+
+| Level | To 100 together | To 200 together | To 100 with reaction | To 200 with reaction |
+|---|---|---|---|---|
+| 15 | 2.475 (2.405–2.565) | 5.018 (4.938–5.090) | 2.723 (2.583–2.873) | 5.285 (5.180–5.398) |
+| 45 | 2.340 (2.298–2.390) | 4.565 (4.500–4.608) | 2.590 (2.475–2.698) | 4.835 (4.728–4.923) |
+| 80 | 2.203 (2.185–2.223) | 4.150 (4.100–4.178) | 2.440 (2.340–2.528) | 4.415 (4.338–4.483) |
+
+**Traps**
+
+- Call `loadTrack(bytes, wet)` and then `registerColliders(walls)`. The first batch passed walls as the second argument. The player's car stayed dry even in a wet race. Verify the weather on the car, count the registered barriers and inspect impacts every tick.
+- Test a delayed wet pole on rot-916938, seed 829, with 22 cars. The last pair may meet the recovering car at an angle. Check the full run through the hairpin. Allow more lateral room in single file and keep both lanes in a pair.
+- A missing entry leaves an empty box. Use actual stations for lanes and the rank of the cars present for gains. Test the player last with an empty box ahead. A naive lookup created a second player or left the last player with no target.
+- At the safety car line, the last pair can still be passing a straggler. Keep the lane clear, allow time to yield, then judge a fresh pass. Wait until the reassignment is complete before deciding a place was gained.
+- A short start includes a hidden run to the right speed. Count from the handoff. Check the last car too. A late reversal in a long queue escaped the original eight-car test.
+- A lap before the start must not score splits. Watch for a sector time of a few milliseconds at green. Check gas with the brake untouched, then again with an early brake release.
+- In Chrome, check a delayed press and a held pedal separately. Press near the top of the touch pedal with the other thumb already steering. This once opened Boost. The script advances the middle of each long procession in local practice. It does not test human reactions or physical controllers.
+
 ## Last result (1 January 2027, circuits rot-970009 and rot-916939)
 
 | Hands and feet | People | Pro today | Pro's plan on the full physics |

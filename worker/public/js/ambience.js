@@ -6987,7 +6987,9 @@ export function* buildScenery(track, hash = null, heroAssets = null, { prepare, 
         lamp.rotation.y = Math.PI; // face approaching driver (-Z)
         gantry.add(lamp);
       }
-      startLightMats.push(lm);
+      // From the grid the driver looks along local +Z, with +X on
+      // the left. Fill the lamps from that side, as on the repeater.
+      startLightMats[4-k] = lm;
     }
     // Galvanized service catwalk, timing cameras and start-light carrier.
     const bridge=buildingDetails(gantry);

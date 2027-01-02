@@ -54,8 +54,8 @@ describe("the rulebook", () => {
   });
 
   it("makes settings that the race understands", () => {
-    expect(toSettings({ style: "arcade" })).toMatchObject({ raceFormat: "straight", tyreWear: "off", damage: "light", failures: false, caution: "off" });
-    expect(toSettings({ style: "gp" }, { weekend: true, laps: "full", lapM: 5000 })).toMatchObject({ raceFormat: "weekend", tyreWear: "real", pitRules: "gp", failures: true, caution: "all" });
+    expect(toSettings({ style: "arcade" })).toMatchObject({ raceFormat: "straight", start: "standing", tyreWear: "off", damage: "light", failures: false, caution: "off" });
+    expect(toSettings({ style: "gp" }, { weekend: true, laps: "full", lapM: 5000 })).toMatchObject({ raceFormat: "weekend", start: "formation", tyreWear: "real", pitRules: "gp", failures: true, caution: "all" });
     expect(toSettings(change({ style: "sport" }, "pits", 3), { laps: 5, lapM: 5000 }).pitRules).toBe("1"); // no more than the race has room for
   });
 });

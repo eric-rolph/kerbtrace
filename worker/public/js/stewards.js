@@ -11,6 +11,7 @@
 //
 // Whoever was hit himself has two seconds in which nothing counts against him.
 
+import { outOfStart } from "./race-start.js";
 import { account, AT_END, atBox, byLap, due, heldWords, hold, IGNORED, intoLane, order, orderWords, overLine, stood, tooLate, wentThrough } from "./race-penalties.js";
 
 export const STEWARD_MODES = Object.freeze(["off", "warnings", "full"]);
@@ -214,6 +215,27 @@ export class Stewards {
     }
   }
 
+  // The race clock is stopped on the formation lap. File the same
+  // give-back case as under yellow and count actual seconds until green.
+  startPass(race, from, under = "start orders") {
+    if (this.mode === "off" || this.owes(from)) return;
+    this._race = race;
+    this._t = race.raceElapsedMs * .001;
+    this._cases.push({ by: PLAYER, from, left: GIVE_BACK_SEC, under, start: true });
+    this._say(PLAYER, "yellow", 'Give the place back to ' + this._code(from) + '.', 0);
+  }
+
+  startPace(race) {
+    if (this.mode === "off") return;
+    this._race = race;
+    this._t = race.raceElapsedMs * .001;
+    this._fine(PLAYER, this.player, "delta", "Took a run-up before green");
+  }
+
+  startStep(dt) {
+    if (this._cases.length) this._giveBack(this._race, dt);
+  }
+
   /** Does the player have to let this rival by again? */
   owes(rival) {
     for (const k of this._cases) if (k.by === PLAYER && k.from === rival) return true;
@@ -231,10 +253,12 @@ export class Stewards {
     for (let k = this._cases.length - 1; k >= 0; k--) {
       const w = this._cases[k];
       if (flagged !== null && flagged !== w.by && flagged !== w.from) continue;
-      const back = flagged !== null ? flagged === w.from : this._dist(race, w.from) > this._dist(race, w.by) + CLEAR_M;
+      // Two cars on the same grid row are staggered by less than a car length.
+      const margin = w.start ? .55 : CLEAR_M;
+      const back = flagged !== null ? flagged === w.from : this._dist(race, w.from) > this._dist(race, w.by) + margin;
       const gone = w.from === PLAYER ? race.playerInPits || race.playerOut || race.playerCarLeft
-        : race.cars[w.from].retired || race.cars[w.from].pitPhase !== "track";
-      w.left -= race.sc.on ? dt * 0.5 : dt;
+        : race.cars[w.from].retired || race.cars[w.from].pitPhase !== "track" || w.start && outOfStart(race.cars[w.from]);
+      w.left -= race.sc.on && !w.start ? dt * 0.5 : dt;
       if (flagged === null && !back && !gone && w.left > 0) continue;
       this._cases.splice(k, 1);
       if (w.by !== PLAYER) race.cars[w.by].yieldTo = 0;

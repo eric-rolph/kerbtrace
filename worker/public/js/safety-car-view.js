@@ -28,7 +28,7 @@ export class SafetyCarView {
   /** at: { x, y, z } under its middle, { tx, ty, tz } ahead, { sx, sy, sz } to its left; lean: sideways acceleration in m/s². */
   update(dt, car, at, night = 0) {
     const mesh = this.mesh;
-    mesh.visible = Boolean(car?.on) && car.shown > 0.01;
+    mesh.visible = Boolean(car?.on || car?.departing) && car.shown > 0.01;
     if (!mesh.visible) { this.v = car?.v ?? 0; return; }
     const S = this.spec, u = this.mat.userData, k = Math.min(1, dt * 5);
     const ax = dt > 0 ? Math.max(-9, Math.min(6, (car.v - this.v) / dt)) : 0;
