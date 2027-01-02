@@ -43,3 +43,7 @@ Zero is our own target: one person walking through a fire engine is one too many
 
 Before, six people came out of a cab with three seats, and 63 of the 78 were marshals the crowd had taken back. Not checked: the picture in a browser.
 
+
+## Nobody reaches through the car or through each other
+
+`node tools/crew_clip.mjs --tracks club,gp --runs 32 --verbose --show 3` is the check GitHub runs: it has to report 0 faults. Every crash leaves the crews' random numbers in another state for the next one, so a fault of crash 30 may not show when crash 30 is run alone; run the whole circuit, with the same `--tracks` list, to see it again. The 32 crashes are a sample: with other numbers (`--from 32`) about one crash in eight still shows some contact of a few centimetres.
