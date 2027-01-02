@@ -69,7 +69,7 @@ Done (2 January 2027): steps 1 to 4, lock and traction control with their live s
 
 Measured after the first round of balance (`node tools/class-check.mjs 2` to `8`): 0 to 100 km/h in 3.1 to 3.3 s, 270 to 280 km/h, 25.5 to 26.5 m from 100 km/h with the full pedal, 1.42 to 1.50 g at 54 km/h, 1.90 to 2.05 g at 216 km/h. The cars with the engine in front let go in front first. A tyre of these cars holds 6.5 % less along than across (`mu_long`), the single-seater 5.5 % more: without that they stopped from 100 km/h in 22.5 m and left the line like a dragster.
 
-Balance: one driver, one out lap and one flying lap on four circuits (`tools/gt-balance.mjs`). The first tables lay 1.8 % apart from the quickest to the slowest car. Weight, power, lift and the share of grip in front and behind are the screws; aim 0.3 %.
+Balance: one driver, one out lap and one flying lap on four circuits (`tools/gt-balance.mjs`). The first tables lay 1.8 % apart from the quickest to the slowest car. Weight, power, lift and the share of grip in front and behind are the screws; aim 0.3 %. The second tables lie 0.36 % apart, and each car has its own best circuit. In the wet traction control halves the spin it allows (its map for rain): before, the cars with a turbo swapped ends at 115 km/h in a straight line.
 
 Controls while driving (GT only): brake balance, lock control and traction control (`SIM_CTL_ABS`, `SIM_CTL_TC`): 0 is step 7 of 12, +5 helps most, -7 is off. `sim_set_rolling(speed)` sets a car rolling with wheels, gear and engine together.
 
