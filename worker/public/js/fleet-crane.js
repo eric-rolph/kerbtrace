@@ -99,7 +99,7 @@ export function craneArm(M, P, RED) {
     if (!f) return;
     for (const s of [1, -1]) {
       M.plate("x", [[z1 - 0.005, y - 0.11], [z1 - 0.005, y + 0.11], [z1 - 0.26, y + 0.085], [z1 - 0.34, y], [z1 - 0.26, y - 0.085]], Math.min(s * 0.1165, s * 0.1265), Math.max(s * 0.1165, s * 0.1265), RED); M.plate("x", [[z0 + 0.005, y - 0.11], [z0 + 0.005, y + 0.10], [z0 + 0.24, y + 0.075], [z0 + 0.32, y - 0.01], [z0 + 0.24, y - 0.085]], Math.min(s * 0.1165, s * 0.1265), Math.max(s * 0.1165, s * 0.1265), RED); // doubled up at the joints
-      const zc = (sz + ez) / 2 + 0.06; M.decals(1, () => M.sheet([s * 0.1192, y - 0.005, zc], [0, 0, -s], [0, 1, 0], 1.02, 0.150, C.letterWhite)); M.decals(2, () => M.words([s * 0.1215, y - 0.046, zc], [0, 0, -s], [0, 1, 0], "MAX 1200 KG", 0.082, C.letterInk)); M.decals(2, () => M.sheet([s * 0.1275, y + 0.005, sz - 0.145], [0, 0, -s], [0, 1, 0], 0.14, 0.081, tinted(C.photo, { rough: 0.35 }), "keepClear"));
+      const zc = (sz + ez) / 2 + 0.06; M.decals(1, () => M.sheet([s * 0.1192, y - 0.005, zc], [0, 0, -s], [0, 1, 0], 1.02, 0.150, C.letterWhite)); M.decals(2, () => M.words([s * 0.1215, y - 0.046, zc], [0, 0, -s], [0, 1, 0], "MAX 1200 KG", 0.082, C.letterInk)); M.decals(2, () => M.sheet([s * 0.1275, y + 0.005, sz - 0.255], [0, 0, -s], [0, 1, 0], 0.14, 0.081, tinted(C.photo, { rough: 0.35 }), "keepClear"));
       greased(M, s * 0.1265, sy, sz - 0.03, s); greased(M, s * 0.1265, ey, ez + 0.02, s);
     }
     // four pipes in clamps, a short hose from them to each cylinder of the knuckle
