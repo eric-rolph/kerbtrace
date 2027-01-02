@@ -878,6 +878,11 @@ void crowdDrive(float seed, int fl, float scl) {
   // watching. Their anticipation also changes the shoulder turn.
   float early = fract(seed * 199.47);
   float relay = pursuit * (.38 + .62 * h8);
+  // The second group joins after the overtake has gone by. People
+  // beside each other recognise it together, then answer in turn.
+  float afterPass = (1.0 - smoothstep(.05, .90, section.z)) * smoothstep(.095, .51, pursuit);
+  float pair = fract(iB.y * 151.01);
+  float catchUp = smoothstep(.04 + .36 * h3, .53 + .42 * h3, afterPass);
   backing = max(backing, max(relay * .92, welcome * (.68 + .53 * h3)) * response.z);
   float cheer = max(max(broadcast, response.y), backing) * interest, hush = clamp(-uCrowdCheer, 0.0, 1.0);
   // Somebody has been badly hurt: silence spreads from there, and after a while people sit down.
@@ -1075,6 +1080,10 @@ void crowdDrive(float seed, int fl, float scl) {
   busy *= (1.0 - up) * putAway;
   if ((int(iE.y + 0.5) & ${CHAT_PAIR}) == 0) chatWindow = 0.0;
   chatWindow *= (1.0 - passing * step(0.30, h5)) * quiet;
+  if (pair < .44 && (int(iE.y + 0.5) & ${CHAT_PAIR}) != 0) {
+    float glance = (fl & ${F.PARTNER_LEFT}) == 0 ? afterPass : catchUp;
+    chatWindow = max(chatWindow, glance * (1.0 - max(max(busy, afraid), still)));
+  }
   if (holder) { busy = 0.0; chatWindow = 0.0; }
   // Most people are watching the track. Food stays in its owner's hand
   // between bites. Vary the wait, look down, lift, pause and recovery.
@@ -1251,6 +1260,8 @@ void crowdDrive(float seed, int fl, float scl) {
   float answer = pursuit * mix(.51, 1.0, early) * interest * response.z * yellow
     * (1.0 - max(max(afraid, still), max(busy, chatWindow)));
   float engaging = max(act, smoothstep(.10, .51, answer));
+  float backingUp = smoothstep(.16, .65, interest) * (1.0 - max(max(busy, chatWindow), max(still, afraid))) * yellow;
+  engaging = max(engaging, backingUp * (early > .4 ? catchUp : .56 * afterPass));
   float jenv = engaging * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
   float bp = t * 9.5 * (0.88 + 0.24 * h2) + h3 * 6.28, pp = t * (6.0 + 2.0 * h1) + h2 * 6.28, vigour = 0.70 + 0.30 * sin(t * 0.85 + h4 * 30.0);
   float beat = sin(bp) * vigour, pump = sin(pp) * vigour, fore = sin(pp - 1.0) * vigour, off = sin(pp - 0.5 - h3) * vigour, half2 = sin(pp * 0.5 + h5 * 6.28);   // the forearms come after the shoulders, left and right not together
@@ -1282,7 +1293,7 @@ void crowdDrive(float seed, int fl, float scl) {
   if (!mobile && !holder && jh >= .36) {
     // Point a friend towards the pass, or reach up to wave at the
     // winner. The caller, her neighbours and the next group differ.
-    float shout = smoothstep(.03, .56, pursuit), waveBack = smoothstep(.05, .69, welcome);
+    float shout = max(smoothstep(.03, .56, pursuit), catchUp), waveBack = smoothstep(.05, .69, welcome);
     vec4 low = vec4(.30 + .28 * h5, .12, 1.34 + .32 * h1, .29);
     vec4 punch = vec4(2.34 + .28 * pump, .14, .76 - .49 * fore, .14);
     // One short point, a bent fist or an answer with the other
@@ -1298,7 +1309,13 @@ void crowdDrive(float seed, int fl, float scl) {
       aR = mix(aR, low, shout);
     }
     vec4 salute = vec4(2.47 + .24 * half2, .16 + .11 * off, .54 + .27 * fore, .05);
-    vec4 rest = h8 < .69 ? low : vec4(2.18 + .37 * h3, .12, .65 + .16 * pump, .11);
+    bool young = (fl & ${F.KID}) != 0;
+    vec4 rest = young || h8 < .78 ? low : vec4(2.18 + .37 * h3, .12, .65 + .16 * pump, .11);
+    if (young && h3 < .44) {
+      // A quick low wave with a bent elbow, keeping the other
+      // hand down on the blanket.
+      salute = vec4(1.21 + .28 * off, .12, 1.38 + .28 * pump, .11);
+    }
     aR = mix(aR, h6 < .37 ? rest : salute, waveBack);
     aL = mix(aL, h6 < .37 ? salute : rest, waveBack);
   }
@@ -1738,6 +1755,13 @@ void crowdDrive(float seed, int fl, float scl) {
       float end = 0.49 + 0.28 * h2 + distance(wp, uCrowdLook.xyz) / 315.0;
       float intake = response.x * (1.0 - smoothstep(end, end + 0.43, uCrowdBeat.x));
       gJaw = max(gJaw, 0.72 * intake * (1.0 - smoothstep(0.0, 0.35, gSip)));
+    }
+    // Some people call after the driver. Use the arm effort for
+    // the breath and leave a gap before a second syllable.
+    if (!serving && !holder && h8 < .61) {
+      float voice = smoothstep(-.48, .31, sin(pp * .66 + h6 * 11.0));
+      float effort = max(afterPass, smoothstep(.34, .98, backing));
+      gJaw = max(gJaw, effort * jenv * (.17 + .56 * voice) * (1.0 - max(chatWindow, gRecord)));
     }
     gJaw *= ready * (1.0 - max(hush, glad));
   }

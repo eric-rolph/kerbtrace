@@ -116,6 +116,25 @@ describe("field bank coverage", () => {
     expect(played.some(v => v.on && v.salute)).toBe(false);
   });
 
+  it("holds back the second group at a broadcast mic and lets a warning cancel it before it starts", async () => {
+    const { a, f, warm, played } = stage();
+    a.scene = "drive";
+    await warm();
+    f.camera = "tv";
+    f.event("salute", { x: 19, y: 1, z: 0, zone: 0, charge: 0 });
+    const groups = played.filter(v => v.on && v.salute);
+    expect(groups).toHaveLength(2);
+    const [front, back] = groups;
+    expect(back.id).not.toBe(front.id);
+    expect(back.arrival - front.arrival).toBeGreaterThan(.7);
+    expect(back.arrival - front.arrival).toBeLessThan(1.4);
+    expect(back.strength).toBeLessThan(front.strength);
+    a.ctx.currentTime = front.arrival + .4;
+    f.alarm();
+    expect(back.source.stop).toHaveBeenCalledOnce();
+    expect(groups.every(v => !v.on)).toBe(true);
+  });
+
   it("spaces distinctive whistles, gives the back rows a different take and protects alarms", async () => {
     const { a, f, warm, played } = stage();
     a.scene = "drive";

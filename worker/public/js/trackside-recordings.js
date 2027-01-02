@@ -273,6 +273,9 @@ export class TracksideRecordings {
       if (small) score += big ? (charge ? -.15 : -.76) : 1.42;
       if (big && id === "s_terrace_roof") score += charge ? 1.18 : .36;
       if (whistle(id)) score -= .48;
+      // With a fixed mic a lone call can identify a whole repeat.
+      // Let it emerge from the back rows instead of opening every cut.
+      if (this.camera === "tv" && !echo && id === "s_ovation_2") score -= .92;
       if (score > high) { high = score; best = take; }
     }
     if (best && !echo) {
@@ -367,7 +370,8 @@ export class TracksideRecordings {
           if (section && section.size >= 42 && !this.compact && !a.quality &&
               !this.shots.some((v, i) => i < this.shots.length - 1 && v.on && !v.words)) {
             const winLap = pos.honour > .06;
-            const single = smallGroup(clip.id), follow = winLap || single || pos.charge > .15;
+            const trackMic = this.camera === "tv";
+            const single = smallGroup(clip.id), follow = trackMic || winLap || single || pos.charge > .15;
             const behind = follow || Math.random() < .54 ? this.response(section, pos, t, true) : null;
             if (behind) {
               // Hear the next row further along the stand. Keep the
@@ -379,8 +383,13 @@ export class TracksideRecordings {
               other.x = section.x + shift * section.rx + (section.back + 3) * section.fx;
               other.y = section.y + 1.4;
               other.z = section.z + shift * section.rz + (section.back + 3) * section.fz;
-              const lag = (winLap ? .38 : .22) + (.16 + .46 * span / 24) * Math.random();
-              this.shot(behind, other, t, (single ? .69 : winLap ? .52 : .39) * strength, false, false, false, lag, false, true);
+              // A stationary broadcast mic hears the far side join
+              // after the engine passes. In a moving car that same
+              // response is already receding behind the driver.
+              const lag = trackMic ? .71 + .26 * span / 24 + .24 * Math.random()
+                : (winLap ? .38 : .22) + (.16 + .46 * span / 24) * Math.random();
+              const reply = trackMic ? .81 : single ? .69 : winLap ? .52 : .39;
+              this.shot(behind, other, t, reply * strength, false, false, false, lag, false, true);
             }
           }
           // A second section can join a big reaction a few beats later.
