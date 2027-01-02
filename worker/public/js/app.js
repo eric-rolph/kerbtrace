@@ -6426,6 +6426,25 @@ function selectTeamLivery(teamId) {
   return activeTeamLivery;
 }
 
+// The paint shop opens over the car and stays open while the car is turned. Esc, Drive and another page close it.
+function paintShop(open) {
+  $("liveryPicker").hidden = !open;
+  $("paintBtn").setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("painting", open);
+}
+// The rules open below the last row: bring them into view where the page scrolls.
+$("rcMore")?.addEventListener("toggle", (e) => { if (e.target.open) e.target.querySelector("summary").scrollIntoView({ block: "start" }); });
+if ($("paintBtn")) {
+  $("paintBtn").onclick = () => paintShop($("liveryPicker").hidden);
+  $("paintDone").onclick = () => { paintShop(false); $("paintBtn").focus(); };
+  addEventListener("keydown", (e) => {
+    if (e.code !== "Escape" || $("liveryPicker").hidden || document.querySelector("dialog[open]")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    paintShop(false); $("paintBtn").focus();
+  }, true);
+  for (const el of document.querySelectorAll("#grid nav button, #drive, .tools button")) el.addEventListener("click", () => paintShop(false), true);
+}
+
 if ($("liverySwatches")) {
   const wrap = $("liverySwatches");
   wrap.innerHTML = "";
@@ -6725,10 +6744,8 @@ function orderStop(box) {
 
 // Online the key for a stop names the next tyres. Everybody stops when he likes, the crew only needs to know on what.
 function chooseOnlineTyres() {
-  const r = online?.race;
-  if (!r?.choosesTyres || r.phase !== "live" || !r.world?.pits || r.world.out[r.seat]) return;
-  r.tyres.next = { S: "M", M: "H", H: "S" }[r.tyres.next];
-  setStatus("Next stop: " + BOX_COMP_NAMES[r.tyres.next].toLowerCase());
+  const letter = online?.nextTyres();
+  if (letter) setStatus("Next stop: " + BOX_COMP_NAMES[letter].toLowerCase());
 }
 function handlePitAction(action) {
   if (action === "pitRequest" && started && online?.race) return chooseOnlineTyres();

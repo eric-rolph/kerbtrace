@@ -49,6 +49,7 @@ on:
       - worker/public/js/grid-practice.js
       - worker/public/js/online-room.js
       - worker/public/session.css
+      - worker/public/kerb.css
       - tools/setup-test-check.mjs
       - tools/online-browsers.mjs
       - tools/online-delay.mjs
@@ -137,7 +138,7 @@ jobs:
                   cases+=(grid grid-web) ;;
                 tools/race-review-check.mjs|worker/public/js/local-race-motion.js|worker/public/js/replay.js|worker/public/js/race-incidents.js)
                   cases+=(review-web) ;;
-                tools/grid-layout-check.mjs|worker/public/session.css)
+                tools/grid-layout-check.mjs|worker/public/session.css|worker/public/kerb.css)
                   cases+=(layout) ;;
                 tools/practice-browser.mjs|worker/public/js/online-room.js)
                   cases+=(grid-web layout setup-web review-web) ;;

@@ -13,6 +13,7 @@ How we find things out, so that nobody has to invent it twice. One page per subj
 | Race weekend: qualifying in rounds | [weekend.md](weekend.md) |
 | A career: seasons, teams, contracts, messages | [campaign.md](campaign.md) |
 | Rules of a race: Arcade, Sport, Grand Prix and single rules | [rules.md](rules.md) |
+| How the interface looks and how to check it | [interface.md](interface.md) |
 | Crashes, people beside the road, rescues and neutral phases | [crashes.md](crashes.md) |
 | Weekends, seasons, career: the plan | [../CAMPAIGN.md](../CAMPAIGN.md) |
 | Merging, releasing, changing the circuit | [release.md](release.md) |

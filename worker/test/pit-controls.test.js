@@ -121,7 +121,7 @@ describe("Pit controls on track", () => {
     expect(togglePitMfd).toHaveBeenCalledOnce();
   });
 
-  it.each([{ drill: true }, { online: { race: true } }, { gridPause: { open: true } }])(
+  it.each([{ drill: true }, { online: { race: true, nextTyres: () => null } }, { gridPause: { open: true } }])(
     "ignores both shortcuts when unavailable %o", options => {
       const { pitMgr, key, press } = controls({ ...options, padMenu: { move() {} } });
       key("KeyY");

@@ -125,6 +125,7 @@ async function visit(page, ui, hasGarage) {
   if (hasGarage) assert.ok(await page.locator("#balanceSetup").isHidden(), "Private setup exposed in a race");
   await click("dismiss");
   await click("onlineTab");
+  await page.locator("#onlineDuel > summary").click();
   await reach("onlineCreate");
   await page.locator("#onlineCreate").focus();
   await page.keyboard.press("Tab");
