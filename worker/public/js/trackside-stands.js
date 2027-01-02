@@ -91,6 +91,13 @@ export function venueBuilder() {
   };
   /** Round bar between two local points. */
   const bar = (kind, fr, x0, y0, z0, x1, y1, z1, r, hex, { metal = 1, sides = 5, segs = 1 } = {}) => {
+    // Small fittings use the same three-sided section as the wire stays.
+    // Keep its perimeter (and hence the mean projected width) unchanged.
+    // Leave the main steelwork and individually modelled round parts alone.
+    if (kind === "fine" && r <= 0.042 && (sides === 4 || sides === 5)) {
+      r *= sides * Math.sin(Math.PI / sides) / (3 * Math.sin(Math.PI / 3));
+      sides = 3;
+    }
     const b = bin(kind, fr);
     tint.set(hex);
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz) || 1;

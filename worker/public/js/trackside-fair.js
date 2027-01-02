@@ -680,8 +680,12 @@ function restDeck(vb, fr, style) {
   // front of the hip once the bent knee and ankle share the load.
   for (const seat of picnicSeats(style.phase)) for (const side of [-1,1]) {
     const x = seat.x + side*.14, z = seat.z + Math.cos(seat.yaw)*.432;
-    for (const [h,w,d,tint] of [[.123,.107,.191,0x837469],[.125,.077,.149,0x625951]])
-      vb.tube("steel",fr,[[x,h,z,w,d],[x,h+.0005,z,w*.97,d*.97]],tint,{sides:10});
+    // The two layers of the contact shadow lie flat on the floor.
+    for (const [h,w,d,tint] of [[.123,.107,.191,0x837469],[.125,.077,.149,0x625951]]) {
+      const rim = i => [x + w * Math.cos(i * Math.PI / 5), h, z - d * Math.sin(i * Math.PI / 5)];
+      const start = rim(0);
+      for (let i = 1; i < 9; i += 2) vb.quad("steel", fr, start, rim(i), rim(i+1), rim(i+2), tint);
+    }
   }
   // A partly unfolded programme, a bottle and the cups left on the table.
   box(-.23,.894,.08,.385,.009,.288,linen,{ yaw:.17 });
@@ -809,8 +813,10 @@ function crossing(vb, fr, ground, row, style, turn) {
     const [x,y] = mid, drift = .09 + .06*Math.sin(2.1*k + turn);
     const tip = [x+.046, y-.42, z + drift];
     const seam = [x+.02, y-.17, z + drift*.32 - .04];
+    // Fan each side from its outer corner. This keeps the triangles on
+    // both sides of the crease broad even when the tip blows sideways.
     vb.quad("steel", fr, l, mid, seam, tip, colour, { both:true });
-    vb.quad("steel", fr, mid, r, tip, seam, colour, { both:true });
+    vb.quad("steel", fr, r, tip, seam, mid, colour, { both:true });
   }
 }
 
