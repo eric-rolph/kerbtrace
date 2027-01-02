@@ -49,3 +49,11 @@ export function outText(row) {
   const result = row.notStarted ? "Did not start" : "Out";
   return row.why ? `${result}, ${row.why}` : result;
 }
+
+// On the tower OUT means the lap leaving the pits. A driver who is
+// no longer racing needs a different mark, even on that lap.
+export function exitBadge(row, givenUp = false) {
+  if (row.disqualified) return "DSQ";
+  if (row.notStarted) return "DNS";
+  return row.retired || (row.isPlayer && givenUp) ? "RET" : "";
+}

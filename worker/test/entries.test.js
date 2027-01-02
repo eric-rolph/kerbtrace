@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breakdowns, ENTRY_STATES, entryState, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
+import { breakdowns, ENTRY_STATES, entryState, exitBadge, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
 import { AIRaceManager, buildLocalFallbackGrid } from "../public/js/ai-race.js";
 import { pickCast } from "../public/js/rival-pace.js";
 import { parseTrack } from "../public/js/track.js";
@@ -91,4 +91,13 @@ describe("a race with a gap on its grid that is driven on later", () => {
       expect(on._breaks).toEqual(M._breaks);
     }
   });
+});
+
+it("keeps an out lap distinct from a retirement, a missing start and a disqualification", () => {
+  expect(exitBadge({ outLap: true })).toBe("");
+  expect(exitBadge({ retired: true, outLap: true })).toBe("RET");
+  expect(exitBadge({ notStarted: true, retired: true })).toBe("DNS");
+  expect(exitBadge({ disqualified: true, retired: true })).toBe("DSQ");
+  expect(exitBadge({ isPlayer: true }, true)).toBe("RET");
+  expect(exitBadge({ isPlayer: false }, true)).toBe("");
 });

@@ -84,7 +84,7 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { entryState, outText } from "./entries.js";
+import { entryState, exitBadge, outText } from "./entries.js";
 import { roundTable, WeekendPage } from "./weekend-page.js";
 import { Championship } from "./championship-page.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
@@ -3421,11 +3421,12 @@ function renderRaceTower(force = false) {
       entry.tyreEl.className = `rtTyre ${comp}`;
     }
 
-    const inPit = r.isPlayer ? pitMgr.onPitAsphalt : Boolean(r.inPit), isOut = r.retired || (r.isPlayer && carGivenUp);
-    if (isOut) {
+    const inPit = r.isPlayer ? pitMgr.onPitAsphalt : Boolean(r.inPit);
+    const exit = exitBadge(r, carGivenUp);
+    if (exit) {
       entry.badgeEl.hidden = false;
-      entry.badgeEl.className = "rtBadge out";
-      entry.badgeEl.textContent = r.notStarted ? "DNS" : "OUT";
+      entry.badgeEl.className = "rtBadge retired";
+      setText(entry.badgeEl, exit);
     } else if (inPit) {
       entry.badgeEl.hidden = false;
       entry.badgeEl.className = "rtBadge pit";
@@ -3443,7 +3444,7 @@ function renderRaceTower(force = false) {
     }
 
     if (forming || onGrid) {
-      setText(entry.gapEl, i === 0 && !isOut ? "POLE" : "");
+      setText(entry.gapEl, i === 0 && !exit ? "POLE" : "");
       setText(entry.deltaSpan, "");
       entry.deltaSpan.className = "rtDelta";
     } else if (showQuali) {
@@ -3461,7 +3462,7 @@ function renderRaceTower(force = false) {
       // Wait for this car to cross the line. Mark estimates on the run
       // to the first corner, when everyone is still accelerating.
       const interval = r.totalDist < 0 ? "" : (r.lapsDone === 0 && !r.sectorStates[0] ? "≈" : "+") + valSec.toFixed(1) + "s";
-      setText(entry.gapEl, isOut ? "\u2014" : i === 0 ? "LEAD" : interval);
+      setText(entry.gapEl, exit ? "\u2014" : i === 0 ? "LEAD" : interval);
 
       const gridPos = r.isPlayer ? startGridSlot : (r.gridSlot != null ? r.gridSlot + 1 : null);
       const gain = gridPos != null && !r.retired ? gridPos - r.pos : 0;
