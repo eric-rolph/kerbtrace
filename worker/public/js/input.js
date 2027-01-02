@@ -411,6 +411,7 @@ export class Input {
     const at = Number.isFinite(timeStamp) && timeStamp >= 0 && timeStamp <= now + 1000
       ? timeStamp : now;
     this.pendingKeys.push({ code, down, at });
+    if (this.bindings.keys.handbrake.includes(code)) this.onHandbrakeKey?.(down, at);
     this.onBehaviorKey?.(this.bindings.nameOf(code), down, isTrusted !== false, at);
   }
 
