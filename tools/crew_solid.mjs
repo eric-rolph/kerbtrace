@@ -23,6 +23,7 @@ export class Solid {
   constructor(tris, h = 0.03, panel = false) {
     const lo = [FAR, FAR, FAR], hi = [-FAR, -FAR, -FAR];
     for (let i = 0; i < tris.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], tris[i]); hi[k] = Math.max(hi[k], tris[i]); }
+    if (Math.abs(lo[1]) < 0.002) lo[1] = 0; // it stands on the road, whatever the pattern of its tyres: else the cells move with every tread
     for (let k = 0; k < 3; k++) lo[k] -= 2.5 * h;
     const [nx, ny, nz] = [0, 1, 2].map((k) => Math.ceil((hi[k] - lo[k]) / h) + 4), N = nx * ny * nz, g = new Uint8Array(N);
     Object.assign(this, { h, lo, hi, nx, ny, nz });

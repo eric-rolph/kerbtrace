@@ -8,6 +8,7 @@
  */
 import { C, CODE, both, mix, paint, tinted } from "./fleet-kit.js";
 import { BONE, LINKS } from "./crane-links.js";
+import { join, oil, pipe, port } from "./fleet-lines.js";
 
 Object.assign(C, {
   rod: paint(0xdfe4e8, 0.06, 1, { dirt: 0 }), grease: tinted(C.mudCol, { r: 0.006, g: 0.005, b: 0.004, rough: 0.28, dirt: 0 }),
@@ -27,18 +28,17 @@ function pin(M, y, z, half, r, pt = C.steel) {
   return M.flat();
 }
 /** Barrel of a cylinder from its pin at `a` towards `b`: eye, welded base, tube, the collar the rod comes out of, its two ports. x: across. */
-function barrel(M, x, a, b, len, r, port = 1) {
+function barrel(M, x, a, b, len, r, port = 1, hose = 0.011) {
+  let ports = null;
   M.along([x, a[0], a[1]], [x, b[0], b[1]], () => {
     M.smooth().cyl(0, 0, 0, r * 0.92, r * 1.5, "x", C.barrel, 14, { ch: 0.006 }); M.cyl(0, 0, 0.5 * (len + r * 0.7), r, len - r * 0.7, "z", C.barrel, 18, { ch: 0.006 });
     if (M.far) return;
     M.cyl(0, 0, len - 0.028, r * 1.16, 0.056, "z", C.steel, 18, { ch: 0.007 }); M.cyl(0, 0, len + 0.005, r * 0.78, 0.012, "z", C.wear, 14); // the wiper
     M.fine(() => {
       M.cyl(0, 0, r * 0.95, r * 1.06, 0.016, "z", C.steel, 18, { ch: 0.004 });
-      for (const z of [r * 1.25, len - 0.085]) { M.cyl(0, port * (r + 0.008), z, 0.017, 0.028, "y", C.steel, 8, { ch: 0.003 }); M.cyl(0, port * (r + 0.026), z, 0.012, 0.014, "y", C.brass, 6); }
-      M.tube([[0, port * (r + 0.030), len - 0.085], [0.0, port * (r + 0.046), len - 0.10], [0.0, port * (r + 0.040), len - 0.14], [0.0, port * (r + 0.012), len - 0.17], [0.0, port * (r + 0.012), r * 1.25 + 0.13], [0, port * (r + 0.026), r * 1.25 + 0.10]], 0.0075, C.pipe, 6); // the line that serves the far end
-      for (const t of [0.35, 0.68]) M.flat().box(0, port * (r + 0.008), mix(r, len, t), 0.036, 0.024, 0.018, C.ink, { ch: 0.003 });
-    }); M.flat();
+    }); M.flat(); ports = oil(M, len, r, r + 0.055, port, hose);
   });
+  return ports;
 }
 /** Its rod, from the pin at `b` back towards `a`. */
 function rod(M, x, b, a, len, r, eye) {
@@ -63,8 +63,10 @@ export function craneArm(M, P, RED) {
     M.smooth().cyl(0, 1.16, sz - 0.245, 0.068, 0.96, "x", C.barrel, 18, { ch: 0.008 }); for (const s of [1, -1]) { M.cyl(s * 0.46, 1.16, sz - 0.245, 0.080, 0.050, "x", C.steel, 18, { ch: 0.007 }); M.fine(() => M.cyl(s * 0.40, 1.235, sz - 0.245, 0.015, 0.030, "y", C.brass, 6)); } M.flat().box(0, 1.16, sz - 0.245, 0.30, 0.19, 0.14, C.deepRed, { ch: 0.02 });
     both((s) => { M.plate("x", [[sz - 0.21, 0.92], [sz + 0.21, 0.92], [sz + 0.12, 1.24], [sz - 0.12, 1.24]], Math.min(s * 0.29, s * 0.315), Math.max(s * 0.29, s * 0.315), dark); for (const z of [-0.15, 0.15]) M.fine(() => { M.box(s * 0.35, 0.915, sz + z, 0.10, 0.03, 0.09, C.steel, { ch: 0.005 }); M.cyl(s * 0.35, 0.95, sz + z, 0.018, 0.05, "y", C.galv, 6); }); });
     // the slewing cylinder gets its oil from the block on the column through the swivel
-    both((s) => M.hose([[s * 0.13, 1.475, sz - 0.11], [s * 0.20, 1.43, sz - 0.20], [s * 0.34, 1.36, sz - 0.25], [s * 0.40, 1.262, sz - 0.245]], 0.011, C.hydHose, [0, 0], 6));
+    both((s) => join(M, port(M, [s * 0.099, 1.475, sz - 0.132], [s * 0.6, 0, -0.8]), port(M, [s * 0.40, 1.227, sz - 0.245], [0, 1, 0], [-s, 0, 0]), [[s * 0.225, 1.43, sz - 0.245]]));
   }
+
+  const valve = [], feed = []; // where the hoses leave the column
 
   // ---- column
   M.on_(BONE.COLUMN, () => {
@@ -79,15 +81,20 @@ export function craneArm(M, P, RED) {
     M.fine(() => { for (let k = 0; k < 4; k++) { const z = sz - 0.0675 + k * 0.045; M.box(0.312, 1.865, z, 0.035, 0.05, 0.030, C.ink, { ch: 0.005 }); M.smooth().cyl(0.336, 1.865, z, 0.008, 0.02, "x", C.chrome, 6); M.tube([[0.335, 1.865, z], [0.362, 1.90, z], [0.368, 1.945, z]], 0.0055, C.steel, 5); M.cyl(0.368, 1.955, z, 0.011, 0.026, "y", k === 3 ? C.red : C.ink, 7); M.flat(); } for (const z of [-0.1125, 0.1125]) for (const y of [1.80, 1.93]) M.cyl(0.302, y, sz + z, 0.008, 0.012, "x", C.chrome, 6); });
     M.decals(3, () => M.sheet([0, 1.80, sz - 0.1715], [-1, 0, 0], [0, 1, 0], 0.13, 0.075, tinted(C.photo, { rough: 0.35 }), "card"));
     // from the swivel into the block
-    for (let k = 0; k < 4; k++) { const z = sz - 0.0675 + k * 0.045; M.hose([[0.245, 1.765, z], [0.252, 1.69, z], [0.236, 1.61, mix(z, sz, 0.15)], [0.198, 1.545, mix(z, sz, 0.3)]], 0.0105, C.hydHose, [BONE.COLUMN, BONE.COLUMN], 6); }
+    for (let k = 0; k < 4; k++) { const z = sz - 0.0675 + k * 0.045; valve.push(port(M, [0.245, 1.959, z], [0, 1, 0])); join(M, port(M, [0.245, 1.771, z], [0, -1, 0]), port(M, [0.172, 1.572, mix(z, sz, 0.18)], [0, 1, 0]), [], { bones: [BONE.COLUMN, BONE.COLUMN], lead: 0.05 }); }
     // and to the lifting cylinder round the back
-    for (const [o, e] of [[0, 0], [1, 0.030]]) M.hose([[-0.196, 1.545, sz - 0.05 - e], [-0.232, 1.66, sz - 0.08 - e], [-0.215, 1.86, sz - 0.17 - e], [-0.15, 2.05, LM.foot[1] - 0.02 - e * 2], [-0.07, 2.165, LM.foot[1] - 0.05 - o * 0.10], [0, LM.foot[0] + 0.104 + o * 0.019, LM.foot[1] - 0.055 - o * 0.098]], 0.011, C.hydHose, [BONE.COLUMN, BONE.MAIN_BARREL], 6);
+    for (const e of [0, 0.036]) feed.push(port(M, [-0.172, 1.572, sz - 0.045 - e], [0, 1, 0]));
   });
   // over the shoulder: past the pin, then up onto the boom, with enough slack for the boom to stand upright
-  if (f) LANES.forEach((x, k) => { const z = sz - 0.0675 + k * 0.045, o = k * 0.016; M.hose([[0.245, 1.965, z], [0.254, 2.10, z + 0.01], [0.252, 2.29, sz + 0.01 + o], [0.232, 2.50, sz - 0.01 + o], [0.185, 2.665, sz - 0.08 + o], [mix(x, 0.10, 0.35), 2.715, sz - 0.24], [x, 2.648, sz - 0.40]], 0.0115, C.hydHose, [BONE.COLUMN, BONE.SHOULDER, BONE.MAIN], 6); });
+  const wayOut = (x, z, e) => port(M, [x, 2.646, z + e * 0.019], [0, 0.42, e]), zA = sz - 0.42, zB = ez + 0.40; let inA = null, inB = null;
+  if (f) M.on_(BONE.MAIN, () => { inA = LANES.map((x) => wayOut(x, zA, 1)); inB = LANES.map((x) => wayOut(x, zB, -1)); });
+  if (f) LANES.forEach((x, k) => { const z = sz - 0.0675 + k * 0.045, o = k * 0.016; join(M, valve[k], inA[k], [[0.254, 2.12, z + 0.01], [0.252, 2.29, sz + 0.01 + o], [0.232, 2.50, sz - 0.01 + o], [0.180, 2.675, sz - 0.08 + o], [mix(x, 0.10, 0.45), 2.745, sz - 0.21]], { r: 0.0115, bones: [BONE.COLUMN, BONE.SHOULDER, BONE.MAIN] }); });
 
   // ---- lifting cylinder
-  M.on_(BONE.MAIN_BARREL, () => barrel(M, 0, LM.foot, LM.head, LM.barrel, 0.058)); M.on_(BONE.MAIN_ROD, () => rod(M, 0, LM.head, LM.foot, LM.rod, 0.036, 0.046));
+  M.on_(BONE.MAIN_BARREL, () => {
+    const q = barrel(M, 0, LM.foot, LM.head, LM.barrel, 0.058);
+    if (f) q.forEach((b, k) => { const e = k * 0.036; join(M, feed[1 - k], b, [[-0.205 - e * 0.3, 1.80, sz - 0.10 - (0.036 - e)], [-0.196 - e * 0.3, 2.02, sz - 0.195 - (0.036 - e) * 0.5], [-0.105 + e * 0.5, 2.118 + e * 0.2, LM.foot[1] + 0.055]], { bones: [BONE.COLUMN, BONE.MAIN_BARREL] }); });
+  }); M.on_(BONE.MAIN_ROD, () => rod(M, 0, LM.head, LM.foot, LM.rod, 0.036, 0.046));
 
   // ---- main boom, back along the deck
   M.on_(BONE.MAIN, () => {
@@ -103,13 +110,15 @@ export function craneArm(M, P, RED) {
       greased(M, s * 0.1265, sy, sz - 0.03, s); greased(M, s * 0.1265, ey, ez + 0.02, s);
     }
     // four pipes in clamps, a short hose from them to each cylinder of the knuckle
-    M.fine(() => { M.smooth(); for (const x of LANES) M.tube([[x, 2.640, sz - 0.395], [x, 2.632, sz - 0.46], [x, 2.632, ez + 0.44], [x, 2.640, ez + 0.375]], 0.0085, C.pipe, 6); M.flat(); });
-    for (const z of [sz - 0.55, sz - 1.16, ez + 0.52]) { M.box(0, 2.636, z, 0.135, 0.034, 0.034, C.ink, { ch: 0.005 }); M.fine(() => { for (const x of [-0.032, 0, 0.032]) M.cyl(x, 2.656, z, 0.006, 0.008, "y", C.chrome, 6); }); }
+    for (const z of [zA, zB]) { M.flat().box(0, 2.637, z, 0.142, 0.046, 0.040, C.steel, { ch: 0.005 }); M.fine(() => { for (const x of [-0.064, 0.064]) M.cyl(x, 2.663, z, 0.006, 0.010, "y", C.chrome, 6); }); }
+    for (const x of LANES) pipe(M, [[x, 2.634, zA - 0.016], [x, 2.632, mix(zA, zB, 0.5)], [x, 2.634, zB + 0.016]], 0.0085);
+    for (const z of [sz - 0.58, sz - 1.16, ez + 0.54]) { M.box(0, 2.636, z, 0.135, 0.034, 0.034, C.ink, { ch: 0.005 }); M.fine(() => { for (const x of [-0.032, 0, 0.032]) M.cyl(x, 2.656, z, 0.006, 0.008, "y", C.chrome, 6); }); }
   });
-  if (f) both((s) => M.hose([[s * 0.056, 2.650, LJ.foot[1] + 0.26], [s * 0.10, 2.70, LJ.foot[1] + 0.20], [s * 0.165, 2.80, LJ.foot[1] + 0.08], [s * LJ.x, LJ.foot[0] + 0.074, LJ.foot[1] - 0.052]], 0.009, C.hydHose, [BONE.MAIN, BONE.JIB_BARREL], 6));
-  both((s) => { M.on_(BONE.JIB_BARREL, () => barrel(M, s * LJ.x, LJ.foot, LJ.head, LJ.barrel, 0.040)); M.on_(BONE.JIB_ROD, () => rod(M, s * LJ.x, LJ.head, LJ.foot, LJ.rod, 0.023, 0.033)); });
+  // each pipe has a tee from which a hose goes to one end of a knuckle cylinder
+  const tee = (s, k) => { const x = s * (k ? 0.016 : 0.048), z = LJ.foot[1] + 0.25 + k * 0.10; M.flat().box(x, 2.636, z, 0.026, 0.036, 0.036, C.steel, { ch: 0.003 }); return port(M, [x, 2.653, z], [0, 1, 0], [s * 0.9, 0.25, -0.35], 0.009); };
+  both((s) => { let T = null; if (f) M.on_(BONE.MAIN, () => { T = [tee(s, 0), tee(s, 1)]; }); M.on_(BONE.JIB_BARREL, () => { const q = barrel(M, s * LJ.x, LJ.foot, LJ.head, LJ.barrel, 0.040, 1, 0.009); if (f) q.forEach((b, k) => join(M, T[(s > 0) === (k > 0) ? 0 : 1], b, [[b.at[0] - s * 0.012, 2.825 + ((s > 0) === (k > 0) ? 0 : 0.02), LJ.foot[1] + 0.13]], { r: 0.009, bones: [BONE.MAIN, BONE.JIB_BARREL], lead: 0.045 })); }); M.on_(BONE.JIB_ROD, () => rod(M, s * LJ.x, LJ.head, LJ.foot, LJ.rod, 0.023, 0.033)); });
   // over the knuckle, in a bow that stays clear of it when the jib folds under
-  if (f) LANES.forEach((x) => M.hose([[x, 2.648, ez + 0.37], [x, 2.685, ez + 0.28], [x, 2.795, ez + 0.10], [x * 1.1, 2.835, ez - 0.08], [x * 1.05, 2.785, ez - 0.24], [x * 0.9, 2.690, ez - 0.335], [x * 0.85, 2.648, ez - 0.385]], 0.0115, C.hydHose, [BONE.MAIN, BONE.ELBOW, BONE.JIB], 6));
+  const yF = ey + 0.1755, zF = ez - 0.43; if (f) { let Q = null; M.on_(BONE.JIB, () => { Q = LANES.map((x) => port(M, [x * 0.9, yF + 0.008, zF + 0.059], [0, 0.42, 1])); }); LANES.forEach((x, k) => join(M, inB[k], Q[k], [[x, 2.775, ez + 0.20], [x, 2.850, ez + 0.04], [x * 1.05, 2.862, ez - 0.10], [x, 2.800, ez - 0.235]], { r: 0.0115, bones: [BONE.MAIN, BONE.ELBOW, BONE.JIB] })); }
 
   // ---- jib with its horns
   M.on_(BONE.JIB, () => {
@@ -120,7 +129,7 @@ export function craneArm(M, P, RED) {
     M.box(0, ey, zE + 0.03, 0.222, 0.282, 0.06, C.deepRed, { ch: 0.02 }); M.fine(() => { for (const [x, y] of [[0.06, 0.143], [-0.06, 0.143], [0.06, -0.143], [-0.06, -0.143]]) M.cyl(x, ey + y, zE + 0.03, 0.009, 0.014, "y", C.chrome, 6); });
     // the extension cylinder on top, its foot is the block the hoses end in
     const y = ey + 0.1275 + 0.048, zf = ez - 0.43; M.box(0, y - 0.006, zf, 0.135, 0.085, 0.12, C.steel, { ch: 0.008 }); M.smooth().cyl(0, y, (zf + zE + 0.07) / 2, 0.038, zf - zE - 0.07, "z", C.barrel, 18, { ch: 0.006 }); M.cyl(0, y, zE + 0.095, 0.046, 0.05, "z", C.steel, 18, { ch: 0.006 }); M.flat(); M.box(0, y - 0.035, zE + 0.24, 0.10, 0.045, 0.04, C.ink, { ch: 0.005 });
-    M.fine(() => { M.smooth(); for (const s of [1, -1]) M.tube([[s * 0.045, y + 0.005, zf - 0.06], [s * 0.056, y - 0.005, zf - 0.14], [s * 0.056, y - 0.005, zE + (s > 0 ? 0.22 : 1.0)], [s * 0.030, y + 0.018, zE + (s > 0 ? 0.15 : 0.94)]], 0.007, C.pipe, 6); M.flat(); });
+    M.box(0.052, y + 0.004, zE + 0.17, 0.034, 0.034, 0.038, C.steel, { ch: 0.003 }); pipe(M, [[0.056, y + 0.004, zf - 0.054], [0.056, y + 0.004, mix(zf, zE, 0.5)], [0.056, y + 0.004, zE + 0.185]], 0.0072); // to the far end of it
   });
   // ---- extensions: each in the one before, on pads of nylon; the first carries the rod
   M.on_(BONE.EXT1, () => {
@@ -150,10 +159,10 @@ export function outriggers(M, RED) {
     M.on_(s > 0 ? 9 : 10, () => {
       M.flat().box(s * 0.76, 0.80, z, 0.74, 0.135, 0.17, C.steel, { ch: 0.006 }); M.box(s * 1.10, 0.765, z, 0.135, 0.53, 0.135, RED, { ch: 0.016 }); if (!f) return;
       for (const [y, p] of [[0.90, C.reflWhite], [0.82, C.reflRed], [0.74, C.reflWhite], [0.66, C.reflRed]]) M.box(s * 1.169, y, z, 0.004, 0.078, 0.108, p); M.box(s * 1.10, 0.515, z, 0.155, 0.035, 0.155, C.deepRed, { ch: 0.006 }); M.box(s * 1.10, 1.036, z, 0.10, 0.016, 0.10, C.steel, { ch: 0.004 });
-      M.fine(() => { M.smooth().cyl(s * 1.06, 1.056, z, 0.013, 0.030, "y", C.brass, 6); M.cyl(s * 1.10, 0.55, z - 0.078, 0.014, 0.026, "z", C.brass, 6); M.tube([[s * 1.10, 0.55, z - 0.090], [s * 1.10, 0.57, z - 0.108], [s * 1.08, 0.64, z - 0.100], [s * 1.07, 0.96, z - 0.092], [s * 1.065, 1.06, z - 0.07], [s * 1.06, 1.078, z - 0.02]], 0.0075, C.pipe, 6); M.flat(); });
+      M.fine(() => { M.flat(); const x = s * 1.128, zb = z - 0.0675; for (const y of [0.56, 0.99]) M.smooth().cyl(x, y, zb - 0.005, 0.015, 0.022, "z", C.steel, 8, { ch: 0.003 }); pipe(M, [[x, 0.56, zb - 0.012], [x, 0.56, zb - 0.032], [x, 0.585, zb - 0.040], [x, 0.965, zb - 0.040], [x, 0.99, zb - 0.032], [x, 0.99, zb - 0.012]], 0.0072); M.flat(); });
     });
     // the hose to the leg hangs in a bow between the frame and the arm
-    if (f) M.hose([[s * 0.70, 0.905, z - 0.10], [s * 0.72, 0.97, z - 0.155], [s * 0.86, 0.985, z - 0.17], [s * 0.98, 0.955, z - 0.14], [s * 1.045, 0.915, z - 0.085]], 0.010, C.hydHose, [0, s > 0 ? 9 : 10], 6);
+    if (f) { const a = port(M, [s * 0.72, 0.894, z - 0.085], [0, 1, 0], [s * 0.75, 0.3, -0.6], 0.010); let b = null; M.on_(s > 0 ? 9 : 10, () => { b = port(M, [s * 1.070, 0.90, z - 0.0675], [0, 0, -1], [-s, 0.25, 0], 0.010); }); join(M, a, b, [[s * 0.885, 1.005, z - 0.165]], { r: 0.010, bones: [0, s > 0 ? 9 : 10], lead: 0.045 }); }
     M.on_(s > 0 ? BONE.LEG_L : BONE.LEG_R, () => {
       if (M.far) M.box(s * 1.10, 0.72, z, 0.08, 0.50, 0.08, C.rod); else { M.smooth().cyl(s * 1.10, 0.725, z, 0.044, 0.49, "y", C.rod, 14); M.cyl(s * 1.10, 0.505, z, 0.055, 0.030, "y", C.steel, 14, { ch: 0.006 }); M.cyl(s * 1.10, 0.478, z, 0.135, 0.026, "y", C.steel, 20, { ch: 0.006 }); M.cyl(s * 1.10, 0.4725, z, 0.145, 0.015, "y", C.black, 18); M.flat(); }
       if (f) M.fine(() => { for (let k = 0; k < 4; k++) { const a = k * 1.571 + 0.785; M.box(s * 1.10 + Math.sin(a) * 0.075, 0.500, z + Math.cos(a) * 0.075, 0.010, 0.026, 0.065, C.steel, { ry: a }); } });
@@ -181,10 +190,10 @@ export function craneStand(M, P, O) {
       M.fine(() => {
         M.smooth(); for (const e of [0.055, -0.035]) { M.cyl(s * (S.x - 0.012), S.y - 0.055, S.z + e, 0.030, 0.026, "x", C.chrome, 16, { ch: 0.004 }); M.cyl(s * (S.x + 0.0015), S.y - 0.055, S.z + e, 0.025, 0.002, "x", C.white2, 14); } M.flat(); both((e) => M.box(s * (S.x + 0.0030), S.y - 0.052 + e * 0.003, S.z + 0.010 + e * 0.045, 0.002, 0.004, 0.018, C.red, { rx: 0.7 * e }));
         for (const [z, y] of [[0.172, 0.035], [-0.172, 0.035], [0.172, -0.235], [-0.172, -0.235]]) M.cyl(s * (S.x - 0.024), S.y + y, S.z + z, 0.006, 0.006, "x", C.chrome, 6);
-        M.box(s * (S.x - 0.09), S.y - 0.262, S.z + 0.055, 0.05, 0.030, 0.15, C.steel, { ch: 0.004 });
+        M.box(s * (S.x - 0.09), S.y - 0.262, S.z - 0.036, 0.05, 0.030, 0.13, C.steel, { ch: 0.004 });
       });
       // three hoses down to the block on the frame
-      M.box(s * 0.99, 0.735, S.z - 0.10, 0.10, 0.075, 0.17, C.steel, { ch: 0.006 }); for (let k = 0; k < 3; k++) { const z = S.z + 0.10 - k * 0.045; M.hose([[s * (S.x - 0.09), S.y - 0.276, z], [s * (S.x - 0.085), S.y - 0.335, z], [s * (S.x - 0.10 - k * 0.012), S.y - 0.385, z - 0.04], [s * 1.045, S.y - 0.405, z - 0.085], [s * 0.995, 0.772, S.z - 0.05 - k * 0.048]], 0.0105, C.hydHose, [0, 0], 6); }
+      M.box(s * (S.x - 0.10), 0.620, S.z - 0.036, 0.085, 0.065, 0.13, C.steel, { ch: 0.006 }); M.box(s * 0.74, 0.625, S.z - 0.036, 0.64, 0.040, 0.085, C.chassis, { ch: 0.006 }); M.box(s * 0.445, 0.69, S.z - 0.036, 0.03, 0.17, 0.13, C.chassis, { ch: 0.006 }); /* on a bracket from the frame */ for (let k = 0; k < 3; k++) { const z = S.z + 0.004 - k * 0.040; join(M, port(M, [s * (S.x - 0.09), S.y - 0.276, z], [0, -1, 0], null, 0.0105), port(M, [s * (S.x - 0.10), 0.651, z], [0, 1, 0], null, 0.0105), [[s * (S.x - 0.078), 0.766, z]], { r: 0.0105, lead: 0.045 }); }
     }
     if (!f) return; M.box(s * 1.13, 0.30, P.climb.z, 0.16, 0.03, 0.34, C.aluDull); M.box(s * 1.15, 0.66, P.climb.z, 0.12, 0.03, 0.34, C.aluDull); for (const e of [1, -1]) M.box(s * 1.10, 0.64, P.climb.z + e * 0.165, 0.035, 0.72, 0.018, C.steel);
     if (f) for (const y of [0.3165, 0.6765]) M.tiled([s * 1.14, y, P.climb.z], [0, 0, s], [s, 0, 0], 0.31, 0.11, C.alloyStep, "checker", 0.08);
