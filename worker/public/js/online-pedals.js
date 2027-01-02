@@ -5,10 +5,9 @@ import { PedalGuard, cornerUse, rearHeat } from "./pedal-guard.js";
 import { fnv1a64 } from "./world-colliders.js";
 import { OnlineSteering } from "./stick-steering.js";
 import { RACE_REVISION, hasPedalAids, hasSteeringAids } from "./online-format.js";
+import { ABS, RETIRE, STEER_FULL, STEER_SOFT, TC } from "./online-flags.js";
 
-export { RACE_REVISION };
-export const RETIRE = 32, ABS = 64, TC = 128;
-export const STEER_SOFT = 0x100, STEER_FULL = 0x200;
+export { ABS, RACE_REVISION, RETIRE, STEER_FULL, STEER_SOFT, TC };
 const KERNEL_FLAGS = 31;
 
 export function validFlags(flags, steer, throttle, brake, revision) {

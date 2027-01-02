@@ -3,7 +3,8 @@
 // runs in Cloudflare Durable Objects (RaceRoom), local Node hubs (tools/multi-hub.mjs),
 // and Vitest simulations under differing per-driver latency.
 import { RETIRE, validFlags } from "./online-pedals.js";
-import { MULTI_REVISION, MULTI_THREE_LAP_REVISION, raceTicks } from "./online-format.js";
+import { MULTI_REVISION, MULTI_THREE_LAP_REVISION, ROOM_REVISION, raceTicks } from "./online-format.js";
+import { decodeRules, encodeRace, gridOf, helpAllowed } from "./online-rules.js";
 import { FLAG } from "./sim.js";
 
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -25,6 +26,8 @@ export const MAX_CLIENT_LOOKAHEAD_GROUPS = 32;
 export const MAX_CLIENT_LATE_GROUPS = 2;
 export const ROOM_MAX_TEXT_BYTES = 1024;
 export const ROOM_MAX_LIFETIME_MS = 15 * 60_000;
+// A room stays for the longest its race can take and six minutes more, as 15 minutes were for three laps.
+export const AFTER_RACE_MS = 6 * 60_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 export const CLIENT_INPUT_BYTES = 12;
 export const SHIFT_BITS = FLAG.SHIFT_UP | FLAG.SHIFT_DOWN;
@@ -49,6 +52,14 @@ export function randomRejoinToken(randomBytes = n => crypto.getRandomValues(new 
   let hex = "";
   for (let i = 0; i < bytes.length; ++i) hex += bytes[i].toString(16).padStart(2, "0");
   return hex;
+}
+
+function randomBelow(n) { return crypto.getRandomValues(new Uint32Array(1))[0] % n; }
+
+// The order a page saw at the finish: every seat once.
+function validOrder(order, count) {
+  return Array.isArray(order) && order.length === count && new Set(order).size === count &&
+    order.every(seat => Number.isInteger(seat) && seat >= 0 && seat < count);
 }
 
 function sameToken(a, b) {
@@ -194,6 +205,7 @@ export function createRoomCore({
   ghostClearGroups = GHOST_CLEAR_GROUPS,
   reconnectGraceMs = RECONNECT_GRACE_MS,
   onDesync = null,
+  random = randomBelow, // (n) => a whole number below n, for a mixed grid
 }) {
   const fixedSealWait = sealWaitMs == null ? null : Math.max(10, Math.min(MAX_SEAL_WAIT_CAP_MS, sealWaitMs));
   let activeSealWait = fixedSealWait ?? DEFAULT_SEAL_WAIT_MS;
@@ -201,6 +213,7 @@ export function createRoomCore({
   let event = null;
   let revision = MULTI_REVISION;
   let laps = 1;
+  let rules = "", block = ""; // revision 9: the host's rules, and with the grid of the race
   let hostSeat = 0;
   let zeroMs = 0;
   let nextGroup = 0;
@@ -212,6 +225,16 @@ export function createRoomCore({
   let lastDesyncTick = -1;
   let rematchRequested = false;
   const finals = new Map(); // connected seat -> its confirmed terminal stamp
+
+  const ticksOfRace = () => raceTicks(revision, decodeRules(rules));
+  const ruleFields = () => rules ? { rules } : {};
+  const lifetimeMs = () => rules ? Math.max(ROOM_MAX_LIFETIME_MS, ticksOfRace() * 2.5 + AFTER_RACE_MS) : ROOM_MAX_LIFETIME_MS;
+  function setRules(text) {
+    rules = text;
+    laps = decodeRules(text).laps;
+    revision = ROOM_REVISION;
+    block = "";
+  }
 
   const peers = new Map();       // peerId -> seat entry
   // A request is neither a seat nor a reconnect credential. Only the host
@@ -259,6 +282,7 @@ export function createRoomCore({
       event,
       laps,
       revision,
+      ...ruleFields(),
       host: hostSeat,
       sealWaitMs: activeSealWait,
       seats: seats.map(s => ({
@@ -308,6 +332,7 @@ export function createRoomCore({
   }
 
   function resetGrid() {
+    if (rules) keepOrder();
     phase = "lobby";
     cancelTimer();
     pending.clear();
@@ -317,6 +342,13 @@ export function createRoomCore({
     rematchRequested = false;
     for (const s of seats) { s.ready = s.retired = false; s.graceUntil = 0; }
     compactLobby();
+  }
+
+  // Places of the last race, for a reversed grid. Only when every page that reported saw the same order.
+  function keepOrder() {
+    const votes = new Set([...finals.values()].map(v => v.order?.join() ?? ""));
+    const order = votes.size === 1 && !votes.has("") ? [...finals.values()][0].order : null;
+    for (let i = 0; i < count; ++i) seats[i].last = order ? order.indexOf(i) : null;
   }
 
   function endRace(tick, reason) {
@@ -485,7 +517,12 @@ export function createRoomCore({
     activeMask = (1 << count) - 1;
     staleMask = 0;
     nextGroup = 0;
-    maxGroups = raceTicks(revision) / GROUP_TICKS;
+    maxGroups = ticksOfRace() / GROUP_TICKS;
+    if (rules) {
+      const chosen = decodeRules(rules);
+      block = encodeRace(chosen, gridOf(chosen.order, seats.map(s => s.last ?? null), random));
+      inviteUntil = now() + lifetimeMs(); // the same link opens the lobby after a long race
+    }
     pending.clear();
     sealedHistory.clear();
     checks.clear();
@@ -512,6 +549,8 @@ export function createRoomCore({
       event,
       revision,
       laps,
+      ...ruleFields(),
+      ...(block ? { block } : {}),
       cars: count,
       names: seats.map(s => s.name),
       serverNow: now(),
@@ -581,7 +620,7 @@ export function createRoomCore({
       if (now() >= req.until) rejectRequest(peer, "The join request expired. Try again.");
       else if (!msg.allow) rejectRequest(peer, "The host declined your request.");
       else if (seats.length >= MAX_ROOM_DRIVERS) rejectRequest(peer, "Room is full.");
-      else seatDriver(peer, req.name);
+      else seatDriver(peer, req.name, req.v);
       showRequests();
       return true;
     }
@@ -605,10 +644,13 @@ export function createRoomCore({
     if (msg.t === "create") {
       if (seats.length) return rejectRequest(peerId, "This code is in use. Create a new room.");
       inviteUntil = now() + ROOM_MAX_LIFETIME_MS;
+      if (msg.rules !== undefined && !decodeRules(msg.rules)) return rejectRequest(peerId, "Unknown race rules. Reload the page.");
       event = msg.event;
       laps = msg.laps === 3 ? 3 : 1;
       revision = laps === 3 ? MULTI_THREE_LAP_REVISION : MULTI_REVISION;
-      return seatDriver(peerId, msg.name);
+      rules = block = "";
+      if (msg.rules !== undefined) setRules(msg.rules);
+      return seatDriver(peerId, msg.name, rules ? ROOM_REVISION : msg.v);
     }
     if (!seats[hostSeat]?.connected || now() >= inviteUntil)
       return rejectRequest(peerId, "Room closed or invite expired. Ask the host for a new link.");
@@ -617,15 +659,16 @@ export function createRoomCore({
       closePeer(peerId, 4003, "event_mismatch");
       return;
     }
+    if (rules && msg.v !== ROOM_REVISION) return rejectRequest(peerId, "This room has its own rules. Reload the page to join.");
     if (seats.length + requests.size >= MAX_ROOM_DRIVERS) return rejectRequest(peerId, "Room is full.");
     const until = Math.min(now() + REQUEST_TIMEOUT_MS, inviteUntil);
-    queueRequest(peerId, { id: crypto.randomUUID(), name: sanitizeDriverLabel(msg.name), until });
-    sendText(peerId, { t: "waiting" });
+    queueRequest(peerId, { id: crypto.randomUUID(), name: sanitizeDriverLabel(msg.name), v: msg.v, until });
+    sendText(peerId, { t: "waiting", ...ruleFields() });
     showRequests();
     return true;
   }
 
-  function seatDriver(peerId, label) {
+  function seatDriver(peerId, label, v) {
     const seat = seats.length;
     const token = randomRejoinToken();
     const name = sanitizeDriverLabel(label, "Driver " + (seat + 1));
@@ -642,6 +685,8 @@ export function createRoomCore({
       staleRun: 0,
       freshRun: 0,
       retired: false,
+      v: v === ROOM_REVISION ? v : 0, // what this page can read
+      last: null,
     };
     seats.push(entry);
     peers.set(peerId, entry);
@@ -655,6 +700,7 @@ export function createRoomCore({
       event,
       laps,
       revision,
+      ...ruleFields(),
       serverNow: now(),
     });
     broadcastText(lobbySnapshot());
@@ -698,6 +744,8 @@ export function createRoomCore({
       host: hostSeat,
       revision,
       laps,
+      ...ruleFields(),
+      ...(block ? { block } : {}),
       cars: count,
       names: seats.map(x => x.name),
       serverNow: now(),
@@ -764,7 +812,19 @@ export function createRoomCore({
       return true;
     }
 
-    if (msg.t === "laps" && phase === "lobby" && s.seat === hostSeat) {
+    if (msg.t === "rules" && phase === "lobby" && s.seat === hostSeat) {
+      if (msg.rules === rules || !decodeRules(msg.rules)) return;
+      if (seats.some(seat => seat.v !== ROOM_REVISION)) {
+        sendText(peerId, { t: "notice", msg: "Somebody here has an older page. Everybody has to reload before you can choose rules." });
+        return;
+      }
+      setRules(msg.rules);
+      for (const seat of seats) seat.ready = false;
+      broadcastText(lobbySnapshot());
+      return true;
+    }
+
+    if (msg.t === "laps" && !rules && phase === "lobby" && s.seat === hostSeat) {
       laps = msg.laps === 3 ? 3 : 1;
       revision = laps === 3 ? MULTI_THREE_LAP_REVISION : MULTI_REVISION;
       for (const seat of seats) seat.ready = false;
@@ -807,8 +867,8 @@ export function createRoomCore({
         const oldest = Math.min(...checks.keys());
         checks.delete(oldest);
       }
-      if (msg.final === true && phase === "live" && !finals.has(s.seat)) {
-        finals.set(s.seat, { tick, stamp });
+      if (msg.final === true && (phase === "live" || rules) && !finals.has(s.seat)) {
+        finals.set(s.seat, { tick, stamp, ...(rules && validOrder(msg.order, count) ? { order: msg.order.slice() } : {}) });
         agreeFinish();
         return true;
       }
@@ -823,6 +883,7 @@ export function createRoomCore({
     if (!decoded) return;
     const { group, steer, throttle, brake, flags } = decoded;
     if (!validInputValues(steer, throttle, brake, flags, revision)) return;
+    if (block && !helpAllowed(flags, decodeRules(rules).help)) return; // more help than the host allows
     if (group >= maxGroups) return;
     if (group > nextGroup + MAX_CLIENT_LOOKAHEAD_GROUPS) return;
 
@@ -890,9 +951,10 @@ export function createRoomCore({
       event,
       revision,
       laps,
+      ...(rules ? { rules, block } : {}),
       hostSeat,
       inviteUntil,
-      requests: Array.from(requests, ([peerId, { id, name, until }]) => ({ peerId, id, name, until })),
+      requests: Array.from(requests, ([peerId, { id, name, until, v }]) => ({ peerId, id, name, until, ...(v ? { v } : {}) })),
       zeroMs,
       nextGroup,
       maxGroups,
@@ -914,6 +976,7 @@ export function createRoomCore({
         staleRun: s.staleRun,
         freshRun: s.freshRun,
         retired: s.retired,
+        ...(s.v ? { v: s.v, last: s.last } : {}),
       })),
       history,
       pending: [...pending].map(([g, bucket]) => [g, [...bucket]]),
@@ -930,10 +993,16 @@ export function createRoomCore({
     event = snap.event ?? null;
     revision = Number.isInteger(snap.revision) ? snap.revision : MULTI_REVISION;
     laps = snap.laps === 3 ? 3 : 1;
+    rules = block = "";
+    if (revision === ROOM_REVISION) {
+      if (!decodeRules(snap.rules)) return false;
+      setRules(snap.rules);
+      block = typeof snap.block === "string" ? snap.block : "";
+    }
     hostSeat = Number.isInteger(snap.hostSeat) ? snap.hostSeat : 0;
     zeroMs = Number.isFinite(snap.zeroMs) ? snap.zeroMs : 0;
     nextGroup = Number.isInteger(snap.nextGroup) ? snap.nextGroup : 0;
-    maxGroups = Number.isInteger(snap.maxGroups) ? snap.maxGroups : raceTicks(revision) / GROUP_TICKS;
+    maxGroups = Number.isInteger(snap.maxGroups) ? snap.maxGroups : ticksOfRace() / GROUP_TICKS;
     activeMask = Number.isInteger(snap.activeMask) ? snap.activeMask : 0;
     staleMask = Number.isInteger(snap.staleMask) ? snap.staleMask : 0;
     count = phase === "lobby" ? 0 : snap.seats.length;
@@ -952,6 +1021,8 @@ export function createRoomCore({
       staleRun: Number.isInteger(s.staleRun) ? s.staleRun : 0,
       freshRun: Number.isInteger(s.freshRun) ? s.freshRun : 0,
       retired: !!s.retired,
+      v: s.v === ROOM_REVISION ? s.v : 0,
+      last: Number.isInteger(s.last) ? s.last : null,
     }));
     peers.clear();
     for (const s of seats) {
@@ -985,10 +1056,10 @@ export function createRoomCore({
     inviteUntil = Number.isFinite(snap.inviteUntil) ? snap.inviteUntil : 0;
     if (phase === "lobby") {
       const sameHost = seats[hostSeat]?.connected;
-      for (const { peerId, id, name, until } of snap.requests ?? []) {
+      for (const { peerId, id, name, until, v } of snap.requests ?? []) {
         if (livePeerIds && !livePeerIds.has(peerId)) continue;
         if (!sameHost || now() >= until || until > inviteUntil) rejectRequest(peerId, "The join request expired.");
-        else queueRequest(peerId, { id, name, until });
+        else queueRequest(peerId, { id, name, until, v });
       }
       if (connectedCount() < seats.length) compactLobby();
       if (snap.requests?.length) showRequests();
@@ -1024,6 +1095,9 @@ export function createRoomCore({
     get staleMask() { return staleMask; },
     get sealWaitMs() { return activeSealWait; },
     get zeroMs() { return zeroMs; },
+    get rules() { return rules; },
+    /** How long the room stays from the start of a race on, in ms. */
+    get lifetimeMs() { return lifetimeMs(); },
     handleText,
     handleBinary,
     handleLeave,
