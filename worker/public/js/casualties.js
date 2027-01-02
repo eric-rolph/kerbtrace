@@ -310,16 +310,18 @@ export class Casualties {
           if (!on) continue;
         }
         if (this.solids.blocksFlight(c.x, c.y + 0.1, c.z, a.x, c.y + 0.1, a.z)) continue;
-        if (a.taken === 1) { const h = this._of(a); if (h?.dive && !h.clipped && h.phase <= LIE) this._clip(h, c, v, deep); this._pushOut(a, c, ux, uz, lat, along, W); continue; }
+        if (a.taken === 1) { const h = this._of(a); if (h?.dive && !h.clipped && h.phase <= LIE) this._clip(h, c, v, deep); this._pushOut(a, c, ux, uz, lat, along, W, dt); continue; }
         if (C.isChild(a)) { this._pullAway(a, uz, -ux, lat, W); continue; }
         const graze = clamp(1 - deep / 0.45, 0, 1);
         if (a.dodge && graze > 0.5) continue; // just made it
-        if (a.dodge && Math.abs(lat) > 1.25) { this._pullAway(a, uz, -ux, lat, W); continue; } // already on their way: two steps more
         const o = strike({ v, mass: 800, high: 0.34, hard: 1, graze }, chance(this.trackId, this.tick, Math.floor(a.seed * 1e6), 1), _hit);
         if (!o.state) continue;
         o.region = [REGION.LEGS, REGION.LEGS, REGION.BELLY, REGION.CHEST, REGION.HEAD, REGION.ARMS][Math.floor(a.seed * 61) % 6];
-        const out = (Math.abs(lat) < 0.15 ? (a.seed < 0.5 ? -1 : 1) : Math.sign(lat)) * clamp((W + 0.35 - Math.abs(lat)) / 0.28, 0.6, 4.5);
-        this._strike(a, o, ux * o.push + uz * out, uz * o.push - ux * out, c.player);
+        // Redirect a share of the impulse, don't add several metres
+        // per second sideways to a brush at walking speed.
+        const out = o.push * clamp(lat / W, -1, 1) * (.18 + .34 * graze);
+        const forward = Math.sqrt(Math.max(0, o.push * o.push - out * out));
+        this._strike(a, o, ux * forward + uz * out, uz * forward - ux * out, c.player);
       }
     }
   }
@@ -436,13 +438,14 @@ export class Casualties {
   /** Whoever is with a child has it out of the way in time. Always. */
   _pullAway(a, sx, sz, lat, W = 1.2) {
     const C = this.crowd, side = lat < 0 ? -1 : 1, to = W + 0.55 - Math.abs(lat);
-    if (a.dodge === 2 && a.moving) return;
+    if (a.dodge && a.moving) return;
     this.stats.saved++;
+    if (!a.dodge) C._gather(a, .10);
     a.dodge = 2; a.dodgeT = 0; a.panicStage = 0; a.pair = -1; a.f_delay = 0; a.f_ground = 0;
     if (!a.cast) { if (a.vig >= 0) { const v = C._vigs[a.vig]; if (v.active) C._detachFromVig(a, v); } a.busy = true; }
     a.faceMode = 0;
     const x = a.x + sx * side * to, z = a.z + sz * side * to;
-    C._moveTo(a, x, a.stand >= 0 ? a.y : C._floor(a, x, z), z, 9);
+    C._moveTo(a, x, a.stand >= 0 ? a.y : C._floor(a, x, z), z, C.isChild(a) ? 3.2 : 3.9);
   }
 
   /** May people throw themselves aside? Not where injuries are not shown, and in a replay only those who did. */
@@ -477,10 +480,13 @@ export class Casualties {
   }
 
   /** The car is still moving where somebody already lies: they are pushed aside, not driven over. */
-  _pushOut(a, c, ux, uz, lat, along, W = 1.2) {
+  _pushOut(a, c, ux, uz, lat, along, W, dt) {
     const h = this._of(a); if (!h || h.phase >= LOAD) return;
-    const side = lat < 0 ? -1 : 1, d = Math.min(0.09, W + 0.05 - Math.abs(lat));
-    const fwd = along > 1.6 ? Math.min(0.2, c.speed / 60) : 0, x = h.px + uz * side * d + ux * fwd, z = h.pz - ux * side * d + uz * fwd;
+    // The initial impulse already accounts for contact during the
+    // fall. Driving the hips again each frame also broke replay.
+    if (!h.dive && h.phase === FALL) return;
+    const side = lat < 0 ? -1 : 1, d = Math.min(3.2 * dt, W + 0.05 - Math.abs(lat));
+    const fwd = along > 1.6 ? Math.min(6, c.speed) * dt : 0, x = h.px + uz * side * d + ux * fwd, z = h.pz - ux * side * d + uz * fwd;
     if (h.stand < 0 && this.solids.hit(x, z, 0.2)) return;
     h.px = x; h.pz = z; this.space.unbox(h.id);
   }
@@ -540,7 +546,10 @@ export class Casualties {
     }
     const down = e.down || e.state >= SITTING, dir = v > 0.3 ? Math.atan2(h.vx, h.vz) : a.yaw + Math.PI;
     h.yaw = wrap(dir + Math.PI); h.spin = wrap(a.yaw - h.yaw);
-    h.vy = h.dive ? 1.9 : down ? Math.min(2.4, v * 0.17) : 0; h.tipT = h.dive ? 0.46 : clamp(0.62 - v * 0.02 + h.u * 0.12, 0.34, 0.75);
+    // A dive begins from a bent knee after a planted sidestep. Don't
+    // give it the vertical impulse of an actual collision.
+    h.vy = h.dive ? .63 + .24 * h.u : down ? Math.min(2.4, v * .17) : 0;
+    h.tipT = h.dive ? .40 + .07 * h.u : clamp(.62 - v * .02 + h.u * .12, .34, .75);
     const q = Math.abs(h.spin); h.spinTo = h.stand >= 0 || q < 0.9 ? 0 : (q > 2.2 ? h.u < 0.6 ? FRONT_A : FRONT_B : ON_SIDE) * Math.sign(h.spin);
     if (h.dive && q < 0.9) h.spinTo = ON_SIDE * (h.spin < 0 ? -1 : 1); // nobody lands on the back of the head
     a.pose.forEach((x, k) => { h.Q[k] = x; }); h.own = true;
@@ -566,6 +575,14 @@ export class Casualties {
     if (h.state >= WALKING) C._somebodyHurt(h.px, h.y, h.pz, h.state === DEAD);
   }
 
+  // While diving, zero extra lift does not mean the body is sliding.
+  // Weight comes onto forearms and knees as the torso reaches the ground.
+  // Use the same contact time in the landing search and in playback.
+  _drag(h, age, height, v, dt) {
+    if (height > 0) return 1;
+    const contact = h.dive ? Math.min(dt, Math.max(0, age - h.tipT * .72)) : dt;
+    return Math.max(0, 1 - (h.dive ? 9.8 : 6.2) * contact / Math.max(v, 1e-6));
+  }
   /** Where they will come to rest, and which way round there is room for them. */
   _foresee(h) {
     let x = h.px, z = h.pz, vx = h.vx, vz = h.vz, y = 0, vy = h.vy, t = 0;
@@ -573,7 +590,7 @@ export class Casualties {
     while (t < 3.5) {
       const v = Math.hypot(vx, vz); if (v < 0.05 && t > h.tipT) break;
       t += dt; vy -= 9.81 * dt; y = Math.max(0, y + vy * dt);
-      const k = y > 0 ? 1 : Math.max(0, 1 - (h.dive ? 9 : 6.2) * dt / Math.max(v, 1e-6)); vx *= k; vz *= k;
+      const k = this._drag(h, t, y, v, dt); vx *= k; vz *= k;
       const nx = x + vx * dt, nz = z + vz * dt;
       if (h.stand < 0 && this.solids.hit(nx, nz, 0.28)) { vx = vz = 0; continue; }
       x = nx; z = nz;
@@ -613,7 +630,7 @@ export class Casualties {
     h.t += dt;
     h.tip = Math.min(1, h.t / h.tipT);
     h.vy -= 9.81 * dt; h.lift = Math.max(0, h.lift + h.vy * dt); if (h.lift === 0 && h.vy < 0) h.vy = 0;
-    const v = Math.hypot(h.vx, h.vz), k = h.lift > 0 ? 1 : Math.max(0, 1 - (h.dive ? 9 : 6.2) * dt / Math.max(v, 1e-6));
+    const v = Math.hypot(h.vx, h.vz), k = this._drag(h, h.t, h.lift, v, dt);
     h.vx *= k; h.vz *= k;
     const x = h.px + (h.vx + h.adjX) * dt, z = h.pz + (h.vz + h.adjZ) * dt;
     if (h.stand >= 0 || !this.solids.hit(x, z, 0.24) || this.solids.hit(h.px, h.pz, 0.24)) { h.px = x; h.pz = z; } else h.vx = h.vz = 0;
@@ -1019,13 +1036,14 @@ export class Casualties {
     if (h.who[job] || this.time < h.wait[job]) return;
     _w.h = h; _w.job = job; _w.a = h.a; _w.id = -1; this._target(_w);
     if (job !== CALL && !this._reachable(_w)) { h.wait[job] = this.time + 4; return; }
-    // Somebody who stands by already, then whoever is near, then somebody out of the crowd
+    // Leave people on duty, borrowed cast and those still escaping
+    // to their owners. Ask a nearby witness who can reach this side.
     for (const w of this.help) if (w.on && w.job === WATCH && !w.service && w.t > 2 && !this._bound(w) && w.a.stand === h.stand && Math.hypot(w.a.x - h.px, w.a.z - h.pz) < far && this._gets(w.a, h)) { this._rejob(w, h, job); return; }
     const C = this.crowd, A = C._actors;
     let best = null, bd = far * far;
     for (let i = 0; i < A.length; i++) {
       const a = A[i];
-      if (!a.active || a.taken || a.attachTo >= 0 || C.isChild(a) || C.isCrew(a) || C.isStaff(a) && job !== CALL || a.stand !== h.stand || a.inPit || a.exiting || a.dodge === 1 || a.slow || a.pair >= 0 || Math.abs(a.y - h.y) > 2.5) continue;
+      if (!a.active || a.taken || a.attachTo >= 0 || C.isChild(a) || C.isCrew(a) || C.isStaff(a) && job !== CALL || a.stand !== h.stand || a.inPit || a.exiting || a.cast || a.dodge || a.slow || a.pair >= 0 || Math.abs(a.y - h.y) > 2.5) continue;
       const d = (a.x - h.px) ** 2 + (a.z - h.pz) ** 2; if (d < bd && this._gets(a, h)) { bd = d; best = a; }
     }
     if (!best && h.stand < 0 && this._new < 2 && this._free(6) && ++this._new) best = this._newcomer(h, 8, 15, "FAN", h.i * 31 + job * 7 + Math.floor(h.u * 1e4));
@@ -1088,7 +1106,7 @@ export class Casualties {
     let best = null, bd = 17 * 17;
     for (let i = 0; i < A.length; i++) {
       const a = A[i];
-      if (!a.active || a.taken || a.attachTo >= 0 || C.isChild(a) || C.isCrew(a) || C.isStaff(a) || a.stand >= 0 || a.inPit || a.dodge || a.pair >= 0 || a.panicStage && a.panicStage !== 4) continue;
+      if (!a.active || a.taken || a.attachTo >= 0 || C.isChild(a) || C.isCrew(a) || C.isStaff(a) || a.stand >= 0 || a.inPit || a.cast || a.dodge || a.pair >= 0 || a.panicStage && a.panicStage !== 4) continue;
       const d = (a.x - h.px) ** 2 + (a.z - h.pz) ** 2; if (d < bd) { bd = d; best = a; }
     }
     if (!best && n < 3 && this._free(8)) best = this._newcomer(h, 7, 12, "FAN", 400 + n * 17 + Math.floor(h.u * 1e4));

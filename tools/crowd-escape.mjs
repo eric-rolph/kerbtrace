@@ -5,7 +5,8 @@
 // inspect the smaller hands in the next rows. --landmarks records the
 // fine skin contacts for tools/stand-hands.py. --guests checks fresh
 // poses without re-fitting the skin. --footing checks seated and standing
-// shoe contact separately. --race follows passes from the first row
+// shoe contact separately. --impact follows a car crossing occupied rows.
+// --race follows passes from the first row
 // to the last with a second, distant stand as a control. No external requests.
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
@@ -22,6 +23,7 @@ try {
     if (path === "/gestures.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-gestures.mjs", import.meta.url)) });
     if (path === "/faces.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-faces.mjs", import.meta.url)) });
     if (path === "/visibility.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-visibility.mjs", import.meta.url)) });
+    if (path === "/escape.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-escape.mjs", import.meta.url)) });
     if (path === "/reactions.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-reactions.mjs", import.meta.url)) });
     if (path === "/people.bin") return route.fulfill({ body: gunzipSync(await readFile(new URL("../worker/public/models/people.bin", import.meta.url))) });
     if (!/^\/(js|vendor)\/[\w.-]+\.js$/.test(path)) return route.abort();
@@ -32,7 +34,7 @@ try {
     await route.fulfill({ contentType: "application/javascript", body });
   });
   await page.goto("http://localhost/");
-  const report = await page.evaluate(async ({ lod, fit, guests, feet, race }) => {
+  const report = await page.evaluate(async ({ lod, fit, guests, feet, race, impact }) => {
     const { CROWD_VERTEX, CROWD_GLSL } = await import("/js/crowd-mesh.js");
     const { PEOPLE_GLSL, poseTexture, CLIP_AT } = await import("/js/race-day-world.js");
     const gl = document.querySelector("canvas").getContext("webgl2");
@@ -105,6 +107,10 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
         gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, output);
       }
       return { uniform, set, sample, activate, program: p };
+    }
+    if (impact) {
+      const { readRows } = await import("/escape.js");
+      return { impact: [24, 60, 120].flatMap(fps => [0, 3].map(mode => readRows(gl, probe, CROWD_VERTEX, mode, fps))) };
     }
     if (race) {
       const { checkRaceCrowds } = await import("/reactions.js");
@@ -200,9 +206,15 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
     const visibility = await checkStandView(probe, CROWD_VERTEX);
     return { perScene: n, faces, phones, gestures, visibility, reactions, stand: { start: spread(starts), peak: spread(peaks), spacing, drift, clearance },
       trackside: { start: spread(delays), peak: spread(pace), peakJump, endpoint }, reverse };
-  }, { race: process.argv.includes("--race"), feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
+  }, { impact: process.argv.includes("--impact"), race: process.argv.includes("--race"), feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
   console.log(JSON.stringify(report, null, 2));
-  if (report.race) {
+  if (report.impact) {
+    for (const r of report.impact) {
+      assert(r.distance > 1.7 && r.first > .12 && r.first < .65, "a real step after noticing danger");
+      assert(r.gap >= .42 && r.top < 4.25, "no swaps or sudden jumps across lanes");
+      assert(r.last < .005 && r.gone === 0, "nobody vanishes, everyone returns once it is safe");
+    }
+  } else if (report.race) {
     const { seats, routine, leader, comeback, winner, bank, close } = report.race;
     const { cheering, claps } = report.grass;
     assert(cheering.samples && !cheering.self && !cheering.neighbour, "keep hands out of shirts on the grass bank");

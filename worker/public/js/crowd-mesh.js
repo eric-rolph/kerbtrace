@@ -33,6 +33,7 @@ import { LIP_GLSL } from "./people-lips.js";
 import { assignFaces, createNearPeople } from "./people-near.js";
 import { startFirst } from "./loader.js";
 import { Audience } from "./race-crowds.js";
+import { ROW_SLOTS, STEP_WIDTH, RowEscape } from "./row-escape.js";
 import { CrowdPhones } from "./crowd-phones.js";
 import { HAZARD_PARS, MAX_HAZARDS } from "./crowd-hazards.js";
 
@@ -770,6 +771,8 @@ uniform float uWindTime;
 uniform float uCrowdFlagPhase;
 uniform float uCrowdCheer;
 uniform highp sampler2D uCrowdSections;
+uniform highp sampler2D uCrowdEscape;
+uniform int uCrowdEscapeN;
 uniform float uFlagMode;
 uniform float uCrowdWet;
 uniform float uCrowdShock;
@@ -986,10 +989,13 @@ void crowdDrive(float seed, int fl, float scl) {
     duck = max(duck, brace);
     afraid = max(afraid, brace);
   }
-  // An approaching car, damaged seating or fire sets a hard deadline. Everyone
-  // clears the original radius, with a different push and recovery per row.
+  // Registered seats have a movement history. Unregistered figures
+  // and the stationary fire and wreck circles use the analytic curve.
+  int seat = int(fract(-iD.z) * ${ROW_SLOTS}.0);
+  bool tracked = block >= 0 && seat > 0;
   float inside = 0.0;
   for (int i = 0; i < 4 + uCrowdHeatN; i++) {
+    if (i < 4 && tracked) continue;
     vec4 C;
     if (i < 4) C = i < 2 ? uCrowdClear[i] : uCrowdEvac[i - 2];
     else {
@@ -1025,6 +1031,45 @@ void crowdDrive(float seed, int fl, float scl) {
     }
     afraid = max(afraid, C.w * (1.0 - smoothstep(rr, rr * 2.4, l)) * 0.7);
     inside = max(inside, step(l, rr) * smoothstep(0.93, 1.0, C.w) * (1.0 - smoothstep(rr * 0.86, rr * 0.97, l + shift)));
+  }
+  if (tracked && uCrowdEscapeN > 0) {
+    // Read the same footfall in the near, mid, distant and prop passes.
+    // The gap follows the nose of the car. Never bind a root to that gap.
+    int at = int(texelFetch(uCrowdEscape, ivec2(block % ${STEP_WIDTH}, block / ${STEP_WIDTH}), 0).x);
+    if (at > 0) {
+      at += seat - 1;
+      vec4 stepInfo = texelFetch(uCrowdEscape, ivec2(at % ${STEP_WIDTH}, at / ${STEP_WIDTH}), 0);
+      if (stepInfo.w > 0.0) {
+        float d = stepInfo.x;
+        if (d * side < 0.0 && shift > 0.0) {
+          // A general panic can send the row the other way. Meet
+          // through zero, instead of flipping from left to right.
+          float v = speed * side + stepInfo.y;
+          d += side * shift;
+          side = d < 0.0 ? -1.0 : 1.0;
+          shift = abs(d);
+          speed = v * side;
+        } else if (abs(d) > shift) {
+          side = sign(d); shift = abs(d); speed = stepInfo.y * side;
+        }
+        if (wheels) wheelReady = max(wheelReady, smoothstep(.10, .33, stepInfo.w));
+        duck = max(duck, stepInfo.z);
+        afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift)));
+        // A last-instant intrusion can reach a row before anyone
+        // moves. Hide only a body actually obscured by the moving car.
+        vec3 foot = wp + (row * side - (openGround ? .3 : 0.0) * fwd) * shift;
+        for (int j = 0; j < 4; j++) {
+          vec3 rel = foot - uCrowdCars[j].xyz;
+          if (uCrowdCars[j].w < 0.0 || abs(rel.y) > 2.2) continue;
+          vec2 vel = uCrowdCarVel[j].xz;
+          float mag = length(vel);
+          if (mag < 1.0) continue;
+          vec2 dir = vel / mag;
+          float front = abs(dot(dir, rel.xz)), across = abs(dot(dir, vec2(rel.z, -rel.x)));
+          inside = max(inside, (1.0 - smoothstep(2.14, 2.5, front)) * (1.0 - smoothstep(.84, 1.11, across)));
+        }
+      }
+    }
   }
   gMove = row * side * shift;
   gGone = inside;
@@ -3111,8 +3156,12 @@ export function createCrowdSystem({
   const look = { value: new THREE.Vector4(0, 0, 0, 0) }, beat = { value: V4() }, rates = { value: V4() }, lod = { value: new THREE.Vector4(NEAR_R, MID_R, 150, 0) };
   const audience = new Audience();
   const sections = new THREE.DataTexture(new Float32Array(8), 2, 1, THREE.RGBAFormat, THREE.FloatType);
+  const footfalls = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+  const escape = new RowEscape(footfalls, F, REC), escapeN = { value: 0 };
+  const circles = [...clear.value, ...evac.value];
   const uniforms = {
     uCrowdAtlas: { value: crowdAtlas() }, uCrowdSections: { value: sections },
+    uCrowdEscape: { value: footfalls }, uCrowdEscapeN: escapeN,
     uWindTime: windUniform, uCrowdFlagPhase: flagPhaseUniform || windUniform, uCrowdCheer: cheerUniform,
     uFlagMode: flagModeUniform || { value: 0 }, uCrowdWet: wetUniform, uCrowdNight: WORLD_ATMO?.uNightLampStrength || { value: 0 },
     uCrowdShock: react.uCrowdShock, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
@@ -3198,6 +3247,7 @@ export function createCrowdSystem({
   function addVenue(v, name) {
     // Match the midpoint the banner carriers use in the pose shader.
     audience.seat(v, r => r[13] + ((r[6] & F.BANNER) ? (r[5] - .5) * 2 * BANNER_HALF : 0));
+    escape.link(v.items);
     const g = new THREE.Group();
     g.name = name;
     g.matrixAutoUpdate = false;
@@ -3753,6 +3803,8 @@ export function createCrowdSystem({
       s.amt = s.on ? Math.min(1, s.amt + dt * 1.7) : 0;
       e.set(s.x, s.z, s.r, s.on ? s.amt * (1 - cover) : 0);
     }
+    escape.update(venues, circles, dt);
+    escapeN.value = escape.active;
     const rv = rates.value, k4 = Math.min(1, dt * 7);
     if (dt > 0) {
       rv.x += ((clear.value[0].w - clearPrev[0]) / dt - rv.x) * k4;
@@ -3796,6 +3848,7 @@ export function createCrowdSystem({
     return seats;
   }
   function restore() {
+    escape.reset(); escapeN.value = 0;
     for (const v of venues) {
       let hit = false;
       for (let i = 0, o = 6; i < v.count; i++, o += REC) if (v.array[o] & F.SMASHED) { v.array[o] &= ~F.SMASHED; v.unit.array[(v.offset + i) * REC + 6] = v.array[o]; hit = true; }
@@ -3827,7 +3880,7 @@ export function createCrowdSystem({
       group.removeFromParent();
       group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
       for (const m of mats) m.dispose();
-      sections.dispose();
+      sections.dispose(); footfalls.dispose();
       phones.dispose();
     },
     stats,
