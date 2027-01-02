@@ -29,6 +29,9 @@ Zero is our own target: one person walking through a fire engine is one too many
 - The place where a marshal starts from lies in the lane of the vehicles. To wait there, he has to go further out (`_offLane`).
 - Accidents one after the other on the same circuit use the same director, so a fault may need the whole row before it shows again.
 
+- **Slack straps need slopes.** The back of the car was a box with an edge of 13 cm for the strap that lies on it: points of the strap fell off the edge and were lifted back onto it sixty times a second. `cover(x, z)` in `rescue-rig.js` is smooth, and the plane each point gets is tilted like the surface there. Whatever you give a `Rope` to lie on: no steps.
+- **Guide lines.** Whoever holds one stands two metres from his end of the car and walks with it, round a barrier or a leg of the crane if he has to. `LiftRig.paidOut` is the longer of the two lines; beyond 2.9 m the operator swings more slowly until they have caught up.
+
 ## Last result
 
 **1 January 2027**, 168 accidents on seven circuits, the same ones before (`fbeb3cf`, with the new tool) and after:

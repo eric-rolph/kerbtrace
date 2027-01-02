@@ -2,6 +2,7 @@
  * fleet-parts.js: what every service vehicle needs: bodies with doors that really open, wheels, lamps, cabs with seats and a dashboard,
  * the people who ride along, light bars, mirrors, wipers, tools.
  */
+import { tyre } from "./fleet-tyres.js";
 import { C, CELL, CODE, TAU, beacon, both, clamp, mix, paint, tinted } from "./fleet-kit.js";
 
 const DEG = Math.PI / 180;
@@ -117,17 +118,15 @@ export function underbody(M, w, y0, y1, z0, z1, arches = [], hw = w / 2) {
 
 // ---------------------------------------------------------------- wheels
 /** Road wheel on its own bone. style: alloy, steel (deep dish with hand holes), plant (dish with a black hub). */
-export function wheel(M, bone, x, r, z, w, { rimR = r * 0.62, style = "alloy", rim = C.rim, dual = 0, lugs = 0, nuts = 6 } = {}) {
-  const s = Math.sign(x), n = M.far ? 7 : lugs ? 24 : 32;
+export function wheel(M, bone, x, r, z, w, { rimR = r * 0.62, style = "alloy", rim = C.rim, dual = 0, nuts = 6, tread = "touring" } = {}) {
+  const s = Math.sign(x), n = M.far ? 7 : 32;
   M.on_(bone, () => {
-    const q = lugs ? r - 0.036 : r, lx = (cx, prof, pt, uvAt, k = n) => { const rows = prof.map(([a, o]) => [a, s * o * w]); M.lathe(cx, r, z, "x", s > 0 ? rows : rows.reverse(), k, pt, { uvAt: uvAt && ((i, t) => uvAt(s > 0 ? i : rows.length - 1 - i, t)) }); };
-    const strip = (cell, v) => (i, t) => { const K = CELL[cell]; return [t * 2, (K[1] + 0.7 + (K[3] - 1.4) * v[i]) / 1024]; };
+    const q = r, lx = (cx, prof, pt, uvAt, k = n) => { const rows = prof.map(([a, o]) => [a, s * o * w]); M.lathe(cx, r, z, "x", s > 0 ? rows : rows.reverse(), k, pt, { uvAt: uvAt && ((i, t) => uvAt(s > 0 ? i : rows.length - 1 - i, t)) }); };
     const one = (cx, inner) => {
-      M.smooth(); const tyre = tinted(C.rubber, { r: 0.045, g: 0.046, b: 0.048, dirt: 0.5 });
       if (M.far) { lx(cx, [[q, -0.45], [q, 0.45], [rimR, 0.45]], C.rubber); if (!inner) lx(cx, [[rimR, 0.45], [0, 0.15]], rim); return; }
-      if (inner) { lx(cx, [[rimR, -0.42], [q * 0.98, -0.45], [q, 0.30], [q * 0.965, 0.45]], tyre); return; }
-      lx(cx, [[rimR, -0.42], [q * 0.985, -0.45]], tyre, null, 16); lx(cx, [[q * 0.985, -0.45], [q, 0.27], [q * 0.965, 0.45]], tyre, strip("tread", [0, 0.80, 1]));
-      lx(cx, [[q * 0.965, 0.45], [mix(rimR, q, 0.55), 0.497], [rimR + 0.004, 0.44]], tyre, strip("side", [1, 0.53, 0]));
+      // from behind: the well of the rim, the brake in it and the plate that carries it. Without them one looks through the wheel
+      M.fine(() => { M.smooth(); lx(cx, [[0, 0.03], [rimR * 0.83, 0.03], [rimR * 0.875, -0.20], [rimR * 0.93, -0.36], [rimR * 1.05, -0.428]], tinted(rim, { ao: 0.7, dirt: 1 }), null, 17); M.smooth(); lx(cx, style === "alloy" ? [[0, -0.14], [rimR * 0.30, -0.14], [rimR * 0.31, -0.02], [rimR * 0.80, -0.02], [rimR * 0.80, 0.025]] : [[0, -0.36], [rimR * 0.66, -0.36], [rimR * 0.72, -0.33], [rimR * 0.73, -0.24], [rimR * 0.76, -0.23], [rimR * 0.76, 0.02]], C.drum ?? C.chassis, null, 14); });
+      tyre(M, cx, s, r, z, w, rimR, tread, n); if (inner) return;
       M.smooth(); const dish = style === "alloy" ? [[rimR + 0.006, 0.45], [rimR * 0.955, 0.446], [rimR * 0.90, -0.25]] : [[rimR + 0.006, 0.45], [rimR * 0.955, 0.446], [rimR * 0.86, 0.04], [rimR * 0.76, 0.045], [rimR * 0.29, 0.17]];
       lx(cx, dish, rim);
       M.flat(); const back = cx - s * w * 0.2; // brake
@@ -152,11 +151,6 @@ export function wheel(M, bone, x, r, z, w, { rimR = r * 0.62, style = "alloy", r
       if (style === "steel") for (let k = 0; k < 8; k++) { // hand holes on the slope of the dish
         const a = ((k + 0.5) / 8) * TAU, c = Math.cos(a), d = Math.sin(a), P = (rr, o, xx) => [xx, r + c * rr - d * o, z + d * rr + c * o], x0 = x + s * (w * 0.105 + 0.003), x1 = x + s * (w * 0.052 + 0.003), H = [P(rimR * 0.665, -rimR * 0.05, x0), P(rimR * 0.70, -rimR * 0.085, mix(x0, x1, 0.4)), P(rimR * 0.765, -rimR * 0.05, x1), P(rimR * 0.765, rimR * 0.05, x1), P(rimR * 0.70, rimR * 0.085, mix(x0, x1, 0.4)), P(rimR * 0.665, rimR * 0.05, x0)];
         if (s < 0) H.reverse(); for (let e = 1; e < 5; e++) M.tri(H[0], H[e], H[e + 1], C.well); }
-    }
-    for (let k = 0; k < lugs; k++) for (const t of [-1, 1]) { // tractor lugs, slanted, wider at the foot
-      const a = ((k + (t > 0 ? 0.5 : 0)) / lugs) * TAU, c = Math.cos(a), d = Math.sin(a), P = (rr, o, xx) => [xx, r + c * rr - d * o, z + d * rr + c * o], x0 = x - t * w * 0.05, x1 = x + t * w * 0.50, R0 = q * 0.965, R1 = r - 0.008, R2 = r - 0.034;
-      const T = [P(R1, -0.026, x0), P(R1, 0.026, x0), P(R2, 0.135, x1), P(R2, 0.075, x1)], F = [P(R0, -0.042, x0), P(R0, 0.042, x0), P(R0 * 0.955, 0.155, x1), P(R0 * 0.955, 0.055, x1)], tyre = tinted(C.rubber, { r: 0.022, g: 0.0225, b: 0.0235 }), fw = (p, q1, u, v) => (t > 0 ? M.quad(p, q1, u, v, tyre) : M.quad(v, u, q1, p, tyre));
-      fw(T[0], T[1], T[2], T[3]); fw(T[0], T[3], F[3], F[0]); fw(T[2], T[1], F[1], F[2]); fw(T[3], T[2], F[2], F[3]); fw(T[1], T[0], F[0], F[1]);
     }
   });
 }
@@ -215,7 +209,7 @@ Object.assign(C, { lid: paint(0x202428, 0.5, 0, { dirt: 0.5 }), bucketDark: pain
 export function flasher(M, x, y, z, w, h, hex, n, dir = 1, d = 0.035) { M.flat().box(x, y, z, w + 0.024, h + 0.02, d * 0.6, C.blackGloss, { ch: 0.006 }); const p = beacon(hex, n); M.box(x, y, z + dir * d * 0.3, w, h, d * 0.7, M.far ? p : C.bucketDark, { ch: 0.006 }); if (!M.far) M.decals(2, () => M.sheet([x, y, z + dir * (d * 0.65 + 0.002)], [dir, 0, 0], [0, 1, 0], w - 0.012, h - 0.01, p, "beacon", { crop: [0, 0, 1, 0.34] })); }
 export function marker(M, face, u, v, r, cell, pt, miss) { M.decals(3, () => M.rect(face, u, v, r * 2, r * 2, pt, { cell, miss, lift: 0.004 })); }
 /** Work light on a bracket, looking along dir (+Z or -Z turned by ry). */
-export function workLight(M, x, y, z, w, h, dir = 1) { M.flat().box(x, y, z, w, h, 0.075, C.ink); M.decals(1, () => M.sheet([x, y, z + dir * 0.0385], [dir, 0, 0], [0, 1, 0], w * 0.98, h * 0.98, C.work, "work")); M.box(x, y - h * 0.62, z - dir * 0.01, w * 0.3, h * 0.35, 0.03, C.ink); }
+export function workLight(M, x, y, z, w, h, dir = 1) { M.flat().box(x, y, z, w, h, 0.075, C.ink); M.decals(1, () => M.sheet([x, y, z + dir * 0.0405], [dir, 0, 0], [0, 1, 0], w * 0.98, h * 0.98, C.work, "work")); M.box(x, y - h * 0.62, z - dir * 0.01, w * 0.3, h * 0.35, 0.03, C.ink); }
 
 // ---------------------------------------------------------------- fittings
 /** Door mirrors: two arms, a housing with rounded edges, glass that reflects, an indicator in its back. tall: the lorry kind with two panes. */

@@ -19,6 +19,7 @@
  * update() also takes, if the game has them: ctx.partFlags (the parts the player's car has lost) and ctx.loose
  * [{ on, x, z, yaw, halfL, halfW, height }] (pieces lying about); "wreck" may carry partFlags, hitBy, model, team, condition.
  */
+import { BONE, LINKS, reach } from "./crane-links.js";
 import {
   vehicleGeometry, vehicleBones, vehicleSpec, createVehicleMaterial, LAMP_TIME, BEACON_CYCLE, releaseVehicleBuilders, PAINT,
 } from "./rescue-models.js";
@@ -683,18 +684,26 @@ class Vehicle {
 
   _skinCrane() {
     const C = this.crane, B = this.bones, K = this.spec.crane, pv = this.pivots, tip = K.tip, m = this.dir._m0;
-    // outriggers: out on their beam, then down to the ground (the bone stretches below the beam)
-    const out = 0.42 * smooth(C.legs * 2), k = 1 + 1.33 * smooth(C.legs * 2 - 1);
-    A[0] = A[1] = A[2] = A[5] = 0; A[4] = 0.80 * (1 - k);
+    // outriggers: out on their beam, then the foot down to the ground
+    const out = 0.42 * smooth(C.legs * 2), down = LINKS.leg * smooth(C.legs * 2 - 1);
+    A[0] = A[1] = A[2] = A[5] = 0;
     for (let q = 0; q < 2; q++) {
       A[3] = q ? -out : out;
-      turn(m, pv[0]); m.elements[5] = k;
-      B[9 + q].matrixWorld.multiplyMatrices(this.body, m);
+      A[4] = 0; this._joint(B[9 + q].matrixWorld, this.body, pv[0]);
+      A[4] = -down; this._joint(B[BONE.LEG_L + q].matrixWorld, this.body, pv[0]);
     }
     A[3] = A[4] = 0;
     A[1] = C.yaw; this._joint(B[11].matrixWorld, this.body, pv[11]); A[1] = 0;
     A[0] = C.main; this._joint(B[12].matrixWorld, B[11].matrixWorld, K.shoulder);
     A[0] = C.jib; this._joint(B[13].matrixWorld, B[12].matrixWorld, K.elbow);
+    // the hoses at both joints turn half as far, the cylinders lie between their pins
+    A[0] = C.main / 2; this._joint(B[BONE.SHOULDER].matrixWorld, B[11].matrixWorld, K.shoulder);
+    A[0] = C.jib / 2; this._joint(B[BONE.ELBOW].matrixWorld, B[12].matrixWorld, K.elbow);
+    for (const [L, p, t, on, barrel] of [[LINKS.main, K.shoulder, C.main, 11, BONE.MAIN_BARREL], [LINKS.jib, K.elbow, C.jib, 12, BONE.JIB_BARREL]]) {
+      const r = reach(L, [p[1], p[2]], t);
+      A[0] = r.turn; this._joint(B[barrel].matrixWorld, B[on].matrixWorld, pv[barrel]);
+      A[4] = r.dy; A[5] = r.dz; this._joint(B[barrel + 1].matrixWorld, B[on].matrixWorld, pv[barrel + 1]); A[4] = A[5] = 0;
+    }
     A[0] = 0; A[5] = -C.ext / 2; this._joint(B[14].matrixWorld, B[13].matrixWorld, pv[0]);
     A[5] = -C.ext; this._joint(B[15].matrixWorld, B[13].matrixWorld, pv[0]);
     // hook: hangs plumb from the boom tip
@@ -874,7 +883,7 @@ class Scene {
     this.medT = 0; this.medDone = false; this.cutT = 0; this.okT = 0;
     this.driver = 0; this.driverT = 0; this.driverOut = false; this.driverDone = false; this.noWay = 0;
     this.rig.reset(); CraneCrew.fresh(this);
-    this.lift = L_NONE; this.liftT = 0; this.flow = 1; this.heldT = 0; this.over = 0; this.feetT = 0; this.sits = false; this.sitsT = 0; this.canLift = false; this.loaded = 0; this.offX = this.offZ = 0; this.yaw0 = this.yaw1 = 0;
+    this.lift = L_NONE; this.liftT = 0; this.flow = 1; this.heldT = this.ropeT = 0; this.over = 0; this.feetT = 0; this.sits = false; this.sitsT = 0; this.canLift = false; this.loaded = 0; this.offX = this.offZ = 0; this.yaw0 = this.yaw1 = 0;
     this.r0 = this.u0 = this.c0 = this.r1 = this.u1 = this.c1 = 0; this.m0 = this.j0 = this.e0 = 0; this.removed = false; this.posed = false; this.backward = false; this.makeRoom = false;
     this.sentM = 0; this.sprayNow = 0; this.applause = 0; this.beyond = false; this.seekT = 0; this.seekN = 0; this.rideV = null; this.rideD = this.rideT = 0;
     this.keepT = 0; this.sweepT = 0; this.standDown = false; this.pack = false; this.packT = 0; this.arrived = false; this.clearSent = false;
@@ -4294,7 +4303,8 @@ void main() {
     if (sc.lift === L_SWING) { // nobody swings it at people
       const held = sc.over < 1 && this._inTheSwing(sc, v);
       if (held && (sc.heldT += dt) > 16) sc.over = Math.min(1, sc.over + dt / 3); // somebody cannot get out of there: then it goes over their heads
-      sc.flow = clamp(sc.flow + (held ? -2.5 : 1.2) * dt, 0, 1);
+      const late = sc.ropeT < 8 && G.paidOut > 2.9; if (late) sc.ropeT += dt; // and he does not leave those on the guide lines behind
+      sc.flow = clamp(sc.flow + (held ? -2.5 : late ? -1.6 : 1.2) * dt, 0, 1);
       sc.liftT += dt * sc.flow;
     } else sc.liftT += dt;
     const u = clamp(sc.liftT / T, 0, 1), rise = G.taut - HOOK_UP - LINE;
@@ -4627,4 +4637,4 @@ void main() {
 }
 
 export const RESCUE_LIMITS = Object.freeze({ crew: MAX_CREW, vehicles: FLEET.length, scenes: MAX_SCENES, glows: NGLOW, blobs: NBLOB });
-export const _test = { ROOF_HAND, T_PUSH, boxesTouch, segmentBox, turn, A, V_IDLE, V_IN, V_PARKED, V_OUT, C_FREE, C_OUT, C_WORK, C_IN, L_SWING, L_DONE, VEH_KIND, VEH_SLOTS, LANE_CAR, LANE_TRUCK, LANE_W, LANE_L };
+export const _test = { Vehicle, ROOF_HAND, T_PUSH, boxesTouch, segmentBox, turn, A, V_IDLE, V_IN, V_PARKED, V_OUT, C_FREE, C_OUT, C_WORK, C_IN, L_SWING, L_DONE, VEH_KIND, VEH_SLOTS, LANE_CAR, LANE_TRUCK, LANE_W, LANE_L };
