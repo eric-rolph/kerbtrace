@@ -6,6 +6,7 @@
 //   node tools/race_batch.mjs --quick [--wet] [--json out.json]
 // Quick check: two laps each at two levels, with wall contacts and actual
 // tyre dynamics on four circuits. Fails on invalid states or stranded cars.
+// --rules arcade|sport|gp: by a style of the rulebook.
 // --life: the tyres wear as on a circuit with the tyre-life bit; the stops and tyres of every race are listed.
 //
 // The player is a stand-in: one more car with the rivals' racecraft that always laps in a given share of the guide
@@ -16,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({ options: {
-  quick: { type: "boolean" }, tracks: { type: "string" }, laps: { type: "string", default: "3" }, seeds: { type: "string", default: "2" },
+  quick: { type: "boolean" }, rules: { type: "string" }, tracks: { type: "string" }, laps: { type: "string", default: "3" }, seeds: { type: "string", default: "2" },
   cars: { type: "string", default: "6" }, wet: { type: "boolean", default: false }, car: { type: "string", default: "2026" }, json: { type: "string" }, life: { type: "boolean", default: false }, levels: { type: "string" },
 } });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +26,7 @@ const { AIRaceManager, buildLocalFallbackGrid } = await js("ai-race.js");
 const { buildWorldLayout } = await js("world-colliders.js");
 const { parseTrack } = await js("track.js");
 const { useCar } = await js("car-data.js");
+const { toSettings } = await js("rulebook.js");
 useCar(+args.car); // 0: the car of the older circuits
 const { authorMs, standingLossMs, adaptPace, seeded } = await js("rival-pace.js");
 
@@ -43,6 +45,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   M.setWet(wet);
   M.setWorldColliders(walls);
   const settings = { gridSize: Math.min(22, cars + 1), laps, skillMode: mode, placementMode: "choose", chosenSlot: Math.min(22, cars + 1), seed };
+  if (args.rules) Object.assign(settings, toSettings({ style: args.rules, changes: { quali: "none", order: "choose" } }, { laps, lapM: geom.totalLen }));
   M.setupRace(buildLocalFallbackGrid({ ...settings, wet }), settings, { wet, playerBestMs: mode === "adaptive" ? (mine + standingLossMs(track, geom, wet)) : 0, tyreLife: args.life });
   // One of the field becomes the player. His pace is his own and does not follow the level.
   const you = M.cars.slice().sort((a, b) => a.gridSlot - b.gridSlot)[slot - 1];
