@@ -91,7 +91,7 @@ export class Gait {
     this.fixedLift = false;
     this.leaningIn = false;
     this.liftingBed = false;
-    this.flight = null; this.sideStep = false;
+    this.flight = null; this.onStairs = false; this.sideStep = false;
     this.openKnee = 0;
     this.doorDrop = 0;
     this.sill = null;
@@ -486,6 +486,19 @@ export class Gait {
    */
   solve(y, hips, ground) {
     const dt = this.dt, s = this.s, free = this.free || this.sits; this.hips = hips;
+    if (this.onStairs && !this.flight) {
+      // Stair placement uses U to describe the airborne shoe, but has
+      // no level-walk target. Never finish that swing at the old landing.
+      for (let i = 0; i < 2; ++i) {
+        if (this.U[i] >= 0) {
+          this.Y[i] = ground.under(this.X[i], this.Z[i]);
+          this.AGE[i] = 0;
+        }
+        this.U[i] = -1; this.SET[i] = 2; this.DUE[i] = 1;
+        this.shuffle[i] = this.LONG[i] = 0;
+      }
+    }
+    this.onStairs = false;
     // A walk to the door rarely ends exactly on the fitted boarding marks.
     // Finish the last step, then adjust the other foot before climbing in.
     if (this.held && (!this.sat || this.cut)) {
@@ -538,7 +551,10 @@ export class Gait {
       }
       return;
     }
-    if (this.flight) return fitStairs(this, y);
+    if (this.flight) {
+      this.onStairs = true;
+      return fitStairs(this, y);
+    }
     if (this.leans) this.brace = true;
     if (this.going || !this.loose || this.brace || Math.abs(this.w) > .25) this.relax = 0;
     this._feet(y, ground, dt);

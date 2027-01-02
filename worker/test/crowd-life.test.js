@@ -2,10 +2,14 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "../public/vendor/three.module.js";
 import { parseTrack } from "../public/js/track.js";
+import { stairHandhold } from "../public/js/crowd-mesh.js";
 import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
-import { Solids } from "../public/js/casualties.js";
+import { Solids, _test as K } from "../public/js/casualties.js";
+import { OFF_CHEST, AT_HIP } from "../public/js/spectator-straps.js";
+import { CH, gloveContacts, shoulderAt } from "../public/js/crew-space.js";
+import { Person, readPerson, segSeg } from "../../tools/crew_clip.mjs";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
 
@@ -659,6 +663,1249 @@ describe("CrowdLife at race speed", () => {
     });
     expect(cast.some((a, i) => a.act !== low[i])).toBe(true);
     expect(raised).toBeGreaterThan(lowered + 0.25);
+  });
+});
+
+describe("CrowdLife access to occupied tiers", () => {
+  function start() {
+    const { cl, ctx, amb } = rig("gp", { seed: 9 });
+    noDirector(cl);
+    cl._figWait = 999;
+    const C = cl.casualties, sys = amb.userData.crowdSystem;
+    const s = cl._stands[0], lane = s.aisleXs[0];
+    const p = cl._standPt(0, lane + 2.8575, s.stepH * 4, 3 * s.stepD + .87, {});
+    ctx.carPos.set(1e4, 0, 1e4);
+    ctx.camPos.set(p.x + 8, p.y + 3, p.z);
+    ctx.camFwd.set(-1, -.25, 0).normalize();
+    C.setShown(true);
+    run(cl, ctx, .4);
+    const patient = (i, offset, state, seed, air = true, push = 3) => {
+      const p = cl._rowPt(0, lane + offset, i, {});
+      const a = cl._care("FAN", p.x, p.y, p.z, s.trackYaw, seed);
+      a.stand = 0;
+      return C._begin(a, { tick: C.tick, ...p, state, ais: state - 1, region: 2, stand: 0,
+        seed: a.seed, down: true, vx: s.rx * push, vz: s.rz * push, breathing: air }, true);
+    };
+    return { cl, ctx, C, s, p, sys, patient };
+  }
+
+  it.each([false, true])("resolves a nearer seated adult before a farther helper on a split sweep %s", split => {
+    const { cl, C, p, s, sys } = start();
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 41 * s.fx, vy: 0, vz: 41 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    const seat = sys.seatHit(cl, wheel, wheel.x0, wheel.y0, wheel.z0, .44);
+    const a = cl._care("MEDIC", seat.x + s.fx * .63, p.y, seat.z + s.fz * .63, 0, 311);
+    a.stand = 0; cl._take(a, 2);
+    if (split) {
+      wheel.x = seat.x; wheel.z = seat.z;
+      C._parts([wheel], Math.hypot(wheel.x - wheel.x0, wheel.z - wheel.z0) / 41);
+      wheel.x0 = wheel.x; wheel.z0 = wheel.z;
+    }
+    wheel.x = a.x + .18 * s.fx; wheel.z = a.z + .18 * s.fz;
+    C._parts([wheel], Math.hypot(wheel.x - wheel.x0, wheel.z - wheel.z0) / 41);
+    expect(C.log[0]?.seat).toBe(seat.seat);
+    expect(C.log[0].elapsed).toBeCloseTo(seat.t * .73 / 41, 5);
+    if (C.log.length > 1) expect(C._of(a)?.e).toBe(C.log[1]);
+    cl.reset(); cl.dispose();
+  });
+
+  it("shows care and a quiet stand on a long paused cut without a second call or a premature loss", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 3.4925, 4 * s.stepH, 3 * s.stepD + .87, {});
+    C.tick = 144000;
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const tape = C.log.slice();
+    expect(tape[0].state).toBe(6);
+    tape[0].confirmedTick = tape[0].tick + 90 * 400;
+    C.watchRace(tape); cl.reset();
+    let calls = 0;
+    C.onHurt = C.onCall = () => calls++;
+    const cut = (seconds) => {
+      ctx.tick = tape[0].tick + seconds * 400; ctx.paused = true;
+      for (let f = 0; f < 250 && C.tick < ctx.tick; f++) cl.update(0, ctx);
+      expect(C.tick).toBe(ctx.tick);
+      expect(calls).toBe(0);
+      return C.hurt[0];
+    };
+    expect(cut(12).over).toBe(false);
+    expect(cl.hush).toBeGreaterThan(.8);
+    expect(cut(89).over).toBe(false);
+    const h = cut(110);
+    expect(h.age).toBeCloseTo(110, 2);
+    expect(h.over).toBe(true);
+    expect(h.cover).toBe(1);
+    expect(h.team).toBe(4);
+    expect(cl._inc.hurt).toBe(2);
+    cl.reset(); expect(cut(166).cover).toBe(1);
+    C.watchRace(null); cl.reset(); cl.dispose();
+  });
+
+  it("reconstructs a seated spectator on paused cuts, frame steps and a second viewing", () => {
+    const { cl, ctx, C, s, p } = start();
+    C.tick = 16000;
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    C._parts([wheel], 1 / 30);
+    const tape = C.log.slice(), original = C.hurt[0].a.seatAppearance;
+    expect(tape).toHaveLength(1);
+    let reports = 0;
+    C.onHurt = C.onCall = () => reports++;
+    const cut = (tick, frames = 1, dt = 0) => {
+      ctx.tick = tick; ctx.paused = !dt;
+      for (let i = 0; i < frames; i++) cl.update(dt, ctx);
+    };
+    const pose = () => {
+      const h = C.hurt[0];
+      expect(h.a.seatAppearance).toEqual(original);
+      expect(h.e.seat).toBe(tape[0].seat);
+      return [h.px, h.pz, h.yaw, h.age, ...h.Q];
+    };
+    C.watchRace(tape); cl.reset();
+    cut(15999); expect(C.n).toBe(0);
+    cut(16000); expect(C.n).toBe(1);
+    cut(16013); expect(C.hurt[0].age).toBeCloseTo(13 / 400, 4);
+    cut(16026, 1, .05); expect(C.hurt[0].age).toBeCloseTo(26 / 400, 4);
+    cl.reset(); cut(17100, 6);
+    expect(C.hurt[0].age).toBeCloseTo(2.75, 4);
+    const late = pose();
+    cut(17100, 8); expect(pose()).toEqual(late);
+    cl.reset(); cut(15999); expect(C.n).toBe(0);
+    cl.reset(); cut(17100, 6); expect(pose()).toEqual(late);
+    C.watchRace(null); cl.reset();
+    expect(C.replaying).toBe(false); expect(C.log).toHaveLength(0);
+    C.watchRace([]); cl.reset(); cut(17100); expect(C.n).toBe(0);
+    C.watchRace(tape); cl.reset(); cut(17100, 6); expect(pose()).toEqual(late);
+    C.setShown(false); cl.reset(); cut(17100, 6); expect(C.n).toBe(0);
+    expect(reports).toBe(0);
+    C.watchRace(null); cl.reset(); cl.dispose();
+  });
+
+  it("promotes one occupied seat, restores it on reset and selects the same seat in replay", () => {
+    const { cl, ctx, C, s, p, sys } = start();
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    const pick = () => sys.seatHit(cl, wheel, wheel.x0, wheel.y0, wheel.z0, .44);
+    const seat = pick();
+    expect(seat?.si).toBe(0);
+    C.setShown(false);
+    C._parts([wheel], 1 / 30);
+    expect(C.n).toBe(0);
+    expect(pick().seat).toBe(seat.seat);
+    C.setShown(true);
+    C._parts([wheel], 1 / 30);
+    expect(C.n).toBe(1);
+    expect(wheel.hit).toBe(true);
+    expect(pick()).toBeNull();
+    const scale = C.hurt[0].a.scale, look = C.hurt[0].a.seatAppearance;
+    expect(look[7]).toBe(scale);
+    expect((look[17] >> 10) & 31).toBeGreaterThan(0);
+    run(cl, ctx, 3);
+    C.replaying = true;
+    cl.reset();
+    expect(pick().seat).toBe(seat.seat);
+    C.tick = C.log[0].tick;
+    C._again();
+    expect(C.hurt[0].e.seat).toBe(seat.seat);
+    expect(C.hurt[0].a.scale).toBe(scale);
+    expect(C.hurt[0].a.seatAppearance).toEqual(look);
+    expect(pick()).toBeNull();
+    C.replaying = false;
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([[0, 3, 3.4925, true, 30], [0, 3, 2.8575, true, 60], [1, 6, -2.8575, false, 24]])(
+    "falls within stand %i row %i from seat offset %f", (si, row, offset, sitting, hz) => {
+      const { cl, ctx, C } = start(), s = cl._stands[si];
+      const p = cl._standPt(si, s.aisleXs[0] + offset, (row + 1) * s.stepH, row * s.stepD + .87, {});
+      ctx.camPos.set(p.x + 8, p.y + 3, p.z);
+      C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+        x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+        x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+      const h = C.hurt.find(q => q.on), person = new Person();
+      expect(h.e.sitting).toBe(sitting);
+      let hip = 0, front = Infinity, floor = Infinity, first = 0, shoulder = 0;
+      run(cl, ctx, 1.2, () => {
+        if (!h.a.posed) return;
+        const r = readPerson(cl, h.a, person).C;
+        const pelvis = .5 * (r[22] + r[25]) - p.y;
+        hip = Math.max(hip, pelvis);
+        if (!first && pelvis < .32) first = C.time;
+        if (!shoulder && r[8] - p.y < .32) shoulder = C.time;
+        for (let i = 0; i < 112; i += 7) for (const j of [i, i + 3]) {
+          floor = Math.min(floor, r[j+1] - p.y - r[i+6]);
+          const z = (r[j] - s.ox) * s.fx + (r[j+2] - s.oz) * s.fz;
+          front = Math.min(front, z - row * s.stepD - r[i+6]);
+        }
+      }, 1 / hz);
+      if (sitting) expect(hip).toBeLessThan(.65);
+      expect(first).toBeGreaterThan(0);
+      expect(shoulder).toBeGreaterThan(first);
+      expect(front).toBeGreaterThan(0);
+      expect(floor).toBeGreaterThan(-.035);
+      cl.reset(); cl.dispose();
+    });
+
+  it("keeps feet clear of a struck fan as a neighbour stands and both teams change places", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 3.4925, 4 * s.stepH, 3 * s.stepD + .87, {});
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const h = C.hurt.find(q => q.on), person = new Person(), helper = new Person();
+    let gap = Infinity, last = 0, next = 0, steps = 0, worst = 0, exit = 0, falseAlarm = false;
+    const relief = new Person(), lowering = new Map();
+    let drop = 0;
+    let near = Infinity, change = 0, rising = 0, pan = Infinity;
+    const up = new Map(), seen = new Set();
+    run(cl, ctx, 120, () => {
+      if (h.age < 3 && cl._wreck.active) falseAlarm = true;
+      if (!h.on || !h.a.posed) return;
+      if (h.over && h.team === 4 && !exit) exit = C.time;
+      if (exit && C.time - exit > 4) return false;
+      const v = readPerson(cl, h.a, person).C;
+      for (const w of C.help) {
+        if (!w.on || !w.a.posed || w.h !== h || !(w.seat || w.rowDuty)) continue;
+        const a = w.a, r = readPerson(cl, a, helper).C;
+        // Include both shins, both knees and the toes at the end of
+        // the swing. The last step past the head used to cut across it.
+        let support = Infinity;
+        for (let i = 70; i < 112; i += 7) {
+          gap = Math.min(gap, segSeg(r, i, v, 0) - r[i+6] - v[6]);
+          support = Math.min(support, Math.min(r[i+1], r[i+4]) - a.y - r[i+6]);
+        }
+        if (w.bench && w.phase === K.DO && w.k < .99) {
+          const y = a.fr[22];
+          if (lowering.has(w.id)) drop = Math.max(drop, lowering.get(w.id) - y);
+          lowering.set(w.id, y);
+        }
+        if (w.seat?.sitting && !w.seat.calling && w.bench) {
+          // Move the same sprung pan the renderer draws, measuring
+          // both thighs against the lip while the neighbour stands.
+          rising ||= C.time;
+          const t = Math.min(1, Math.max(0, (C.time - rising - .48) / .58));
+          const angle = 1.42 * t * t * (3 - 2 * t), c = Math.cos(angle), b = Math.sin(angle);
+          if (t < 1) for (const i of [70, 91]) for (let k = 0; k <= 8; k++) {
+            const u = k / 8, x = r[i] * (1-u) + r[i+3] * u - s.ox;
+            const y = r[i+1] * (1-u) + r[i+4] * u - w.seat.y - .435;
+            const z = r[i+2] * (1-u) + r[i+5] * u - s.oz;
+            const side = x * s.rx + z * s.rz - w.seat.along;
+            const fore = (w.seat.level + .56) * s.stepD + .44 - x * s.fx - z * s.fz;
+            const d = y * b + fore * c, e = y * c - fore * b;
+            pan = Math.min(pan, Math.hypot(Math.max(0, Math.abs(side) - .225),
+              Math.max(0, -d, d - .313), Math.max(0, -e - .042, e - .015)) - r[i+6]);
+          }
+        }
+        const m = h.who[K.MEDIC];
+        if (w.aside && m?.a.posed && !next) {
+          const q = readPerson(cl, m.a, relief).C;
+          for (let i = 0; i < 112; i += 7) for (let j = 0; j < 112; j += 7)
+            near = Math.min(near, segSeg(r, i, q, j) - r[i+6] - q[j+6]);
+          if (a.x !== w.kx && w.k > 0 && m.a.moving) change++;
+        }
+        if (w.phase === K.GO && w.k > 0 && w.k < 1) {
+          steps++;
+          worst = Math.max(worst, support);
+          if (exit && !up.has(w.rowDuty)) up.set(w.rowDuty, C.time);
+        }
+        if (w.id !== h.signs.owner || h.signs.last !== C.time) continue;
+        seen.add(w.job);
+        if (w.job === K.AID) last = C.time;
+        if (w.job === K.MEDIC && !next) next = C.time;
+      }
+    }, 1 / 30);
+    expect(seen).toEqual(new Set([K.AID, K.MEDIC]));
+    expect(falseAlarm).toBe(false);
+    expect(gap).toBeGreaterThan(.01);
+    expect(next - last).toBeGreaterThan(0);
+    expect(next - last).toBeLessThan(2.6);
+    expect(rising).toBeGreaterThan(0);
+    expect(pan).toBeGreaterThan(-.015);
+    expect(change).toBeGreaterThan(4);
+    expect(lowering.size).toBeGreaterThanOrEqual(2);
+    expect(drop).toBeLessThan(.05);
+    expect(near).toBeGreaterThan(.025);
+    expect(up.get("medic") - up.get("head")).toBeGreaterThan(.3);
+    expect(steps).toBeGreaterThan(100);
+    expect(worst).toBeLessThan(.025);
+    cl.reset(); cl.dispose();
+  });
+
+  it("leaves the volunteer clear of the rails and the medical bag as the team takes over", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 5.3975, 8 * s.stepH, 7 * s.stepD + .87, {});
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const h = C.hurt.find(q => q.on), helper = new Person();
+    const inverse = new THREE.Matrix4(), scale = new THREE.Vector3();
+    const point = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    let caseGap = Infinity, distance = Infinity, settled = 0;
+    let last, handoff = Infinity, down = Infinity, descent = 0, turn = 0, held = 0;
+    run(cl, ctx, 55, () => {
+      // Track the same handle through the change of owner. A perfect
+      // end position alone used to hide a teleport out of the glove.
+      const m = h.who[K.MEDIC];
+      if (m?.on && m.phase === K.DO && m.k > 0 && !Number.isFinite(handoff)) {
+        const kit = cl._props[m.bag >= 0 ? m.bag : h.bagAt];
+        if (kit?.active) {
+          const arr = cl._propArr[kit.kind], j = kit.idx * 16;
+          const yaw = Math.atan2(arr[j + 8], arr[j + 10]);
+          if (last) {
+            const step = Math.hypot(kit.x - last.x, kit.y - last.y, kit.z - last.z);
+            descent = Math.max(descent, step);
+            turn = Math.max(turn, Math.acos(Math.cos(yaw - last.yaw)));
+            if (m.bag < 0) {
+              handoff = step;
+              down = kit.y - h.y;
+            }
+          }
+          if (m.bag >= 0) held++;
+          last = { x: kit.x, y: kit.y, z: kit.z, yaw };
+        }
+      }
+      const w = C.help.find(w => w.on && w.h === h && w.seat && !w.seat.calling);
+      if (!w?.a.posed || h.bed < 0 || h.phase !== K.LIE) return;
+      const bed = cl._props[h.bed], bag = cl._props[h.bagAt];
+      const body = readPerson(cl, w.a, helper).C;
+      inverse.fromArray(cl._propArr[bed.kind], bed.idx * 16);
+      scale.setFromMatrixScale(inverse);
+      inverse.invert();
+      // The end of the board can touch a boot even if it misses the
+      // hips. Include the turn while the volunteer is still walking.
+      for (let i = 0; i < helper.n * 7; i += 7) {
+        a.fromArray(body, i).applyMatrix4(inverse);
+        b.fromArray(body, i + 3).applyMatrix4(inverse);
+        for (let j = 0; j <= 8; j++) {
+          point.lerpVectors(a, b, j / 8);
+          const separation = Math.hypot(
+            scale.x * Math.max(0, Math.abs(point.x) - .285),
+            scale.y * Math.max(0, Math.abs(point.y + .016) - .036),
+            scale.z * Math.max(0, -2.23 - point.z, point.z - .39));
+          distance = Math.min(distance, separation - body[i + 6]);
+        }
+      }
+      if (bag?.active && h.row.setDown && w.phase === K.DO) {
+        settled++;
+        caseGap = Math.min(caseGap, Math.hypot(w.a.x - bag.x, w.a.z - bag.z));
+      }
+    }, 1 / 30);
+    expect(settled).toBeGreaterThan(150);
+    expect(distance).toBeGreaterThan(.01);
+    expect(caseGap).toBeGreaterThan(.9);
+    expect(held).toBeGreaterThan(10);
+    expect(handoff).toBeLessThan(.026);
+    expect(down).toBeCloseTo(.4, 2);
+    expect(descent).toBeLessThan(.09);
+    expect(turn).toBeLessThan(.23);
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps a witness with the person until the handover, then carries them up the stairs", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 5, 1, false);
+    let call = false, helped = false, recovered = false, screen = false, top = -1, closest = Infinity;
+    let knee = Infinity, wrist = Infinity, ankle = 0;
+    const working = new Set();
+    const pads = new Set(), left = new Float64Array(9), right = new Float64Array(9);
+    let load = 0, touch = 0, fingers = 0, height = 0, stacking = Infinity;
+    let forward = Infinity, grip = 0, stairs = 0, crossing = 0;
+    let grasp = 0, check = 0, spread = 0, held = 0;
+    const inverse = new THREE.Matrix4(), roll = new THREE.Matrix4(), palm = new THREE.Vector3();
+    let kit = -1, covered = 0, withdrawal = 0, walking = 0, retained = true;
+    const shoulder = new THREE.Vector3(), wristAt = new THREE.Vector3();
+    const target = new THREE.Vector3(), front = new THREE.Vector3();
+    const across = (f, i) => (f[i] - h.px) * s.fx + (f[i + 2] - h.pz) * s.fz;
+    run(cl, ctx, 160, () => {
+      if (!h.on) return false;
+      call ||= C.response.calls === 1;
+      helped ||= h.signs.bystander > 0 && !h.assessed;
+      recovered ||= h.signs.recovered > 0;
+      const group = C.help.filter(w => w.on);
+      const marshal = h.who[K.SCREEN];
+      screen ||= group.some(w => w.panel?.ready);
+      if (marshal?.panel?.ready) kit = marshal.panel.kit;
+      if (h.phase === K.LOAD && marshal?.panel?.ready) covered++;
+      if (screen && h.phase === K.CARRY) {
+        retained &&= marshal?.panel?.kit === kit && marshal.a.propR === kit && !marshal.panel.spread;
+        if (marshal?.panel?.returning) withdrawal++;
+      }
+      if (marshal?.panel?.returning && marshal.a.moving) walking++;
+      for (const w of group) {
+        const a = w.a;
+        if (h.phase === K.CARRY && (w.job === K.BEARER || w.job === K.MEDIC2)) {
+          // A grip can pass a distance check even if it is behind the
+          // carrier's neck. Project the arm onto the actual torso basis.
+          const f = a.fr;
+          front.fromArray(f, 30).normalize();
+          for (const side of [1, -1]) {
+            const j = side === 1 ? 57 : 69, g = side === 1 ? 0 : 4;
+            for (let i = 0; i < 3; ++i)
+              shoulder.setComponent(i, f[33 + i] + side * .19 * f[24 + i] + .42 * f[27 + i]);
+            wristAt.fromArray(f, j);
+            grip = Math.max(grip, wristAt.distanceTo(target.fromArray(a.railGrip, g)));
+            forward = Math.min(forward, wristAt.sub(shoulder).dot(front));
+            if (!h.row.carry) continue;
+            // Wrist error alone misses the glove opening beside the tube.
+            // Measure the curl centre in the physical stretcher frame.
+            const bed = cl._props[h.bed], hand = side > 0 ? a.leftHand : a.rightHand;
+            inverse.fromArray(cl._propArr[bed.kind], bed.idx * 16).invert();
+            palm.set(-side * .035, -.059, 0)
+              .applyMatrix4(roll.makeRotationZ(side * hand[1]))
+              .applyMatrix4(roll.makeRotationY(-side * hand[0]));
+            palm.y += .055;
+            const { x, y, z } = palm;
+            for (let k = 0; k < 3; k++) palm.setComponent(k, f[j+k] +
+              x * f[j-9+k] + y * f[j-6+k] + z * f[j-3+k]);
+            palm.applyMatrix4(inverse);
+            const face = Math.cos(a.yaw - h.yaw) < 0 ? -1 : 1;
+            grasp = Math.max(grasp, Math.hypot(palm.x - side * face * .27, palm.y + .02));
+            spread = Math.max(spread, Math.abs(a.fin[side > 0 ? CH.LA : CH.RA]));
+            check = Math.max(check, Math.abs(a.fin[CH.HY]));
+            if (hand[2] > 1.23 && hand[3] > 1.32) held++;
+          }
+          if (a.tread.flight) stairs++;
+          if (h.row.lift > .99) crossing++;
+        }
+        if (!a.hands || !a.posed || w.k < .99 || w.job !== K.AID && w.job !== K.MEDIC) continue;
+        // Follow the actual shin and wrist transforms through handover.
+        // Widely separated hips can still hide a knee through a shoulder.
+        working.add(w.job);
+        const m = cl._bodyArr[7], j = 32 * a.mi + 12;
+        knee = Math.min(knee, across(m, j), across(m, j + 16));
+        wrist = Math.min(wrist, across(h.a.fr, 57), across(h.a.fr, 69));
+        ankle = Math.max(ankle, across(a.fr, 81), across(a.fr, 93));
+        if (h.signs.owner !== w.id || C.time - h.signs.reachStart < .74) continue;
+        pads.add(w.job);
+        gloveContacts(a, a.fin, 1, a.leftHand, left);
+        gloveContacts(a, a.fin, -1, a.rightHand, right);
+        const f = h.a.fr;
+        const y = f[34] + .258 * f[28] + (.123 - h.a.press) * f[31];
+        load = Math.max(load, h.a.press);
+        touch = Math.max(touch, Math.abs(left[1] - y));
+        fingers = Math.max(fingers, y - left[7], y - right[7]);
+        stacking = Math.min(stacking, right[1] - left[1]);
+        height = Math.max(height, right[1] - left[1]);
+      }
+      for (let i = 0; i < group.length; ++i) for (let j = 0; j < i; ++j) {
+        const a = group[i].a, b = group[j].a;
+        closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+      }
+      if (h.phase === K.CARRY) top = Math.max(top, h.y);
+    }, 1 / 30);
+    expect([call, helped, recovered, screen]).toEqual([true, true, true, true]);
+    expect(covered).toBeGreaterThan(65);
+    expect(withdrawal).toBeGreaterThan(100);
+    expect(retained).toBe(true);
+    expect(walking).toBeGreaterThan(15);
+    expect(working).toEqual(new Set([K.AID, K.MEDIC]));
+    expect(pads).toEqual(working);
+    expect(load).toBeGreaterThan(.035);
+    expect(touch).toBeLessThan(.016);
+    expect(fingers).toBeLessThan(.014);
+    expect(stacking).toBeGreaterThan(.022);
+    expect(height).toBeLessThan(.058);
+    expect(knee).toBeGreaterThan(.24);
+    expect(wrist).toBeGreaterThan(-.27);
+    expect(ankle).toBeLessThan(s.stepD - .31);
+    expect(closest).toBeGreaterThan(.43);
+    expect(stairs).toBeGreaterThan(100);
+    expect(crossing).toBeGreaterThan(50);
+    expect(forward).toBeGreaterThan(.03);
+    expect(grip).toBeLessThan(.022);
+    expect(grasp).toBeLessThan(.013);
+    expect(spread).toBeLessThan(1.32);
+    expect(check).toBeGreaterThan(.76);
+    expect(held).toBeGreaterThan(2 * stairs);
+    expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  // Use the hand pose actually sent to the skin. A correct wrist
+  // location can still leave a hand-width of daylight at the buckle.
+  function claspGap(a, side, point) {
+    const f = a.fr, base = new Float64Array(3), pads = new Float64Array(9);
+    shoulderAt(a.fin, side, 0, 0, 0, a.yaw, a.scale, base);
+    for (let i = 0; i < 3; ++i)
+      base[i] = f[33+i] + side * .19 * f[24+i] + .42 * f[27+i] - base[i];
+    const root = { x: base[0], y: base[1], z: base[2], yaw: a.yaw, scale: a.scale };
+    gloveContacts(root, a.fin, side, side > 0 ? a.leftHand : a.rightHand, pads);
+    for (let i = 0; i < 3; ++i) point.setComponent(i, .58 * pads[i] + .42 * pads[i+3]);
+    return point.distanceTo(new THREE.Vector3().fromArray(a.railGrip, side > 0 ? 12 : 15));
+  }
+
+  it("wraps each half belt over the blanket all the way to the hem without dipping under it", () => {
+    const { cl, C } = start();
+    const { position: p, aAux: sub } = cl._propMesh[C.kitKind].geometry.attributes;
+    const cloth = new Map(), edges = new Set();
+    const at = i => p.getX(i) + "/" + p.getZ(i);
+    for (let i = 0; i < p.count; i++) if (sub.getX(i) === C.kits.COVER)
+      cloth.set(at(i), Math.max(p.getY(i), cloth.get(at(i)) ?? -1));
+    let above = Infinity, seen = 0;
+    for (let i = 0; i < p.count; ++i) {
+      if (sub.getX(i) !== C.kits.BELTS || sub.getY(i) !== -1) continue;
+      above = Math.min(above, p.getY(i) - cloth.get(at(i)));
+      if (Math.abs(p.getX(i)) > .369) edges.add(at(i));
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(720);
+    expect(above).toBeGreaterThan(.009);
+    expect(edges.size).toBe(18);
+    cl.dispose();
+  });
+
+  it.each([[1, .9], [1, 1.06], [-1, 1.06], [-1, .963]])("takes both ends of each strap from side %i at scale %f", (sign, stature) => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 5, 1, true, 3 * sign);
+    h.a.scale = stature;
+    const seen = [0, 0, 0], point = new THREE.Vector3(), bed = new THREE.Matrix4();
+    let worst = 0, overlap = Infinity, separation = Infinity, latched = 0, head = 0, lifted = 0;
+    const wrists = new Map();
+    let jump = 0, across = 0, reach = 0;
+    const person = new Person();
+    let loadGap = Infinity, bearing = 0, supported = 0, leg = Infinity, hold = 0;
+    const rail = new Float64Array(7), patientBody = new Person();
+    run(cl, ctx, 117, () => {
+      if (!h.on || h.phase === K.CARRY) return false;
+      const helper = h.who[K.BEARER];
+      if (h.phase === K.LIE && h.row?.setDown && helper?.t > 2.5 && helper.a.posed) {
+        // Wait at the feet with a hand on the upper rail. Keep the
+        // second hand resting at the thigh between instructions.
+        const a = helper.a, r = readPerson(cl, a, person).C;
+        const pole = cl._props[h.bed];
+        bed.fromArray(cl._propArr[pole.kind], pole.idx * 16);
+        const side = bed.elements[1] > 0 ? 1 : -1;
+        point.set(side * .27, -.02, -1.718).applyMatrix4(bed);
+        hold = Math.max(hold, point.distanceTo(new THREE.Vector3().fromArray(a.fr, side > 0 ? 69 : 57)));
+        const hand = side > 0 ? 42 : 63, thigh = side > 0 ? 70 : 91;
+        const gap = segSeg(r, hand, r, thigh) - r[hand+6] - r[thigh+6];
+        leg = Math.min(leg, gap);
+        if (gap < .025) supported++;
+      }
+      if (h.phase === K.LOAD && h.t < 3.48) {
+        // Crossing the blanket from side to side can be invisible
+        // from above. Sweep both poles and the centre of the board
+        // against each segment of the raised passenger before settling.
+        const body = readPerson(cl, h.a, patientBody).C;
+        const pole = cl._props[h.bed];
+        bed.fromArray(cl._propArr[pole.kind], pole.idx * 16);
+        for (const x of [-.27, -.166, 0, .166, .27]) {
+          const edge = Math.abs(x) > .25;
+          point.set(x, edge ? -.02 : 0, edge ? -2.23 : -1.87).applyMatrix4(bed).toArray(rail, 0);
+          point.set(x, edge ? -.02 : 0, edge ? .39 : .03).applyMatrix4(bed).toArray(rail, 3);
+          for (let j = 0; j < 112; j += 7)
+            loadGap = Math.min(loadGap, segSeg(rail, 0, body, j) - body[j+6] - (edge ? .018 : 0));
+        }
+        bearing++;
+      }
+      if (h.phase !== K.LOAD && h.phase !== K.RAISE) return;
+      const prop = cl._props[h.belts];
+      if (prop) {
+        bed.fromArray(cl._propArr[prop.kind], prop.idx * 16);
+        const data = cl._propKit[prop.kind].array, j = prop.idx * 4;
+        expect(point.setFromMatrixScale(bed).x).toBeCloseTo(h.a.scale, 4);
+        if (h.phase === K.RAISE) {
+          expect(data[j+2]).toBe(0);
+          lifted++;
+        } else {
+          expect(data[j+2]).toBe(1);
+          expect(data[j+1]).toBeCloseTo(h.t, 4);
+        }
+        bed.invert();
+      }
+      if (h.phase !== K.LOAD) return;
+      for (const w of C.help) {
+        if (!w.on || w.h !== h || !w.rowDuty || !w.a.posed) continue;
+        const a = w.a, r = a.railGrip;
+        const changing = w.rowDuty === "medic" && h.t > OFF_CHEST && h.t < AT_HIP;
+        if (h.t > 3.36 && h.t < 6.76) {
+          const prev = wrists.get(w);
+          if (prev) for (const at of [57, 69]) {
+            const d = point.fromArray(a.fr, at).distanceTo(new THREE.Vector3().fromArray(prev, at));
+            if (changing) jump = Math.max(jump, d);
+            else reach = Math.max(reach, d);
+          }
+          wrists.set(w, a.fr.slice());
+        }
+        if (!r || r[3] < .99 || r[7] < .99) continue;
+        if (w.rowDuty === "head") {
+          for (const i of [0, 4]) {
+            const f = h.a.fr;
+            point.fromArray(a.fr, i ? 69 : 57);
+            const dx = point.x - f[45] - .20 * f[39], dz = point.z - f[47] - .20 * f[41];
+            expect(Math.abs(Math.hypot(dx, dz) - .135 * h.a.scale)).toBeLessThan(.015);
+            expect(Math.abs(point.y - f[46] - .20 * f[40] - .048 * h.a.scale)).toBeLessThan(.018);
+          }
+          head++;
+          continue;
+        }
+        if (!r[10] || !r[11]) continue;
+        expect(prop?.active).toBeTruthy();
+        const band = w.rowDuty === "foot" ? 1 : h.t <= OFF_CHEST ? 0 : 2;
+        if (changing) across++;
+        else seen[band]++;
+        const body = readPerson(cl, a, person).C;
+        for (const j of [35, 42, 56, 63]) for (const k of [7, 14, 21, 70, 91])
+          overlap = Math.min(overlap, segSeg(body, j, body, k) - body[j+6] - body[k+6]);
+        separation = Math.min(separation, segSeg(body, 42, body, 63) - body[48] - body[69]);
+        for (const hand of [1, -1]) {
+          worst = Math.max(worst, claspGap(a, hand, point));
+          point.applyMatrix4(bed);
+          if (changing) {
+            expect(point.z).toBeGreaterThan(-1.42);
+            expect(point.z).toBeLessThan(-.85);
+            continue;
+          }
+          expect(Math.abs(point.z - [-1.35, -.42, -.92][band])).toBeLessThan(.075);
+          if (h.t > [5, 5.47, 6.59][band]) {
+            expect(Math.abs(point.x - (band === 0 ? .07 : .10))).toBeLessThan(.075);
+            latched++;
+          }
+        }
+      }
+    }, 1 / 30);
+    expect(jump).toBeLessThan(.077);
+    expect(reach).toBeLessThan(.086);
+    expect(across).toBeGreaterThan(12);
+    expect(bearing).toBeGreaterThan(95);
+    expect(loadGap).toBeGreaterThan(.031);
+    expect(supported).toBeGreaterThan(90);
+    expect(leg).toBeGreaterThan(-.01);
+    expect(hold).toBeLessThan(.02);
+    expect(Math.min(...seen)).toBeGreaterThan(27);
+    expect(latched).toBeGreaterThan(28);
+    expect(worst).toBeLessThan(.02);
+    expect(overlap).toBeGreaterThan(-.015);
+    expect(separation).toBeGreaterThan(0);
+    expect(head).toBeGreaterThan(178);
+    expect(lifted).toBeGreaterThan(86);
+    cl.reset(); cl.dispose();
+  });
+
+  // Check the legs against both side rails, end bars and the bed
+  // itself. Feet can clear the frame while a folded knee passes through.
+  function legGap(cl, h, person, w, inverse, scale, v) {
+    const body = readPerson(cl, w.a, person).C;
+    const bed = cl._props[h.bed];
+    inverse.fromArray(cl._propArr[bed.kind], bed.idx * 16);
+    scale.setFromMatrixScale(inverse);
+    inverse.invert();
+    const distance = (x, y, z) => Math.hypot(scale.x * Math.max(0, x), Math.max(0, y), scale.z * Math.max(0, z));
+    let gap = Infinity;
+    for (let j = 70; j < 112; j += 7) for (let i = 0; i <= 10; ++i) {
+      for (let a = 0; a < 3; ++a) v.setComponent(a, body[j+a] + (body[j+a+3] - body[j+a]) * i / 10);
+      v.applyMatrix4(inverse);
+      const x = Math.abs(v.x), y = Math.abs(v.y + .02), z = Math.abs(v.z + .92);
+      const nearest = Math.min(distance(x - .25, Math.abs(v.y + .015) - .015, z - .95),
+        distance(Math.abs(x - .27) - .018, y - .018, z - 1.31),
+        distance(x - .274, y - .016, Math.abs(z - 1.113) - .016));
+      gap = Math.min(gap, nearest - body[j + 6]);
+    }
+    return gap;
+  }
+
+  it("guides the frame under the passenger and clears both ends before lifting", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 5, 1);
+    let clearance = Infinity, held = 0, lifted = 0, error = 0, floor = Infinity, air = -Infinity;
+    const person = new Person(), inv = new THREE.Matrix4(), scale = new THREE.Vector3();
+    const v = new THREE.Vector3(), point = new THREE.Vector3();
+    run(cl, ctx, 112, () => {
+      if (!h.on || h.phase === K.CARRY) return false;
+      if (h.phase !== K.LOAD && h.phase !== K.RAISE) return;
+      for (const w of C.help) {
+        if (!w.on || w.h !== h || !w.a.posed || !w.rowDuty) continue;
+        clearance = Math.min(clearance, legGap(cl, h, person, w, inv, scale, v));
+        if (w.rowDuty === "medic") continue;
+        const a = w.a, r = a.railGrip;
+        if (h.phase === K.RAISE) {
+          let y = Infinity;
+          for (let j = 70; j < 112; j += 7)
+            y = Math.min(y, Math.min(person.C[j + 1], person.C[j + 4]) - a.y - person.C[j + 6]);
+          floor = Math.min(floor, y);
+          air = Math.max(air, y);
+        }
+        if (!r || h.phase === K.LOAD && h.t > 3.65) continue;
+        for (const i of [0, 4]) if (r[i + 3] >= .99) {
+          error = Math.max(error, v.fromArray(r, i).distanceTo(point.fromArray(a.fr, i ? 69 : 57)));
+          if (h.phase === K.RAISE) lifted++;
+          else held++;
+        }
+      }
+    }, 1 / 30);
+    expect(held).toBeGreaterThan(48);
+    expect(lifted).toBeGreaterThan(180);
+    expect(error).toBeLessThan(.025);
+    expect(clearance).toBeGreaterThan(.003);
+    expect(floor).toBeGreaterThan(-.036);
+    expect(air).toBeLessThan(.025);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([[1, 1.27], [16, 1.1]])("carries over the balustrade beside row %i", (row, offset) => {
+    const { cl, ctx, s, patient } = start();
+    const h = patient(Math.min(s.tiers - 1, row), offset, 5, 1, true, -3);
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3();
+    let gap = Infinity, passed = 0, speed = 0, last;
+    run(cl, ctx, 140, () => {
+      if (!h.on) return false;
+      if (h.bed < 0 || h.phase < K.RAISE) return;
+      const bed = cl._props[h.bed];
+      inv.fromArray(cl._propArr[bed.kind], 16 * bed.idx);
+      v.set(0, 0, -.92).applyMatrix4(inv);
+      if (last && h.phase === K.CARRY) speed = Math.max(speed, 30 * last.distanceTo(v));
+      last = v.clone();
+      if (h.phase !== K.CARRY || !h.row.carry || h.row.carry.clear) return;
+      inv.invert();
+      // Sample both actual handholds in the litter's coordinate system.
+      // Include the small supports under the frame, not just the rails.
+      for (const dir of [-1, 1]) for (let i = Math.max(1, h.row.i - 3); i <= Math.min(h.row.i + 3, s.tiers - 1); ++i) {
+        const rail = stairHandhold(i), x = h.row.to + dir * rail.side;
+        for (let u = 0; u <= 12; ++u) {
+          const d = rail.inset + (rail.grip - rail.inset) * u / 12;
+          const z = i * s.stepD - d, y = (i + 1) * s.stepH + rail.above - d * s.stepH / s.stepD;
+          v.set(s.ox + x * s.rx + z * s.fx, s.oy + y, s.oz + x * s.rz + z * s.fz).applyMatrix4(inv);
+          const rest = Math.min(Math.abs(v.z + .35), Math.abs(v.z + 1.55)) < .072;
+          if (Math.abs(v.x) > (rest ? .36 : .338) || v.z < -2.28 || v.z > .44) continue;
+          const under = rest ? Math.abs(v.x) > .20 ? .11 : .065 : .038;
+          gap = Math.min(gap, (-v.y - under) * h.a.scale - rail.radius);
+          passed++;
+        }
+      }
+    }, 1 / 30);
+    expect(passed).toBeGreaterThan(100);
+    expect(gap).toBeGreaterThan(.01);
+    expect(speed).toBeLessThan(1.85);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps the front row witness behind the glass when the head carrier takes the last step", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(0, -3.55, 5, 1, true, -3);
+    let readings = 0, front = Infinity, gap = Infinity;
+    run(cl, ctx, 123, () => {
+      if (!h.on || h.phase === K.CARRY) return false;
+      if (h.phase !== K.RAISE) return;
+      const head = h.who[K.MEDIC2].a;
+      for (const w of C.help) if (w.on && w.seat && !w.seat.calling) {
+        const a = w.a;
+        front = Math.min(front, (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz);
+        gap = Math.min(gap, Math.hypot(a.x - head.x, a.z - head.z));
+        readings++;
+      }
+    }, 1 / 30);
+    expect(readings).toBeGreaterThan(40);
+    expect(front).toBeGreaterThan(.5);
+    expect(gap).toBeGreaterThan(.43);
+    expect(h.phase).toBe(K.CARRY);
+    cl.reset(); cl.dispose();
+  });
+
+  it("retracts the screen on its own tread without swinging a wing through the team", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(4, -1.54, 5, 1);
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3();
+    let arrival = 0, withdrawal = 0, deployed = 0, gap = Infinity, open = 0, shut = 0;
+    run(cl, ctx, 126, () => {
+      if (!h.on) return false;
+      const w = h.who[K.SCREEN];
+      if (!w?.panel || !w.a.posed) return;
+      const p = cl._props[w.panel.kit];
+      if (!open) {
+        // Sample the actual mesh attributes used by the vertex shader.
+        // Uprights and bases are rigid even at the end of the travel.
+        const { position, aAux } = cl._propMesh[p.kind].geometry.attributes;
+        for (let j = 0; j < position.count; j++) if (aAux.getY(j) === 9) {
+          const x = position.getX(j);
+          open = Math.max(open, Math.abs(x));
+          shut = Math.max(shut, Math.abs(x + aAux.getZ(j)));
+        }
+      }
+      const f = cl._propKit[p.kind].array[p.idx * 4 + 1];
+      if (w.panel.returning) withdrawal++;
+      else if (f === 0) deployed++;
+      else arrival++;
+      inv.fromArray(cl._propArr[p.kind], p.idx * 16).invert();
+      for (const q of [h, ...C.help]) {
+        if (q === w || !q.on || !q.a?.posed) continue;
+        for (const i of [21, 33, 45, 57, 69]) {
+          v.fromArray(q.a.fr, i);
+          if (i === 33) v.y += .28;
+          v.applyMatrix4(inv);
+          if (v.y < .09 || v.y > 1.92) continue;
+          const dx = Math.max(0, Math.abs(v.x) - (.88 - .523 * f));
+          const dz = Math.max(0, v.z - .036, -.165 - v.z);
+          gap = Math.min(gap, Math.hypot(dx, dz) - (i > 45 ? .075 : .155));
+        }
+      }
+    }, 1 / 30);
+    expect(open).toBeGreaterThan(.88);
+    expect(shut).toBeGreaterThan(.35);
+    expect(shut).toBeLessThan(.39);
+    expect(Math.min(arrival, deployed, withdrawal)).toBeGreaterThan(30);
+    expect(gap).toBeGreaterThan(.015);
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps both screen grips in reach on the way down and through the turn", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1);
+    const local = new THREE.Matrix4(), wrist = new THREE.Vector3();
+    let begin = 0, stair = 0, level = 0, worst = 0;
+    run(cl, ctx, 96, t => {
+      const w = h.who[K.SCREEN];
+      if (!w?.panel) return;
+      if (w.panel.ready) return false;
+      if (!begin) begin = t;
+      const a = w.a, p = cl._props[a.propR];
+      if (t - begin < .45 || !a.posed) return;
+      local.fromArray(cl._propArr[p.kind], p.idx * 16).invert();
+      for (const hand of [1, -1]) {
+        wrist.fromArray(a.fr, hand > 0 ? 57 : 69).applyMatrix4(local);
+        worst = Math.max(worst, Math.hypot(wrist.x - hand * .342, wrist.z + .145,
+          Math.max(0, .97 - wrist.y, wrist.y - 1.61)));
+      }
+      if (a.moving) { if (a.tread.flight) stair++; else level++; }
+    }, 1 / 30);
+    expect(stair).toBeGreaterThan(50);
+    expect(level).toBeGreaterThan(10);
+    expect(worst).toBeLessThan(.025);
+    cl.reset(); cl.dispose();
+  });
+
+  it("leaves the board folded alongside the row and draws the two ends of the sheet in turn", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1);
+    const p = new THREE.Vector3(), local = new THREE.Matrix4();
+    let gap = Infinity, near = 0, far = 0, width = 0, deviation = 0;
+    let lowered = 0, carried = 0, bar = 0;
+    let fetched = 0, opening = 0, reach = 0, last = null;
+    run(cl, ctx, 140, () => {
+      if (h.team === 4) return false;
+      const foot = h.who[K.BEARER];
+      if (foot?.a.posed && h.bed >= 0 && (!h.row?.setDown || foot.t < 1.44)) {
+        const b = cl._props[h.bed];
+        local.fromArray(cl._propArr[b.kind], b.idx * 16);
+        // Follow the higher of the two poles with the hand that is
+        // carrying it, including the change from walking to kneeling.
+        const side = local.elements[1] > 0 ? 1 : -1;
+        // With the face inwards, the higher rail is now on the
+        // outside. Slide the palm along it towards the load.
+        const down = h.row?.setDown;
+        const t = down ? Math.min(1, Math.max(0, (cl._time - down.time - .38) / 1.26)) : 0;
+        p.set(side * .27, -.02, -1.08 - .638 * t * t * (3 - 2 * t)).applyMatrix4(local);
+        const f = foot.a.fr, j = side > 0 ? 69 : 57;
+        bar = Math.max(bar, Math.hypot(f[j] - p.x, f[j+1] - p.y, f[j+2] - p.z));
+        if (h.row?.setDown) lowered++; else carried++;
+      }
+      if (h.row?.setDown && foot?.t > 2) {
+        const b = cl._props[h.bed];
+        local.fromArray(cl._propArr[b.kind], b.idx * 16);
+        for (const z of [-2.23, -1.62, -1, -.52, 0, .39]) {
+          p.set(0, 0, z).applyMatrix4(local);
+          gap = Math.min(gap, Math.hypot(p.x - foot.a.x, p.z - foot.a.z));
+        }
+      }
+      if (!h.over || h.kit < 0) return;
+      const sheet = cl._props[h.kit], t = h.cover;
+      const data = cl._propKit[sheet.kind].array, offset = sheet.idx * 4;
+      const high = data[offset + 1], low = data[offset + 2];
+      if (!t) {
+        // First the nearer glove lifts the small fold from the bag.
+        // Neither end may jump when the hand changes direction.
+        local.fromArray(cl._propArr[sheet.kind], sheet.idx * 16);
+        const span = Math.hypot(...local.elements.slice(0, 3)) / h.a.scale;
+        expect(Math.abs(data[offset + 3])).toBeCloseTo(2, 4);
+        if (!last) {
+          expect(high - low).toBeCloseTo(.018, 3);
+          expect(span).toBeCloseTo(.045, 3);
+          const bag = cl._props[h.bagAt];
+          p.set(0, .391, -.5 * (high + low)).applyMatrix4(local);
+          expect(Math.abs(p.y - (bag.y - .135))).toBeLessThan(.035);
+          expect(Math.hypot(p.x - bag.x, p.z - bag.z)).toBeLessThan(.22);
+        } else {
+          expect(Math.abs(high - last.high)).toBeLessThan(.04);
+          expect(Math.abs(low - last.low)).toBeLessThan(.04);
+          expect(Math.abs(span - last.span)).toBeLessThan(.03);
+        }
+        if (span < .09) {
+          p.set(0, .391, -(high + low) * .5).applyMatrix4(local);
+          const f = h.who[K.MEDIC].a.fr, i = h.row.bagLeft ? 57 : 69;
+          reach = Math.max(reach, Math.hypot(f[i] - p.x, f[i+1] - p.y, f[i+2] - p.z));
+          fetched++;
+        } else if (span < .99) opening++;
+        last = { high, low, span };
+      }
+      expect(high - low).toBeGreaterThanOrEqual(width);
+      width = high - low;
+      const lower = t > .12 && t < .53, upper = t > .57 && t < .88;
+      if (!lower && !upper) return;
+      const a = lower ? foot.a : h.who[K.MEDIC2].a;
+      if (lower) near++; else far++;
+      local.fromArray(cl._propArr[sheet.kind], sheet.idx * 16).invert();
+      for (const wrist of [57, 69]) {
+        p.fromArray(a.fr, wrist).applyMatrix4(local);
+        deviation = Math.max(deviation, Math.hypot(p.z + (lower ? low : high), Math.abs(p.x) - .149, p.y - .427));
+      }
+    }, 1 / 30);
+    expect(fetched).toBeGreaterThan(12);
+    expect(reach).toBeLessThan(.09);
+    expect(opening).toBeGreaterThan(40);
+    expect(last.span).toBeCloseTo(1, 4);
+    expect(carried).toBeGreaterThan(90);
+    expect(lowered).toBeGreaterThan(35);
+    expect(bar).toBeLessThan(.03);
+    expect(gap).toBeGreaterThan(.28);
+    expect(Number.isFinite(gap)).toBe(true);
+    expect(near).toBeGreaterThan(36);
+    expect(far).toBeGreaterThan(28);
+    expect(deviation).toBeLessThan(.048);
+    expect(width).toBeCloseTo(2.056, 3);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([30, 60, 120])("walks behind the open exit before disappearing at %i Hz", hz => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 2, 1);
+    let exit, passed = 0, shut = 0, inside = 0;
+    run(cl, ctx, 145, () => {
+      if (!h.on) return false;
+      if (h.phase !== K.LED) return;
+      exit = h.row.door;
+      const at = (h.px - s.ox) * s.fx + (h.pz - s.oz) * s.fz - s.depth;
+      if (Math.abs(at) < .37) {
+        passed++;
+        if (exit.open < .999) shut++;
+      }
+      if (at > .86) inside++;
+    }, 1 / hz);
+    expect(passed).toBeGreaterThan(hz * .6);
+    expect(shut).toBe(0);
+    expect(inside).toBeGreaterThan(hz);
+    expect(exit.open).toBe(0);
+    expect(h.on).toBe(false);
+    expect(C.n).toBe(0);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([
+    [K.MEDIC, K.LIE], [K.MEDIC2, K.LIE], [K.BEARER, K.LIE],
+    [K.MEDIC, K.LOAD], [K.MEDIC2, K.LOAD], [K.BEARER, K.LOAD],
+    [K.MEDIC2, K.RAISE], [K.BEARER, K.CARRY], [K.MEDIC2, K.CARRY],
+  ])("replaces struck helper %i in phase %i and still treats both people", (job, phase) => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 5, 1);
+    let lost, hurt, bed, when, arrived, moved = 0, lift = 0, resumed = false;
+    let last, duplicate = 0, abandoned = 0;
+    // A second patient on the flight can have immediate volunteer
+    // help but the second litter must wait until the first one clears.
+    run(cl, ctx, 240, () => {
+      if (!h.on) { if (!hurt?.on) return false; return; }
+      if (!lost && h.cared && h.phase === phase && C.time - h.cared > 3 &&
+          h.t > (phase === K.CARRY ? job === K.BEARER ? 1 : 15 : 1.8)) {
+        const w = h.who[job];
+        if (!w || w.phase !== K.DO) return;
+        lost = w.a; bed = h.bed; when = C.time;
+        hurt = C._strike(lost, { state: 4, ais: 3, region: 2, down: true }, s.rx, s.rz, false);
+      }
+      if (!lost) return;
+      if (h.bed !== bed || !cl._props[bed].active) abandoned++;
+      if (C.help.filter(w => w.on && w.h === h && w.job === job).length > 1) duplicate++;
+      const w = h.who[job];
+      if (w && w.a !== lost && w.phase === K.DO && !arrived) arrived = C.time;
+      if (last) moved = Math.max(moved, Math.hypot(last.x - h.px, last.y - h.y - h.lift, last.z - h.pz));
+      last = { x: h.px, y: h.y + h.lift, z: h.pz };
+      if (!arrived && phase === K.CARRY) lift = Math.max(lift, .8 - h.lift);
+      if (arrived && h.phase === K.CARRY) resumed = true;
+    }, 1 / 30);
+    expect(when).toBeGreaterThan(0);
+    expect(arrived - when).toBeGreaterThan(1);
+    expect(resumed).toBe(true);
+    expect([duplicate, abandoned, C.n]).toEqual([0, 0, 0]);
+    expect(moved).toBeLessThan(.12);
+    if (phase === K.CARRY) expect(lift).toBeGreaterThan(.29);
+    expect(hurt.on).toBe(false);
+    expect(cl._props[bed].active).toBe(false);
+    expect(C.help.filter(w => w.on && w.service && w.h === h)).toHaveLength(0);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([[K.LOAD, 3], [K.CARRY, 3], [K.CARRY, -3]])(
+    "halts the whole transfer on a new fire in phase %i, approach %i", (phase, push) => {
+      const { cl, ctx, C, s, patient } = start();
+      const h = patient(3, 2.86, 5, 1, true, push);
+      let bed, lit, wait = 0, runOn = 0, distance = Infinity, resumed = false;
+      const f = cl._fires[0];
+      run(cl, ctx, 185, () => {
+        if (!h.on) return false;
+        const pair = [h.who[K.MEDIC2]?.a, h.who[K.BEARER]?.a];
+        if (!lit && h.phase === phase && h.t > (phase === K.LOAD ? .59 : 14)) {
+          const a = pair[0].y > pair[1].y ? pair[0] : pair[1];
+          const ahead = phase === K.CARRY ? 2.36 : 0;
+          Object.assign(f, { id: 6312, source: null,
+            x: a.x + ahead * s.fx, y: a.y + .02 + ahead * s.stepH / s.stepD,
+            z: a.z + ahead * s.fz, radius: .68, active: true, level: .81, t: 0, dur: 9, vig: 0 });
+          lit = C.time; bed = h.bed;
+        }
+        if (!lit) return;
+        if (C.time - lit > 1 && C.time - lit < 7) {
+          if (h.unsafe) wait++;
+          runOn = Math.max(runOn, h.t - (phase === K.LOAD ? .59 : 14));
+          for (const a of pair) if (a) distance = Math.min(distance, Math.hypot(a.x - f.x, a.z - f.z));
+        }
+        if (C.time - lit > 11 && !h.unsafe && h.phase === K.CARRY && h.bed === bed) resumed = true;
+      }, 1 / 30);
+      expect(wait).toBeGreaterThan(145);
+      expect(runOn).toBeLessThan(.12);
+      if (phase === K.CARRY) expect(distance).toBeGreaterThan(1.82);
+      expect(resumed).toBe(true);
+      expect(h.on).toBe(false);
+      cl.reset(); cl.dispose();
+    });
+
+  it("makes room on separate treads when a second fire interrupts care, then resumes", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(1, 2.8, 5, 1);
+    let lit = false, returned = false, held = 0, height = Infinity, gap = Infinity;
+    run(cl, ctx, 165, () => {
+      if (!h.on) return false;
+      if (!lit && h.cared && C.time - h.cared > 4) {
+        lit = true;
+        Object.assign(cl._fires[0], { id: 6311, source: null, x: h.px, y: h.y + .02, z: h.pz,
+          radius: .7, active: true, level: .73, t: 0, dur: 6, vig: 0 });
+      }
+      if (!lit) return;
+      const group = C.help.filter(w => w.on);
+      if (h.unsafe) held = Math.max(held, group.filter(w => w.hold).length);
+      if (held && !h.unsafe && h.phase === K.CARRY) returned = true;
+      for (const w of group) {
+        height = Math.min(height, w.a.y - s.oy);
+        for (const v of group) if (v !== w)
+          gap = Math.min(gap, Math.hypot(w.a.x - v.a.x, w.a.y - v.a.y, w.a.z - v.a.z));
+      }
+    }, 1 / 30);
+    expect(held).toBeGreaterThanOrEqual(3);
+    expect(gap).toBeGreaterThan(.43);
+    expect(height).toBeGreaterThan(.3);
+    expect(returned).toBe(true);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it("plants a boot and retrieves the case before moving up the row on either side", () => {
+    for (const sign of [-1, 1]) {
+      const { cl, ctx, C, s, patient } = start();
+      const h = patient(3, 2.86, 6, 1, true, 3 * sign);
+      const person = new Person(), inv = new THREE.Matrix4(), v = new THREE.Vector3();
+      let first = 0, carried = 0, clear = Infinity, support = 0, last = null, jump = 0;
+      run(cl, ctx, 160, t => {
+        if (h.team !== 4) return;
+        if (!first) first = t;
+        if (t - first > 11) return false;
+        const m = C.help.find(w => w.on && w.h === h && w.rowDuty === "medic");
+        const b = cl._props[m.bag >= 0 ? m.bag : h.bagAt];
+        if (last) jump = Math.max(jump, Math.hypot(b.x - last.x, b.y - last.y, b.z - last.z));
+        last = { x: b.x, y: b.y, z: b.z };
+        if (m.bag >= 0 && m.a.moving) carried++;
+        inv.fromArray(cl._propArr[b.kind], b.idx * 16).invert();
+        for (const w of C.help) {
+          if (!w.on || w.h !== h || !w.rowDuty || !w.a.posed) continue;
+          const f = readPerson(cl, w.a, person).C;
+          let lowest = Infinity;
+          for (let j = 70; j < 112; j += 7) {
+            const r = f[j + 6];
+            lowest = Math.min(lowest, Math.min(f[j + 1], f[j + 4]) - r - w.a.y);
+            // Sample the thigh, shin and shoe against the oriented
+            // case, including while it swings round the near knee.
+            for (let k = 0; k <= 5; k++) {
+              v.fromArray(f, j);
+              v.x += (f[j + 3] - v.x) * k / 5;
+              v.y += (f[j + 4] - v.y) * k / 5;
+              v.z += (f[j + 5] - v.z) * k / 5;
+              v.applyMatrix4(inv);
+              clear = Math.min(clear, Math.hypot(Math.max(0, Math.abs(v.x) - .223),
+                Math.max(0, Math.abs(v.y + .27) - .135), Math.max(0, Math.abs(v.z) - .111)) - r);
+            }
+          }
+          if (w.k > 0 || w.caseTime) support = Math.max(support, Math.abs(lowest));
+        }
+      }, 1 / 30);
+      expect(carried).toBeGreaterThan(40);
+      expect(h.bagAt).toBeGreaterThanOrEqual(0);
+      expect(clear).toBeGreaterThan(0);
+      expect(support).toBeLessThan(.035);
+      expect(jump).toBeLessThan(.085);
+      const bag = cl._props[h.bagAt], x = (bag.x - s.ox) * s.rx + (bag.z - s.oz) * s.rz;
+      for (const lane of s.aisleXs) expect(Math.abs(x - lane) - .223).toBeGreaterThan(.63);
+      cl.reset(); cl.dispose();
+    }
+  });
+
+  it("leaves the equipment in place when the end wall blocks the path", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(0, -3.55, 6, 1, true, -3);
+    let first = 0, gap = Infinity;
+    run(cl, ctx, 151, t => {
+      if (h.team !== 4) return;
+      if (!first) first = t;
+      if (t - first > 8) return false;
+      const m = C.help.find(w => w.on && w.h === h && w.rowDuty === "medic");
+      const b = cl._props[h.bagAt];
+      gap = Math.min(gap, Math.hypot(m.a.x - b.x, m.a.z - b.z));
+    }, 1 / 30);
+    expect(first).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThan(.51);
+    cl.reset(); cl.dispose();
+  });
+
+  it("gives the off-duty pair a moment only after care and releases both on a fresh call", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1), second = patient(8, 4.7, 6, 10);
+    let pair = null, early = false;
+    run(cl, ctx, 142, () => {
+      const p = C.help.find(w => w.on && w.pause)?.pause;
+      if (!p) return;
+      if (!h.over || !second.over || C.response.awaiting) early = true;
+      if (p.start > 0 && C.time > p.start + 3) { pair = p; return false; }
+    }, 1 / 30);
+    expect(early).toBe(false);
+    expect(pair).toBeTruthy();
+    expect(pair.peer.pause).toBe(pair.lead.pause);
+    expect(pair.peer.a.stand).toBe(0);
+    expect(Math.abs(pair.peer.a.y - pair.lead.a.y)).toBeLessThan(.01);
+    C._plan = .25;
+    patient(7, 17.3, 5, 17);
+    run(cl, ctx, 1 / 60, null, 1 / 60);
+    expect(pair.lead.a.lids).toBe(0);
+    expect(pair.peer.pause).toBeNull();
+    expect(pair.lead.pause).toBeNull();
+    cl.reset(); cl.dispose();
+  });
+
+  it("uses the same opening as the stair, keeps it clear through the last bag and closes behind", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const doors = cl._amb.userData.standDoors;
+    const h = patient(3, 2.86, 5, 1), entered = new Set(), left = new Set();
+    let exit, closing = 0, waiting = 0;
+    run(cl, ctx, 150, () => {
+      if (!h.on) return false;
+      if (!h.row) return;
+      exit = h.row.door;
+      for (const w of C.help) {
+        if (!w.on || w.h !== h || !w.service || !w.rowDuty || w.reserve) continue;
+        const a = w.a, x = (a.x - s.ox) * s.rx + (a.z - s.oz) * s.rz;
+        const z = (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz - s.depth;
+        const leaving = h.phase === K.CARRY, d = leaving ? exit : doors.at(s, w.entrance);
+        if (Math.abs(z) < .36 && d && Math.abs(x - d.x) < .77) {
+          expect(d.open).toBe(1);
+          expect(Math.abs(x - d.x)).toBeLessThan(.42);
+          (leaving ? left : entered).add(w.rowDuty);
+        }
+        if (leaving && h.row.carry?.inside) {
+          if (!h.row.arrived) { expect(d.open).toBe(1); waiting++; }
+          else if (d.open < 1) { expect(z).toBeGreaterThan(.39); closing++; }
+        }
+      }
+    }, 1 / 30);
+    expect(h.on).toBe(false);
+    expect(entered).toEqual(new Set(["medic", "head", "foot"]));
+    expect(left).toEqual(entered);
+    expect(waiting).toBeGreaterThan(0);
+    expect(closing).toBeGreaterThan(80);
+    expect(exit.open).toBe(0);
+    const cue = cl._amb.userData.crowdReaction;
+    // Let the room quieten after the doors close. Keep the event
+    // envelope for sound and attention without a second arm flinch.
+    let level = 0, flinch = 0;
+    run(cl, ctx, 4, () => {
+      level = Math.max(level, cue.uCrowdShock.value);
+      flinch = Math.max(flinch, cue.uCrowdStartle.value);
+    });
+    expect(level).toBeGreaterThan(.21);
+    expect(flinch).toBe(0);
+    cl.notify("wreck", { pos: ctx.camPos, level: 2, byPlayer: true });
+    run(cl, ctx, .1);
+    expect(cue.uCrowdStartle.value).toBeGreaterThan(.3);
+    doors.approach(exit);
+    doors.step(.42);
+    expect(exit.open).toBeCloseTo(.5);
+    cl.reset();
+    expect(doors.moving.size).toBe(0);
+    for (const leaf of exit.leaves) {
+      const { attr, first, count } = leaf.at;
+      expect(attr.array.slice(first, first + count)).toEqual(leaf.closed);
+    }
+    cl.dispose();
+  });
+
+  it("recovers tier teams and kit during twelve simultaneous losses and a later urgent call", () => {
+    const { cl, ctx, C, patient } = start();
+    const cases = Array.from({ length: 12 }, (_, i) =>
+      patient(i + 1, 2.8 + (i % 4) * 11.18, 6, 111 + i));
+    let urgent, called, arrival, checked, moves = 0, first = 0, uncovered = 0, peak = 0;
+    run(cl, ctx, 590, () => {
+      if (!urgent && cases.filter(h => h.team === 4).length >= 4) {
+        urgent = patient(0, 17.64, 5, 317, false);
+        called = C.time;
+      }
+      if (urgent?.signs?.checked && !checked) checked = C.time - called;
+      if (urgent?.assessed && !arrival) arrival = C.time - called;
+      for (const h of cases) if (h.team === 4) {
+        if (h.cover < .98 || h.kit < 0 || !cl._props[h.kit].active) uncovered++;
+        if (h.bed < 0 && h.bagAt < 0) moves++;
+      }
+      peak = Math.max(peak, C.help.filter(w => w.on).length);
+      if (!cases.every(h => h.team === 4)) return;
+      first ||= C.time;
+      if (C.time - first > 95 && !urgent?.on) return false;
+    }, 1 / 24);
+    expect(peak).toBeGreaterThan(9);
+    expect(called).toBeGreaterThan(0);
+    expect(checked).toBeLessThan(12);
+    expect(arrival).toBeLessThan(92);
+    expect(urgent.on).toBe(false);
+    expect(uncovered).toBe(0);
+    expect(cases.filter(h => h.team === 4).length).toBe(12);
+    expect(moves).toBeGreaterThan(0);
+    expect(cases.every(h => h.bed < 0 && h.bagAt < 0)).toBe(true);
+    expect(C.help.some(w => w.on && (w.returning || w.scout))).toBe(false);
+    expect(C._free(4)).toBe(true);
+    expect(C.n).toBe(12);
+    cl.reset(); cl.dispose();
+  });
+
+  it("stages separate teams and keeps screens out of a multiple casualty response", () => {
+    const { cl, ctx, C, patient } = start();
+    const cases = [patient(1, -1.4, 6, 1), patient(7, 3.6, 6, 10), patient(6, 8.8, 6, 11),
+      patient(12, 2.2, 6, 12), patient(5, 18.5, 5, 13), patient(3, 23.7, 4, 14)];
+    let extra = 0, early = false, overlap = 0, panels = 0;
+    run(cl, ctx, 265, () => {
+      extra = Math.max(C.response.reinforcements, extra);
+      const W = C.help.filter(w => w.on);
+      for (let i = 0; i < W.length; i++) {
+        const w = W[i];
+        if (w.panel?.ready) panels++;
+        if (w.pause && C.response.awaiting > 0) early = true;
+        for (let j = 0; j < i; ++j) {
+          const a = w.a, b = W[j].a;
+          if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < .43) overlap++;
+        }
+      }
+      if (cases.every(h => !h.on || h.over && h.team === 4)) return false;
+    }, 1 / 30);
+    expect(extra).toBeGreaterThan(0);
+    expect(early).toBe(false);
+    expect(panels).toBe(0);
+    expect(overlap).toBe(0);
+    expect(cases.filter(h => h.over && h.team === 4)).toHaveLength(4);
+    expect(cases.filter(h => !h.on)).toHaveLength(2);
+    cl.reset(); cl.dispose();
   });
 });
 

@@ -5,7 +5,11 @@ export async function checkStandView(probe, source) {
   const { Vector4 } = await import("/vendor/three.module.js");
   const pair = () => ({ value: [new Vector4(0, 0, 0, 0), new Vector4(0, 0, 0, 0)] });
   const u = { uCrowdZone: pair(), uCrowdZoneK: pair(), uCrowdClear: pair(), uCrowdEvac: pair() };
-  const view = createStandView(u), n = 192, rec = 20, a = new Float32Array(n * rec);
+  // This probe isolates the procedural zones. Start with no reserved
+  // aisles, using the same displacement reader as a newly built stand.
+  const { RowEscape } = await import("/js/row-escape.js");
+  const n = 192, rec = 20, a = new Float32Array(n * rec);
+  const view = createStandView(u, new RowEscape(null, {}, rec));
   const shift = probe(source, "crowdDrive(iB.x, int(iB.z), iB.w); result=vec4(iA.xyz + gMove, gGone);", n);
   for (let i = 0; i < n; i++) {
     const o = i * rec, yaw = Math.floor(i / 24) * 0.81, s = Math.sin(yaw), c = Math.cos(yaw);

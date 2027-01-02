@@ -2,12 +2,18 @@
 // The two ends can be on different ground. The frame follows the team
 // until it meets the guides, then follows the actual slope of the truck.
 import { loadPosition } from "./spectator-cot.js";
-import { armTo, BODY, CH, shoulderAt } from "./crew-space.js";
+import { armTo, braceArm, BODY, CH, gloveContacts, shoulderAt, wristFrame } from "./crew-space.js";
 
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 function ease(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+const steady = ["PALM", "PALM"];
 const hands = ["GRIP", "GRIP"], rightOnly = ["LOOSE", "GRIP"], leftOnly = ["GRIP", "LOOSE"];
-const origin = new Float64Array(3);
+const origin = new Float64Array(3), root = new Float64Array(5), elbowAt = new Float64Array(3);
+const pads = new Float64Array(9);
+const handRoot = { x: 0, y: 0, z: 0, scale: 1, yaw: 0 };
+const latch = new Float32Array([.96, .25, .67, .64, .48]);
+const fasteners = [latch, latch];
+const closed = new Float32Array([0, 0, 1.36, 1.43, .91]), carrying = [closed, closed];
 const { SH_X, SH_Y } = BODY;
 const { LR, RR, LT, RT, HP, SB } = CH;
 
@@ -15,27 +21,137 @@ export function freeRails(w) {
   const a = w.a;
   if (a) {
     a.loadingSteps = false;
-    if (a.tread) a.tread.pushDoor = 0;
+    if (a.tread) { a.tread.pushDoor = 0; a.tread.rise = a.tread.curb = null; }
+    if (w.rowDuty && a.tread) a.tread.fixedLift = a.tread.liftingBed = false;
   }
   if (!a?.railGrip) return;
   a.railGrip = null;
-  if (a.hands === hands || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
+  if (a.hands === steady || a.hands === carrying || a.hands === hands || a.hands === fasteners || a.hands === leftOnly || a.hands === rightOnly) a.hands = null;
 }
 
 // The pole is just inside a closed palm. A scaled stretcher has
 // full-size tubes and feet, even with a small patient on board.
-function hold(w, side, x, y, z, weight, twist = .76) {
-  const a = w.a, reach = w.rails ??= new Float64Array(10);
+export function hold(w, side, x, y, z, weight, twist = .76, guide = 0) {
+  const a = w.a, reach = w.rails ??= new Float64Array(27);
   if (!a.railGrip) {
     if (weight <= 0) return;
     reach[3] = reach[7] = 0;
     a.railGrip = reach;
-    a.hands = hands;
+    a.hands = guide ? fasteners : hands;
   }
   const i = side > 0 ? 0 : 4;
   reach[i] = x; reach[i + 1] = y; reach[i + 2] = z; reach[i + 3] = weight;
   reach[i ? 9 : 8] = twist;
+  reach[i ? 11 : 10] = guide;
   if (weight > 0) armTo(w.P, side, a.x, a.y, a.z, a.yaw, a.scale, x, y, z, twist, true);
+}
+
+// While the empty frame goes underneath, keep the palms around
+// the passenger's head. Shift to the handles only after fastening.
+export function supportHead(w, h, remaining) {
+  const f = h.a.fr, k = h.a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
+  const weight = ease(h.t / .32) * ease(remaining / .38);
+  if (!weight) return;
+  for (let hand = -1; hand <= 1; hand += 2) {
+    const side = .135 * hand * k;
+    hold(w, hand, f[45] + f[39] * .2 + c * side, f[46] + f[40] * .2 + .048 * k,
+      f[47] + f[41] * .2 - s * side, weight, .28);
+  }
+  w.a.hands = steady;
+}
+
+// Set the bag down at the head as the clinician drops to one knee.
+// Follow the handle with the loaded hand. The final wrist solver runs
+// after foot placement, from the same shoulder used by the skin.
+export const CASE_REACH = .55;
+export function lowerRowCase(C, w) {
+  const a = w.a, side = w.h.row.bagLeft ? 1 : -1, p = C._props[w.bag];
+  if (!p?.active || p.owner !== a.i) return true;
+  const q = ease((w.k - .069) / .73), across = side * (.34 + (CASE_REACH - .34) * q);
+  const fore = .08 - .13 * q, s = Math.sin(w.gyaw), c = Math.cos(w.gyaw);
+  p.grasp[0] = -Math.PI / 2 + (Math.PI / 2 - side * .3) * q;
+  const x = w.sx + s * fore + c * across, z = w.sz + c * fore - s * across;
+  const y = a.y + .40 + .03 * a.scale + (.78 * a.scale - .40) * (1 - q);
+  hold(w, side, x, y, z, ease(w.k / .26), .36);
+  a.hands = side > 0 ? leftOnly : rightOnly;
+  return w.k >= .871;
+}
+
+// Carry the bag ahead of the leading thigh to get past the head
+// without swinging it through a seat. Bring it to the outside after
+// the second step, before stopping beside the other clinician.
+export function carryRowCase(C, w, rise = 1, down = 0) {
+  const a = w.a, r = w.h.row, { s, feet } = r, side = r.bagLeft ? 1 : -1;
+  const lane = -feet * ((a.x - w.h.px) * s.rx + (a.z - w.h.pz) * s.rz);
+  const depth = (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz - r.i * s.stepD;
+  const round = Math.max(ease((lane - 1.375) / .51), ease(w.caseTime / .56));
+  const fore = CASE_REACH - .05 * rise - .415 * round;
+  const across = .805 - .069 * rise + .056 * round - depth;
+  const x = a.x - fore * feet * s.rx + across * s.fx;
+  const z = a.z - fore * feet * s.rz + across * s.fz;
+  const p = C._props[w.bag];
+  if (!p?.active || p.owner !== a.i) return;
+  const turn = ease((C._time - p.pickedUp - 1.24) / .61);
+  const top = (.389 + .258 * turn - .277 * round) * rise * (1 - down);
+  p.grasp[1] = Math.atan2(-feet * s.rx, -feet * s.rz);
+  p.grasp[2] = 1;
+  hold(w, side, x, a.y + .40 + .03 * a.scale + top, z, 1, .36);
+  a.hands = side > 0 ? leftOnly : rightOnly;
+}
+
+// One person carries the empty folded stretcher by the top rail.
+// Read the same transform that draws the litter, including its tilt
+// and the patient's scale. Let go only once its lower rail has landed.
+export function foldedGrip(w, m, j, side, weight, ready = 0) {
+  if (weight <= 0) return;
+  const at = i => m[j+i+12] + side * .27 * m[j+i] - .02 * m[j+i+4] - (1.08 + .638 * ready) * m[j+i+8];
+  hold(w, -side, at(0), at(1), at(2), weight, .38);
+  w.a.hands = side > 0 ? rightOnly : leftOnly;
+}
+
+// Take the high pole by the knee, walk the palm along it as the
+// litter opens and steady the other handle before changing grip.
+export function guideLitter(w, m, j, side, along) {
+  const t = w.h.t, feed = ease(t / .41);
+  const z = -1.718 + (Math.max(-2.17, Math.min(.34, along)) + 1.718) * feed;
+  const take = ease((2.82 - t) / .48);
+  const next = ease((t - 2.16) / .44) * ease((3.56 - t) / .42);
+  if (!take && !next) return;
+  const at = (i, cross) => m[j + i + 12] + cross * .27 * m[j + i] + (.027 * feed - .02) * m[j + i + 4] +
+    z * m[j + i + 8] + (i === 1 ? .04 * ease((t - 1.66) / .69) : 0);
+  if (take) hold(w, -side, at(0, side), at(1, side), at(2, side), take, .38);
+  if (next) hold(w, side, at(0, -side), at(1, -side), at(2, -side), next, .42);
+  w.a.hands = (take > next ? -side : side) > 0 ? leftOnly : rightOnly;
+}
+
+// Each carrier faces the other. Let the elbows hang below and a
+// little behind the shoulders. Fit the grasp to the tube, including
+// the distance from the animated wrist to the curled fingers.
+const neutral = [0, 0], frame = new Float64Array(12);
+function grasp(a, torso, side, i) {
+  const f = a.fr, r = a.railGrip, at = i ? 24 : 21, grip = i ? a.rightHand : a.leftHand;
+  const k = a.scale, p = a.fin;
+  const lift = ease((r[at+1] - f[torso+10]) / (.36 * k) + .1);
+  const down = ease((.05 - r[19]) / .44);
+  root.set(origin); root[3] = a.yaw;
+  handRoot.x = root[0]; handRoot.y = root[1]; handRoot.z = root[2];
+  handRoot.scale = k; handRoot.yaw = a.yaw;
+  for (let j = 0; j < 3; j++)
+    elbowAt[j] = f[torso+9+j] + side * (.264 + .089 * lift + .084 * down) * f[torso+j] +
+      (.34 - .083 * lift - .027 * down) * f[torso+3+j] + (.057 * lift - .171) * f[torso+6+j];
+  const dot = j => (r[18] * frame[j] + r[19] * frame[j+1] + r[20] * frame[j+2]) / k;
+  for (let pass = 0; pass < 4; pass++) {
+    braceArm(p, side, root, k, r[i], r[i+1], r[i+2], elbowAt);
+    wristFrame(handRoot, p, side, neutral, frame);
+    const roll = Math.max(-1.1, Math.min(1.28, Math.atan2(-side * dot(0), Math.max(.39, dot(6)))));
+    grip[0] = roll;
+    if (pass === 3) break;
+    const s = Math.sin(roll), c = Math.cos(roll);
+    for (let j = 0; j < 3; j++) {
+      const inward = side * c * frame[j] + s * frame[6+j];
+      r[i+j] = r[at+j] + .035 * inward + .004 * frame[3+j];
+    }
+  }
 }
 
 // Foot placement and gait can both move the shoulder after the work
@@ -50,7 +166,30 @@ export function reachRails(a, torso) {
     for (let k = 0; k < 3; k++)
       origin[k] = f[torso + 9 + k] + side * SH_X * f[torso + k] + SH_Y * f[torso + 3 + k] - origin[k];
     const arm = p[j], out = p[j + 1], elbow = p[j + 2], twist = p[t];
-    armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], r[i ? 9 : 8], true);
+    const guide = r[i ? 11 : 10];
+    if (a.hands === carrying) {
+      grasp(a, torso, side, i);
+    } else if (guide) {
+      // A hand close to the ribs can be reached with the elbow either
+      // behind the spine or out to the side. Guide it outside the jacket.
+      root.set(origin); root[3] = a.yaw;
+      for (let k = 0; k < 3; k++)
+        elbowAt[k] = f[torso + 9 + k] + side * guide * f[torso + k] + .23 * f[torso + 3 + k] + .13 * f[torso + 6 + k];
+      // The strap belongs between the fingers. Correct the wrist for
+      // the glove's actual curl, with the upper arm free to swivel.
+      handRoot.x = root[0]; handRoot.y = root[1]; handRoot.z = root[2];
+      handRoot.scale = scale; handRoot.yaw = a.yaw;
+      let x = r[i], y = r[i+1], z = r[i+2];
+      const point = i ? 15 : 12;
+      for (let pass = 0; pass < 4; pass++) {
+        braceArm(p, side, root, scale, x, y, z, elbowAt);
+        if (pass === 3) break;
+        gloveContacts(handRoot, p, side, i ? a.rightHand : a.leftHand, pads);
+        x += r[point] - (.58 * pads[0] + .42 * pads[3]);
+        y += r[point+1] - (.58 * pads[1] + .42 * pads[4]);
+        z += r[point+2] - (.58 * pads[2] + .42 * pads[5]);
+      }
+    } else armTo(p, side, origin[0], origin[1], origin[2], a.yaw, scale, r[i], r[i+1], r[i+2], r[i ? 9 : 8], true);
     p[j] = arm + weight * wrap(p[j] - arm);
     p[j+1] = out + weight * (p[j+1] - out);
     p[j+2] = elbow + weight * (p[j+2] - elbow);
@@ -76,8 +215,14 @@ function rail(w, h, side, along, left, weight, twist) {
   const x = left * .27 * k, y = -.02, z = along - .92 * k;
   const dx = x * u - y * v, up = y * u + x * v, dz = z * cos + up * sin;
   const palm = .029 * side * w.a.scale, face = w.a.yaw;
-  hold(w, side, h.a.x + c * dx + s * dz + Math.cos(face) * palm,
-    h.y + h.lift + up * cos - z * sin, h.a.z - s * dx + c * dz - Math.sin(face) * palm, weight, twist);
+  const px = h.a.x + c * dx + s * dz, py = h.y + h.lift + up * cos - z * sin, pz = h.a.z - s * dx + c * dz;
+  hold(w, side, px + Math.cos(face) * palm, py, pz - Math.sin(face) * palm, weight, twist);
+  if (h.row?.carry && weight > 0) {
+    const r = w.a.railGrip, i = side > 0 ? 21 : 24, sign = left * side;
+    r[18] = sign * s * cos; r[19] = -sign * sin; r[20] = sign * c * cos;
+    r[i] = px; r[i+1] = py; r[i+2] = pz;
+    w.a.hands = carrying;
+  }
 }
 
 export function carryGrip(w, h, head, weight) {
@@ -88,8 +233,11 @@ export function carryGrip(w, h, head, weight) {
     w.P[HP] += .35 * ease((.88 - d) / .72);
   }
   freeRails(w);
+  // Slide in along the two side rails as they come up to shoulder
+  // height in a stand. Keep enough room to bend the elbows.
+  const at = 1.20 - .21 * (h.row?.lift || 0);
   for (let side = 1; side >= -1; side -= 2)
-    rail(w, h, side, (head ? -1.20 : 1.20) * h.a.scale, face * side, weight);
+    rail(w, h, side, (head ? -at : at) * h.a.scale, face * side, weight, h.row ? .29 : .76);
 }
 
 export function startBoarding(h) {

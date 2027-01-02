@@ -33,6 +33,7 @@ import { LIP_GLSL } from "./people-lips.js";
 import { assignFaces, createNearPeople } from "./people-near.js";
 import { startFirst } from "./loader.js";
 import { Audience } from "./race-crowds.js";
+import { seatContact, offerSeat } from "./stand-contact.js";
 import { ROW_SLOTS, STEP_WIDTH, RowEscape } from "./row-escape.js";
 import { CrowdPhones } from "./crowd-phones.js";
 import { HAZARD_PARS, MAX_HAZARDS } from "./crowd-hazards.js";
@@ -288,20 +289,22 @@ function buildNearBody() {
   return b.build();
 }
 
-/** Moulded tip-up seat bolted to the tread. Front is +Z, the origin is the seat centre on the tread. */
+/** Moulded tip-up seat bolted to the riser. Front is +Z, the origin is the seat centre on the tread. */
 function seatShell(b, near) {
   const o = { chain: CH.SEAT, vis: VIS.SEAT, slot: SL.SEAT };
+  const pan = { ...o, bw: 1 };
   if (!near) {
     b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43 + r * 0.43, -0.17 - r * 0.07], o);
-    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43, PAN_LIP - r * (PAN_LIP + 0.18)], o);
-    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, 0.06 + r * 0.36, 0.06], { ...o, slot: SL.DARK });
+    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43, PAN_LIP - r * (PAN_LIP + 0.18)], pan);
+    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, .306 + r * .124, -.237 + .07 * r], { ...o, slot: SL.DARK });
     return;
   }
   const back = (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225 * (1 - 0.16 * r * r), 0.43 + r * 0.44, -0.175 - r * 0.075 + x * x * 0.035]; };
   b.patch(3, 2, back, o);
-  b.patch(3, 1, (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225, 0.435 + x * x * 0.022 - (r < 0.5 ? 0.012 : 0), PAN_LIP - r * (PAN_LIP + 0.18)]; }, o);
-  b.box(0, 0.408, (PAN_LIP - 0.18) / 2, 0.43, 0.030, PAN_LIP + 0.174, { ...o, faces: "xXyZ" });
-  for (const s of [-1, 1]) b.box(s * 0.16, 0.20, -0.06, 0.045, 0.40, 0.070, { ...o, slot: SL.DARK, faces: "xXZz" });
+  b.patch(3, 1, (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225, 0.435 + x * x * 0.022 - (r < 0.5 ? 0.012 : 0), PAN_LIP - r * (PAN_LIP + 0.18)]; }, pan);
+  b.box(0, 0.408, (PAN_LIP - 0.18) / 2, 0.43, 0.030, PAN_LIP + 0.174, { ...pan, faces: "xXyZ" });
+  // Riser brackets leave the floor clear for boots when the pan tips up.
+  for (const s of [-1, 1]) b.box(s * 0.16, .375, -.196, .045, .126, .096, { ...o, slot: SL.DARK, faces: "xXyZ" });
 }
 
 /** Middle body: same skeleton, about 175 triangles. */
@@ -934,7 +937,7 @@ void crowdDrive(float seed, int fl, float scl) {
   // Each row shares some urgency. Keep the variation in translation between
   // adjacent seats small enough for people to keep their order. Flinches,
   // posture, arm drive and step length are independent for each spectator.
-  float duck = 0.0, run = 0.0, afraid = 0.0, shift = 0.0, side = 1.0, away = 1.0, speed = 0.0;
+  float passage = 0.0, aside = 0.0, duck = 0.0, run = 0.0, afraid = 0.0, shift = 0.0, side = 1.0, away = 1.0, speed = 0.0;
   float wheelReady = 0.0;
   for (int i = 0; i < 2; i++) {
     vec4 P = uCrowdZone[i], K = uCrowdZoneK[i];   // amount, age, rate of return
@@ -1034,10 +1037,16 @@ void crowdDrive(float seed, int fl, float scl) {
     afraid = max(afraid, C.w * (1.0 - smoothstep(rr, rr * 2.4, l)) * 0.7);
     inside = max(inside, step(l, rr) * smoothstep(0.93, 1.0, C.w) * (1.0 - smoothstep(rr * 0.86, rr * 0.97, l + shift)));
   }
+  vec4 witness = vec4(0.0);
   if (tracked && uCrowdEscapeN > 0) {
     // Read the same footfall in the near, mid, distant and prop passes.
     // The gap follows the nose of the car. Never bind a root to that gap.
-    int at = int(texelFetch(uCrowdEscape, ivec2(block % ${STEP_WIDTH}, block / ${STEP_WIDTH}), 0).x);
+    vec2 pages = texelFetch(uCrowdEscape, ivec2(block % ${STEP_WIDTH}, block / ${STEP_WIDTH}), 0).xy;
+    int at = int(pages.x);
+    if (pages.y > 0.0) {
+      int who = int(pages.y) + seat - 1;
+      witness = texelFetch(uCrowdEscape, ivec2(who % ${STEP_WIDTH}, who / ${STEP_WIDTH}), 0);
+    }
     if (at > 0) {
       at += seat - 1;
       vec4 stepInfo = texelFetch(uCrowdEscape, ivec2(at % ${STEP_WIDTH}, at / ${STEP_WIDTH}), 0);
@@ -1056,7 +1065,14 @@ void crowdDrive(float seed, int fl, float scl) {
         }
         if (wheels) wheelReady = max(wheelReady, smoothstep(.10, .33, stepInfo.w));
         duck = max(duck, stepInfo.z);
-        afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift)));
+        // People making way for a team have time to move carefully.
+        // Preserve a simultaneous alarm, flying object or fire.
+        if (stepInfo.z < 0.0) passage = (1.0 - smoothstep(.01, .25, afraid)) * (1.0 - duck);
+        float pauseAt = 2.3 + 3.7 * h4;
+        aside = smoothstep(pauseAt, pauseAt + 1.4, stepInfo.w)
+              * (1.0 - smoothstep(.01, .43, abs(speed))) * (1.0 - duck);
+        aside = max(aside, passage * smoothstep(.19 + .37 * h3, .89 + .56 * h8, stepInfo.w));
+        afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift) * (1.0 - aside)));
         // A last-instant intrusion can reach a row before anyone
         // moves. Hide only a body actually obscured by the moving car.
         vec3 foot = wp + (row * side - (openGround ? .3 : 0.0) * fwd) * shift;
@@ -1091,14 +1107,25 @@ void crowdDrive(float seed, int fl, float scl) {
   away = speed < 0.0 ? -1.0 : 1.0;
   duck *= 1.0 - run;
 
+  // A clear passage is not another alarm. Once safely aside,
+  // pay attention to the treatment in this tier.
+  float concernHere = max(witness.z, aside * smoothstep(.01, .32, shift)) * (1.0 - max(duck, run));
+  if (concernHere > .001) {
+    afraid *= 1.0 - concernHere;
+    cheer *= 1.0 - concernHere;
+    hush = max(hush, concernHere);
+    glad *= 1.0 - concernHere;
+  }
+
   // ---- Shock and hush
   float shock = uCrowdLook.w > 0.0 ? clamp(-response.y, 0.0, 1.2) : clamp(uCrowdShock, 0.0, 1.2) * (0.75 + 0.5 * h8);
   shock *= 1.0 - duck;
-  shock = max(shock * (1.0 - glad), hush * 0.55 * step(h8, 0.55));
+  shock *= 1.0 - glad;
   // When the short cue expires, lingering silence must not trigger a
   // second flinch across the entire stand. A fresh alarm still takes over.
   if (uCrowdLook.w <= 0.0 || uCrowdBeat.z >= 0.0)
     shock *= 1.0 - smoothstep(0.0, .35, uCrowdWatch.w) * (1.0 - smoothstep(0.0, .11, afraid));
+  shock *= 1.0 - max(concernHere, passage * .86);
   float still = max(response.x, max(hush, clamp(shock * 1.3, 0.0, 1.0)));
 
   // ---- Stadium wave (main stand)
@@ -1107,6 +1134,8 @@ void crowdDrive(float seed, int fl, float scl) {
   float wd = (along - uCrowdWave.x) / max(uCrowdWave.w, 0.5);
   float wave = clamp(uCrowdWave.y, 0.0, 1.0) * step(abs(along), uCrowdWave.z + 1.0) * step(-2.0, lat) * step(lat, 23.0)
     * exp(-wd * wd) * (0.85 + 0.3 * h7) * (1.0 - afraid) * (1.0 - mourn) * (openGround ? 0.0 : 1.0);
+
+  wave *= 1.0 - concernHere;
 
   // ---- What people do when nothing forces them. Some talk, eat or look at a phone even while cars pass.
   float ep = t / (8.0 + 6.0 * h2) + h3 * 11.0, ef = fract(ep), eh = cHash(floor(ep), seed);
@@ -1131,6 +1160,11 @@ void crowdDrive(float seed, int fl, float scl) {
     float glance = (fl & ${F.PARTNER_LEFT}) == 0 ? afterPass : catchUp;
     chatWindow = max(chatWindow, glance * (1.0 - max(max(busy, afraid), still)));
   }
+  // Witnesses lower drinks and timing phones as they notice the team.
+  // Keep the conversation clock running for anyone who missed it.
+  float interrupted = smoothstep(.055, .51, concernHere);
+  busy *= 1.0 - interrupted;
+  chatWindow *= 1.0 - interrupted;
   if (holder) { busy = 0.0; chatWindow = 0.0; }
   // Most people are watching the track. Food stays in its owner's hand
   // between bites. Vary the wait, look down, lift, pause and recovery.
@@ -1148,6 +1182,7 @@ void crowdDrive(float seed, int fl, float scl) {
     float lower = uCrowdLook.w > 0.0 && uCrowdBeat.z < 0.0
       ? max(timing.y, smoothstep(0.0, 0.62, hush)) : smoothstep(0.0, 0.62, still);
     float free = (1.0 - lower) * (1.0 - smoothstep(0.0, 0.38, max(afraid, shift)));
+    free *= 1.0 - interrupted;
     gSip *= free;
     attention *= free;
     // Expose the next bite from the sleeve while lowering the hand.
@@ -1237,6 +1272,11 @@ void crowdDrive(float seed, int fl, float scl) {
     vec3 cl = cRy(uCrowdLook.xyz - eye - gMove, -bodyYaw);
     ly = mix(ly, atan(cl.x, cl.z + 1e-5) + (h8 - 0.5) * 0.046, stare); lp = mix(lp, -atan(cl.y, length(cl.xz) + 0.5), stare);
   }
+  float attend = concernHere * (1.0 - max(stare, max(chatWindow, busy)));
+  if (attend > .001) {
+    ly = mix(ly, witness.x - (bodyYaw - yaw), attend);
+    lp = mix(lp, witness.y, attend);
+  }
   ly = clamp(ly, -1.9, 1.9);
 
   // ---- Trunk and legs. One set of numbers from sitting to standing, so that people get up.
@@ -1309,6 +1349,7 @@ void crowdDrive(float seed, int fl, float scl) {
   float engaging = max(act, smoothstep(.10, .51, answer));
   float backingUp = smoothstep(.16, .65, interest) * (1.0 - max(max(busy, chatWindow), max(still, afraid))) * yellow;
   engaging = max(engaging, backingUp * (early > .4 ? catchUp : .56 * afterPass));
+  engaging *= 1.0 - smoothstep(.015, .26, max(witness.z, passage));
   float jenv = engaging * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
   float bp = t * 9.5 * (0.88 + 0.24 * h2) + h3 * 6.28, pp = t * (6.0 + 2.0 * h1) + h2 * 6.28, vigour = 0.70 + 0.30 * sin(t * 0.85 + h4 * 30.0);
   float beat = sin(bp) * vigour, pump = sin(pp) * vigour, fore = sin(pp - 1.0) * vigour, off = sin(pp - 0.5 - h3) * vigour, half2 = sin(pp * 0.5 + h5 * 6.28);   // the forearms come after the shoulders, left and right not together
@@ -1488,7 +1529,7 @@ void crowdDrive(float seed, int fl, float scl) {
     float d = length(sight), reach = d / uCrowdLook.w;
     float forward = sight.z / max(0.01, length(sight.xz));
     vec4 own = fract(seed * vec4(67.17, 29.39, 93.67, 157.29) + uCrowdBeat.w * vec4(3.51, 4.13, 2.31, 7.17));
-    float chance = (uCrowdBeat.z < -0.9 ? 0.36 : 0.14) * (1.0 - smoothstep(0.12, 0.82, reach))
+    float chance = (1.0 - concernHere) * (uCrowdBeat.z < -0.9 ? 0.36 : 0.14) * (1.0 - smoothstep(0.12, 0.82, reach))
                  * smoothstep(0.38, 0.78, forward) * smoothstep(5.0, 14.0, d);
     if (own.x < chance) {
       float start = 0.65 + 1.67 * own.y + d / 218.0;
@@ -1561,6 +1602,13 @@ void crowdDrive(float seed, int fl, float scl) {
       vec4 tuck = vec4(0.55 + 0.26 * h5, 0.06, 1.94 + 0.33 * h3, 0.46);
       vec4 watch = h8 < 0.29 ? ear : h8 < 0.60 ? vec4(0.70, 0.06, 2.08, 0.75)
                            : vec4(0.76 + 0.24 * h6, 0.07, 1.86 + 0.48 * h7, 0.52);
+      // Keep the elbows inside the shoulder line without holding two
+      // hands in front of the face for the duration of an evacuation.
+      vec4 low = vec4(.10 + .17 * h7, .05, .24 + .43 * h5, .17 + .14 * h6);
+      vec4 folded = vec4(.22 + .16 * h5, .04, 1.24 + .21 * h8, .37 + .16 * h3);
+      float release = aside * (1.0 - max(afraid, g1));
+      tuck = mix(tuck, h3 < .61 ? low : folded, release);
+      watch = mix(watch, h6 < .42 ? folded : low + vec4(.06, .01, .13, .02), release);
       gArmL = mix(gArmL, mix(tuck, watch, left), gather.x);
       gArmR = mix(gArmR, mix(watch, tuck, left), gather.y);
     }
@@ -1593,11 +1641,18 @@ void crowdDrive(float seed, int fl, float scl) {
     // the way home. The head stays level while the shoulders counterturn.
     float drive = smoothstep(1.35, 4.0, abs(speed));
     float cycle = wheels ? 1.69 : (1.74 + 0.54 * h6) * max(scl, 0.79);
+    // Short lateral steps through a row. Vary the inside shoulder
+    // and the length of each shuffle without changing the foot speed
+    // of someone running from the car.
+    float yielding = openGround || wheels ? 0.0 : passage;
+    cycle *= 1.0 - yielding * (.19 + .11 * h2);
     float ph = seed * 40.0 + away * length(gMove) * 6.2831853 / cycle;
     float s1 = sin(ph), c1 = cos(ph), direction = -side * away;
     if (!wheels) {
       float stride = (0.235 + 0.092 * h6) * (0.88 + 0.24 * drive);
       float lift = 0.068 + (0.085 + 0.063 * h1) * drive;
+      stride *= 1.0 - yielding * (.19 + .11 * h2);
+      lift *= 1.0 - yielding * (.25 + .26 * h7);
       // Turn on the walking strip in front of the seat, not around its post.
       gMove += fwd * zStand * scl * run;
       gHip.z -= zStand * run;
@@ -1626,6 +1681,15 @@ void crowdDrive(float seed, int fl, float scl) {
           // Shorten the reach between seats by folding the elbow rather
           // than extending an open palm into the next person's back.
           flex = 2.39 + 0.06 * drive + lag * (0.10 + 0.04 * h5) + bias * 0.11;
+          // A short sideways shuffle, one hand sometimes held to the
+          // ribs. Keep most hands low instead of mirroring a running pose.
+          if (passage > .0) {
+            vec2 quietElbow = vec2(.34 + .38 * h7, .39 + .41 * h3);
+            if (h5 < .36) quietElbow.x = 1.66 + .24 * h3;
+            else if (h5 > .7) quietElbow.y = 1.42 + .49 * h2;
+            flex = mix(flex, quietElbow + lag * .123, passage);
+            liftArm = mix(liftArm, .034 + .078 * shoulder, passage);
+          }
           driveL.yw = vec2(0.23 + 0.10 * h5, 0.08 + 0.045 * drive);
           driveR.yw = vec2(0.23 + 0.10 * h8, 0.08 + 0.045 * drive);
         }
@@ -1644,7 +1708,8 @@ void crowdDrive(float seed, int fl, float scl) {
     float check = step(0.54, h7) * smoothstep(0.9, 2.0, shift) * (1.0 - smoothstep(2.0, 3.8, shift)) * step(0.0, speed);
     float leanRun = openGround ? 0.07 + drive * (0.12 + 0.13 * h8) : 0.05 + drive * (0.05 + 0.052 * h8);
     gBend = mix(gBend, wheels ? 0.19 + 0.085 * s1 : leanRun, run);
-    gTurn = mix(gTurn, direction * (1.57 + (openGround ? 0.29 * away : 0.0)) - (bodyYaw - yaw), run);
+    float facing = 1.57 + (openGround ? 0.29 * away : 0.0) - yielding * (.085 + .33 * h7);
+    gTurn = mix(gTurn, direction * facing - (bodyYaw - yaw), run);
     float swingRun = openGround ? 0.135 : 0.055;
     gTwist = mix(gTwist, (wheels ? 0.0 : swingRun * s1) - direction * (openGround ? 0.24 : 0.07) * check, run);
     gRoll = mix(gRoll, wheels ? 0.0 : -0.051 * c1, run);
@@ -1656,12 +1721,20 @@ void crowdDrive(float seed, int fl, float scl) {
         // tucked until past the neighbour, then make room for arm drive.
         float shield = run * (0.24 + 2.96 * (1.0 - run));
         vec4 guard = vec4(.32 + .10 * h3, 0.11, 2.33 + .08 * h4, .08);
-        gArmL = mix(gArmL, guard, shield);
-        gArmR = mix(gArmR, guard, shield);
+        // Keep one hand low and shelter the leading shoulder. Two
+        // high, mirrored palms can look like applause as people yield.
+        vec4 close = vec4(.068 + .11 * h6, .06, 1.58 + .53 * h3, .31);
+        vec4 down = vec4(.025, .05, .27 + .51 * h5, .18);
+        gArmL = mix(gArmL, mix(guard, direction > .0 ? close : down, passage), shield);
+        gArmR = mix(gArmR, mix(guard, direction > .0 ? down : close, passage), shield);
       }
     }
     ly = mix(ly, gTurn + (h4 - 0.5) * 0.25 - direction * 1.08 * check, run);
     lp = mix(lp, 0.03 + 0.14 * h5, run);
+    // One spectator watches the gap ahead, another glances back.
+    float back = yielding * run * smoothstep(.25, .86, shift) * (1.0 - smoothstep(1.31, 2.44 + 1.18 * h1, shift));
+    ly -= direction * back * (.16 + .84 * h8);
+    lp += back * (.07 + .28 * h3);
   }
   if (wheels) {
     // The chair turns out of its bay, holds its heading while stopped
@@ -1747,6 +1820,24 @@ void crowdDrive(float seed, int fl, float scl) {
   }
   // Resolve hand contacts on the medium body too. Leg and torso
   // vertices do not need the arm solve at that distance.
+  // Short, individual reactions. Yield to a fresh threat, a turn to
+  // a companion and the hands already busy with a phone or a drink.
+  float fold = attend * (1.0 - max(checking, max(crouch, max(gFilm, fetch))));
+  if (fold > .001) {
+    float draw = max(-witness.w, 0.0) * fold;
+    float chin = max(witness.w, 0.0) * fold;
+    gBend += .049 * fold + .06 * draw;
+    gRoll += (.5 - h4) * .11 * fold;
+    // One forearm drawn into the ribs. The second hand stays
+    // lower or reaches across the tucked elbow.
+    vec4 cradle = vec4(.18 + .11 * h5, .04, 1.86 + .24 * h6, .85);
+    vec4 below = h4 < .46 ? vec4(.11, .09, .49, .24) : vec4(.47, .025, 1.24, 1.05);
+    gArmL = mix(gArmL, h3 > .5 ? cradle : below, draw);
+    gArmR = mix(gArmR, h3 > .5 ? below : cradle, draw);
+    if (h3 > .5) gArmL = mix(gArmL, mouth, chin);
+    else gArmR = mix(gArmR, mouth, chin);
+    fold *= abs(witness.w);
+  }
   bool showHands = gClose || (uCrowdKind != 2.0 &&
     (aPart.x == ${CH.ARM_L}.0 || aPart.x == ${CH.ARM_R}.0));
   if (showHands) {
@@ -1759,6 +1850,7 @@ void crowdDrive(float seed, int fl, float scl) {
       // A palm already planted on the pad need not lift and return
       // when the standing spectators start their flinch.
       if (wheels) settle = 1.0 - g1;
+      settle *= 1.0 - fold;
       gLap.x = settle * (1.0 - max(jenv, leftUp));
       if ((fl & ${F.CUP | F.FLAG | F.UMBRELLA}) == 0) {
         float speaking = chatWindow * step(0.45, h2);
@@ -1774,7 +1866,7 @@ void crowdDrive(float seed, int fl, float scl) {
                       * (1.0 - smoothstep(0.0, 0.47, max(max(gFilm, fetch), phoneLow)));
       float applause = jh < 0.36 ? jenv : 0.0;
       float clasp = !openGround && h7 < 0.35 && h4 < 0.62 ? min(gLap.x, gLap.y) : 0.0;
-      gJoin = handsFree * min(1.0, applause + clasp);
+      gJoin = handsFree * min(1.0, applause + clasp) * (1.0 - fold);
       if (gJoin > 0.0) {
         float open = smoothstep(0.13, 1.0, abs(sin(bp * 0.85 + 0.24 * sin(pp * 0.63))));
         float up = applause / max(0.001, applause + clasp);
@@ -1868,6 +1960,10 @@ void crowdDrive(float seed, int fl, float scl) {
       gJaw = max(gJaw, effort * jenv * (.17 + .56 * voice) * (1.0 - max(chatWindow, gRecord)));
     }
     gJaw *= ready * (1.0 - max(hush, glad));
+  // Negative values on the head describe tension at rest. Do not
+  // alter live speech or the moving mouth of someone taking a bite.
+  if (gJaw < .001 && gClose)
+    gJaw -= max(witness.z, mourn * .51) * (.39 + .58 * h3) * (1.0 - max(gSip, glad));
   }
   gTurn += bodyYaw - yaw;
   gShoeTurn = 0.0;
@@ -2108,6 +2204,30 @@ void crowdVertex(out vec3 oPos, out vec3 oNrm) {
     vec2 flagUv = vec2(0.75 + 0.125 * (float((kinds >> 4) & 1) + aUv.x), 0.5 + 0.125 * (float((kinds >> 5) & 1) + aUv.y));
 
     if (chain == ${CH.SEAT}) {
+      if (w > .5) {
+        // The pan springs up after the occupant stands clear. Only
+        // displaced rows read footfalls. The hinge and frame stay put.
+        float fold = 0.0;
+        if ((fl & ${F.PERSON}) == 0) {
+          fold = iB.y < 0.0 ? smoothstep(.48, 1.06, uWindTime + 1.0 + iB.y) : 1.0;
+        } else if (uCrowdEscapeN > 0 && iD.z < -1.0) {
+          int block = int(-iD.z) - 1;
+          int at = int(texelFetch(uCrowdEscape, ivec2(block % ${STEP_WIDTH}, block / ${STEP_WIDTH}), 0).x);
+          int seat = int(fract(-iD.z) * ${ROW_SLOTS}.0);
+          if (at > 0 && seat > 0) {
+            at += seat - 1;
+            float travel = texelFetch(uCrowdEscape, ivec2(at % ${STEP_WIDTH}, at / ${STEP_WIDTH}), 0).x;
+            fold = smoothstep(.13, .51, abs(travel));
+          }
+        }
+        if (fold > 0.0) {
+          vec2 hinge = vec2(.435, -.175 - ${SEAT_SETBACK});
+          float angle = 1.42 * fold, c = cos(angle), s = sin(angle);
+          mat2 tip = mat2(c, -s, s, c);
+          p.yz = hinge + tip * (p.yz - hinge);
+          n.yz = tip * n.yz;
+        }
+      }
       ao = mix(0.42, 1.0, smoothstep(0.05, 0.85, p.y)) * ((fl & ${F.PERSON}) != 0 ? 0.72 : 1.0);
       mat3 Y = cMy(iA.w);
       oPos = iA.xyz + Y * p; oNrm = Y * n;
@@ -3096,9 +3216,9 @@ function instancedGeometry(body, buffer, start, count) {
 
 // The GPU moves a spectator out of their original seat. A camera following
 // them can then lose the seat, even the whole block, behind a frustum plane.
-// This is a visibility estimate only. Never write back to the animation or
-// change who owns the near/middle boundary (measured at the original seat).
-function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCrowdHeat, uCrowdHeatInfo, uCrowdHeatN }) {
+// The signed displacement also locates a witness, volunteer or impact.
+// Keep near and middle quality selection at the original seat.
+export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCrowdHeat, uCrowdHeatInfo, uCrowdHeatN }, escape) {
   const regions = Array.from({ length: 6 + MAX_HAZARDS }, () => ({})), point = new THREE.Vector3();
   let count = 0, yaw = NaN, c = 0, s = 0;
   const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
@@ -3112,6 +3232,7 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
       const k = panic ? uCrowdZoneK.value[i] : p;
       if (panic ? k.x <= 0.065 || k.y < 0.5 || p.w < 0.1 : p.w < 0.004 || p.z < 0.1) continue;
       const q = regions[count++];
+      q.automatic = i >= 2 && i < 6;
       q.height = i >= 6 ? uCrowdHeatInfo.value[i-6].x : NaN;
       q.x = p.x; q.z = panic ? p.z : p.y; q.radius = panic ? p.w : p.z;
       q.panic = panic; q.amount = panic ? k.x : p.w; q.age = k.y;
@@ -3120,12 +3241,13 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
       q.travel = panic ? Math.min(p.w * 0.25, 6.4) : 1.05 * p.z + 0.2;
       q.fixedTravel = panic ? Math.min(p.w * 0.16, 6.4) : q.travel;
     }
-    return count ? moved : null;
+    escape.field = count ? alongRow : null;
+    return count || escape.active ? moved : null;
   }
   // A cell may be outside the lens even though one of its runners is in
   // front of it. Include the uphill and sideways components on open ground.
-  function margin(x, z, r) {
-    let extra = 0;
+  function margin(x, z, r, venue) {
+    let extra = escape.active ? (escape.pages.get(venue)?.travel || 0) * 1.68 : 0;
     for (let i = 0; i < count; i++) {
       const q = regions[i], dx = x - q.x, dz = z - q.z, range = r + q.range;
       if (dx * dx + dz * dz < range * range) extra = Math.max(extra, q.travel * 1.68);
@@ -3135,12 +3257,13 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
   // Keep this centre in step with the row displacement in crowdDrive.
   // No pose or skinning work on the CPU. The body sphere covers the 27 cm
   // walking strip and the small offsets from leaning and swinging the arms.
-  function moved(a, o) {
-    const x = a[o], z = a[o+2];
+  function alongRow(a, o, offset) {
+    const x = a[o], z = a[o+2], key = -a[o+14];
+    const tracked = key >= 1 && key !== Math.floor(key);
     let shift = 0, side = 1;
     for (let i = 0; i < count; i++) {
       const q = regions[i], dx = x - q.x, dz = z - q.z, d2 = dx * dx + dz * dz;
-      if (d2 >= q.range * q.range || Math.abs(a[o+1] - q.height) > 2.8) continue;
+      if (tracked && q.automatic || d2 >= q.range * q.range || Math.abs(a[o+1] - q.height) > 2.8) continue;
       // People in the same venue share their row direction.
       if (yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
       const along = dz * s - dx * c, open = (a[o+6] & 2) !== 0, l = Math.abs(along);
@@ -3169,7 +3292,16 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
       }
       if (distance > shift) { shift = distance; side = along >= 0 ? 1 : -1; }
     }
-    if (!shift) return null;
+    if (!tracked || !offset) return side * shift;
+    if (offset * side < 0) return offset + side * shift;
+    return Math.abs(offset) > shift ? offset : side * shift;
+  }
+  function moved(a, o) {
+    const x = a[o], z = a[o+2];
+    const offset = alongRow(a, o, escape.active ? escape.displacement(-a[o+14]) : 0);
+    if (!offset) return null;
+    if (yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
+    const shift = Math.abs(offset), side = Math.sign(offset);
     point.set(x - c * side * shift, a[o+1] + 0.8, z + s * side * shift);
     if (a[o+6] & 2) {
       const slope = a[o+15], u = Math.floor(slope / 4096);
@@ -3196,7 +3328,7 @@ export function createCrowdSystem({
 } = {}) {
   const V4 = () => new THREE.Vector4();
   const react = {
-    uCrowdShock: { value: 0 },
+    uCrowdShock: { value: 0 }, uCrowdStartle: { value: 0 },
     uCrowdPanic: { value: new THREE.Vector4(0, -9999, 0, 0.01) }, uCrowdPanicAmt: { value: 0 },
     uCrowdPanic2: { value: new THREE.Vector4(0, -9999, 0, 0.01) }, uCrowdPanicAmt2: { value: 0 },
     uCrowdWave: { value: new THREE.Vector4(-1e4, 0, 1, 4) }, uCrowdWaveAxis: { value: new THREE.Vector4(0, 0, 1, 0) },
@@ -3224,7 +3356,9 @@ export function createCrowdSystem({
     uCrowdEscape: { value: footfalls }, uCrowdEscapeN: escapeN,
     uWindTime: windUniform, uCrowdFlagPhase: flagPhaseUniform || windUniform, uCrowdCheer: cheerUniform,
     uFlagMode: flagModeUniform || { value: 0 }, uCrowdWet: wetUniform, uCrowdNight: WORLD_ATMO?.uNightLampStrength || { value: 0 },
-    uCrowdShock: react.uCrowdShock, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
+    // The public reaction includes sustained unease. The pose
+    // uniform is the brief reflex only, including live hazards.
+    uCrowdShock: react.uCrowdStartle, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
     uCrowdWatch: watch,
     uCrowdFlight: { value: flight }, uCrowdFlightK: { value: flightK }, uCrowdFlightN: flightN,
     uCrowdCars: cars, uCrowdCarVel: carVel, uCrowdClear: clear, uCrowdEvac: evac, uCrowdZone: zone, uCrowdZoneK: zoneK,
@@ -3439,12 +3573,12 @@ export function createCrowdSystem({
   // ---- Levels of detail
   const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere();
   const inView = (x, y, z, r) => { _s.center.set(x, y, z); _s.radius = r; return _f.intersectsSphere(_s); };
-  const standView = createStandView(uniforms);
+  const standView = createStandView(uniforms, escape);
   function cellInView(i, moved) {
     const x = cells.x[i], y = cells.y[i], z = cells.z[i], r = cells.r[i];
     if (inView(x, y, z, r + 1.5)) return true;
     if (!moved) return false;
-    const extra = standView.margin(x, z, r);
+    const extra = standView.margin(x, z, r, venues[cells.venue[i]]);
     if (!extra || !inView(x, y, z, r + 1.5 + extra)) return false;
     // A runner could enter the lens from an otherwise invisible block.
     // Charge that block to the pool only once somebody actually does.
@@ -3705,6 +3839,7 @@ export function createCrowdSystem({
   function seatStand(def, opts = {}) {
     const { f, r, yaw } = frame(def), covered = def.roof ?? opts.roof ?? true;
     const v = new Venue("Stand crowd", def.base, r, f, def.L * 0.5, yaw);
+    v.stand = true;
     const res = peopleStand(v, def, seedOf(def, opts), covered), people = v.people;
     const g = addVenue(v, "Stand crowd");
     const stairs = standStairs(g, def, r, f), unit = venues[venues.length - 1].unit;
@@ -3787,7 +3922,10 @@ export function createCrowdSystem({
       }
       flightN.value = n;
     }
-    if (r.shock !== undefined) react.uCrowdShock.value = clampFinite(r.shock, 0, 1.2, react.uCrowdShock.value);
+    if (r.shock !== undefined) {
+      react.uCrowdShock.value = clampFinite(r.shock, 0, 1.2, react.uCrowdShock.value);
+      react.uCrowdStartle.value = clampFinite(r.startle ?? r.shock, 0, 1.2, react.uCrowdStartle.value);
+    }
     if (r.watch) {
       const { x, y, z, w } = r.watch;
       if (w > 0 && Number.isFinite(x + y + z + w)) watch.value.set(x, y, z, Math.min(1, w));
@@ -3866,6 +4004,7 @@ export function createCrowdSystem({
       s.amt = s.on ? Math.min(1, s.amt + dt * 1.7) : 0;
       e.set(s.x, s.z, s.r, s.on ? s.amt * (1 - cover) : 0);
     }
+    if (escape.routes.size || escape.active) standView.begin();
     escape.update(venues, circles, dt);
     escapeN.value = escape.active;
     const rv = rates.value, k4 = Math.min(1, dt * 7);
@@ -3910,8 +4049,38 @@ export function createCrowdSystem({
     stats.smashed += seats;
     return seats;
   }
-  function restore() {
+  const empty = new Set();
+  function restorePeople() {
+    for (const release of empty) release();
+    empty.clear();
     escape.reset(); escapeN.value = 0;
+  }
+  const atStand = s => venues.find(o => o.v.stand && o.v.base[0] === s.ox && o.v.base[2] === s.oz);
+  function takeSeat(s, i) {
+    const v = atStand(s);
+    if (!v || !Number.isInteger(i) || i < 0 || i >= v.count) return;
+    const a = v.array, j = i * REC, fl = a[j + 6];
+    if (!(fl & F.PERSON) || fl & (F.SMASHED | F.KID | F.WHEELS | F.BANNER | F.FLAG | F.UMBRELLA)) return;
+    // A vacant chair has no conversation group. Reuse that channel
+    // for the time it was vacated, even before anyone else moves.
+    const group = a[j + 5], appearance = a.slice(j, j + REC);
+    const set = flags => {
+      a[j + 5] = v.unit.array[(v.offset + i) * REC + 5] = flags & F.PERSON ? group : -1 - windUniform.value;
+      a[j + 6] = v.unit.array[(v.offset + i) * REC + 6] = flags;
+      touched(v); escape.occupancy(v);
+    };
+    // Retain damage if the chair is broken later. Restore the person
+    // only when the incident history resets, never on a camera cut.
+    set(fl & ~F.PERSON);
+    const release = () => {
+      if (empty.delete(release)) set(a[j + 6] | F.PERSON);
+    };
+    empty.add(release);
+    return { release, appearance, seed: a[j + 4], scale: a[j + 7], colours: a.slice(j + 8, j + 13),
+      glasses: !!(fl & F.GLASSES), shorts: !!(fl & F.SHORTS), sleeves: !!(fl & F.LONG_SLEEVE) };
+  }
+  function restore() {
+    restorePeople();
     for (const v of venues) {
       let hit = false;
       for (let i = 0, o = 6; i < v.count; i++, o += REC) if (v.array[o] & F.SMASHED) { v.array[o] &= ~F.SMASHED; v.unit.array[(v.offset + i) * REC + 6] = v.array[o]; hit = true; }
@@ -3938,6 +4107,18 @@ export function createCrowdSystem({
       shader.uniforms.uCrowdHeatInfo = heatInfo;
       shader.uniforms.uCrowdHeatN = heatN;
     },
+    seatHit(C, p, x, y, z, radius) {
+      standView.begin();
+      return seatContact(C, venues, escape, p, x, y, z, radius);
+    },
+    takeSeat, restorePeople,
+    offerSeat(r, calling) { standView.begin(); return offerSeat(atStand(r.s), escape, r, calling); },
+    reserveRow(s, path) {
+      const v = atStand(s);
+      if (!v) return;
+      escape.reserve(v, path, true);
+      return () => escape.reserve(v, path, false);
+    },
     seatStand, fillBank, fillRail, update, setCars, setClear, setCheer, setReaction, setWaveAxis, smashArea, restore, chooseLevels, setDetail,
     dispose() {
       group.removeFromParent();
@@ -3952,6 +4133,12 @@ export function createCrowdSystem({
 
 function clampFinite(v, lo, hi, fallback) {
   return typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+}
+
+// Leave the landing clear across its full width. Even the crouched
+// carriers need room for the end of the frame beside the top upright.
+export function stairHandhold(row) {
+  return { inset: .078, grip: row === 1 ? .19 : .26, side: .55, above: .93, radius: .035 };
 }
 
 /** Aisle stairs: half treads with pale nosings, and a balustrade on both sides. */
@@ -3973,12 +4160,12 @@ function standStairs(parent, def, r, f) {
       detail.block(x, y - 0.21, z - depth + 0.02, 1.16, 0.039, 0.038, 0xcbb88b);
       // Handholds above each rise follow the same rake as the stairway.
       // An unbroken rail would fence off the landings from the seat rows.
-      const grip = row === 1 ? 0.19 : 0.26, post = grip - 0.02;
+      const { grip, inset, side: dx, above, radius } = stairHandhold(row), post = grip - .02;
       for (const side of [-1, 1]) {
-        const ax = x + 0.55 * side, top = y + 0.93, rise = STEP_H / STEP_D;
+        const ax = x + dx * side, top = y + above, rise = STEP_H / STEP_D;
         detail.beam(ax, y - 0.20, z - post, ax, top - post * rise, z - post, 0.026, steel, 5);
-        detail.beam(ax, y, z, ax, top, z, 0.026, steel, 5);
-        detail.beam(ax, top - grip * rise, z - grip, ax, top, z, 0.035, steel, 5);
+        detail.beam(ax, y - .20, z - inset, ax, top - inset * rise, z - inset, .026, steel, 5);
+        detail.beam(ax, top - grip * rise, z - grip, ax, top - inset * rise, z - inset, radius, steel, 5);
       }
     }
   }

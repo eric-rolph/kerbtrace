@@ -29,6 +29,15 @@ describe("spectator medical posts", () => {
     expect(responseOrder(c)).toBeLessThan(responseOrder(patient(WEAK)));
     expect(responseOrder(c)).toBeGreaterThan(responseOrder(patient(SITTING)));
   });
+  it("only raises the priority of a later call once somebody has checked", () => {
+    const older = { ...patient(DEAD), age: 132 };
+    const next = { ...patient(STILL), signs: { checked: 0, breathing: false } };
+    expect(responseOrder(next)).toBeLessThan(responseOrder(older));
+    next.signs.checked = 2.6;
+    expect(responseOrder(next)).toBeGreaterThan(responseOrder(older));
+    next.signs.breathing = true;
+    expect(responseOrder(next)).toBeLessThan(responseOrder(older));
+  });
   it("leaves the driver and bystanders with their own services", () => {
     const control = new PublicResponse(), site = ground();
     const occupants = [{ ...patient(STILL), drv: {} }, { ...patient(WEAK), quiet: true }, { ...patient(DEAD), on: false }];

@@ -49,6 +49,21 @@ it("holds a patient's lids still through a handover and frees them on reuse", ()
   assert.equal(p[15], 0);
 });
 
+it("keeps a volunteer's tension separate from speech and lets a colleague shut their eyes", () => {
+  const pose = new Float32Array(12);
+  const a = { taken: 2, own: true, seed: .4, time: 2.7, seatAppearance: {} };
+  faceCue(a, null, pose, 0);
+  assert.ok(pose[3] < -.4);
+  a.seatAppearance = null;
+  a.lids = .75;
+  faceCue(a, null, pose, 0);
+  assert.equal(pose[7], .75);
+  a.lids = 0;
+  faceCue(a, null, pose, 0);
+  assert.equal(pose[7], 0);
+  assert.equal(pose[3], 0);
+});
+
 it("works the jaw only for a matching action, never with a straw against the lips", () => {
   const pose = new Float32Array(12).fill(1);
   const a = { seed: 0.4, actT: 0.31, act: 73 };

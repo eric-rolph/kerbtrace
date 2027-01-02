@@ -16,6 +16,7 @@ import { splitByMaterial } from "./mesh-split.js";
 import { createParkedVehicle, takeVehicles, vehicleGeometry } from "./rescue-models.js";
 import { nearStage } from "./people-near.js";
 import { TracksideEscape } from "./trackside-escape.js";
+import { StandPassage } from "./stand-passage.js";
 import { approachWindow, pickupWindow, walkRows } from "./concession-windows.js";
 import { BOOTHS, TRUCKS, RETAIL, RETAIL_CELLS, retailPrint, outfitBooth, truckGalley, truckOrder } from "./trackside-retail.js";
 import { CAMP_FRAG, CAMP_MAPS, CAMP_NORMAL, CAMP_VERT, campColor, campVert, loadCampMaps } from "./camp-look.js";
@@ -555,6 +556,11 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
         break;
       }
 #endif
+      // A landing has been set aside for this walker during a call.
+      // Stairs never use the ground escape rays. Keep all three meshes
+      // and the shadow caster on one phase, including the return.
+      bool aside = mode > 1.5 && aFlee.x < 0.0 && !stopped;
+      if (aside) { along = aFlee.y; moving = aFlee.w; }
       off = vec3(aPath.x * along, pedLaneY(along), aPath.y * along);
       if (mode > 1.5) { // stairs: climb tread by tread
         // Short shared routes may span a single full tread.
@@ -564,6 +570,11 @@ void apexEvalPedestrian(in vec3 inPos, in vec3 inNrm, in mat4 instMat, out vec3 
       }
       float turnIn = smoothstep(0.0, 0.8, h - 0.5 * rest + 0.8), head0 = dirYaw + 3.14159 * back;
       yaw = head0 - 3.14159 * 0.55 * (1.0 - turnIn) + 3.14159 * 0.45 * smoothstep(0.2, 1.2, h - 0.5 * rest - leg);
+      if (aside) {
+        off += ax * aFlee.z - az * (.18 * smoothstep(.0, .65, abs(aFlee.z)));
+        yaw = dirYaw - 4.0 - aFlee.x;
+        u = along + abs(aFlee.z) / len;
+      }
       PedPose W = pedClip(${clipVec("walk")}, u * len / (mode > 1.5 ? 1.05 : 1.42) * (1.0 / size) + seed);
       if (mode > 1.5) { W.d *= vec4(1.35, 1.2, 1.35, 1.2); W.a.x += aLane.w * (1.0 - 2.0 * back) > 0.0 ? 0.12 : -0.02; }
       P = pedMix(P, W, moving);
@@ -6980,6 +6991,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
   const carVals = U0.cars ? U0.cars.value : null, carWas = new Float32Array((carVals ? carVals.length : 0) * 2), carP = U0.car.value;
   let prevX = 0, prevZ = 0, ownSpeed = 0;
   const escape = new TracksideEscape(crowds, layout, carVals, carP, U0.clear?.value);
+  const stairs = new StandPassage(crowds);
   /** What a car means to the people of one venue: 0 nothing, 1 worth watching, 2 slow or stopped right beside them. */
   const carSeen = (C, x, z, sp) => {
     const d = Math.hypot(x - C.center.x, z - C.center.z) - C.r * 0.5;
@@ -6989,6 +7001,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
   const update = (t, breakageRate = 1) => {
     const dt = last === null ? 0 : t - last;
     last = t; now = t;
+    stairs.update(t, dt);
     if (dt < 0 || dt > 1.5) { for (const C of crowds) if (C.u) { C.u.pass.value.y = -1e4; C.u.pass.value.z = -9e3; if (C.watch) { C.watch.on = false; C.watch.still = 0; } } prevX = carP.x; prevZ = carP.z; escape.reset(); }
     else if (dt > 0) {
       const vx = clampN((carP.x - prevX) / dt, -95, 95), vz = clampN((carP.z - prevZ) / dt, -95, 95);
@@ -7028,7 +7041,7 @@ function buildVenues(layout, windUniform, U0, track, templates = new Map(), only
   let finer = null, asked = null;
   CAMP_MAPS.uCampDust.value.setHex(CAMP_DUST[layout.biome] ?? CAMP_DUST.other);
   const refine = () => (asked ??= startFirst().then(loadCampMaps).then(() => (finer = refineVenues(venues, _eye, FLEET_TAGS))));
-  return { root, pedestrians, rvCamps, fanZone, other, venues, crowds, movables, concessions, campPeople, update, refine, objOf, solids, wreck, smoke, looks, loose, restoreLoose };
+  return { root, pedestrians, rvCamps, fanZone, other, venues, crowds, stairs, movables, concessions, campPeople, update, refine, objOf, solids, wreck, smoke, looks, loose, restoreLoose };
 }
 
 // where the picture of the ground lies on the sheet of the camps, a little inside its edge
@@ -7809,6 +7822,7 @@ export function* buildRaceDaySections(layout, windUniform, carPosUniform, crowdC
     venues: world.venues,
     // The incident director checks both static footprints and walking lanes.
     crowds: world.crowds,
+    stairs: world.stairs,
     solids: world.solids,
     concessions: world.concessions,
     /** Fetch the detailed camp models and swap them in, place by place. Resolves with { left } or rejects and changes nothing. Starts by itself with the first picture. */

@@ -211,7 +211,16 @@ export function faceCue(a, prop, pose, at) {
   // same control even while the actor is being carried or treated.
   if (a.taken === 1 && a.lids > 0) {
     pose[at + 7] = a.lids;
+    if (a.seatAppearance) pose[at + 3] = -.29;
     return;
+  }
+  if (a.taken === 2 || a.solemn && a.react) {
+    pose[at + 7] = a.lids || 0;
+    if (a.seatAppearance || a.solemn || a.lids) {
+      const strain = .68 + .16 * Math.sin(1.73 * (a.time || 0) + (a.seed || 0) * 23.7);
+      pose[at + 3] = -strain;
+      return;
+    }
   }
   const reacting = a.react && (!a.busy || a.act === LEAN);
   const act = reacting ? a.react : a.act, s = a.seed;
@@ -263,6 +272,15 @@ void moveLid(float closed, bool upper, inout vec3 p, inout vec3 n) {
 // A small rotation about a transverse hinge, behind and above the
 // lower lip. Fade to zero across the cheek, at the neck and the skull.
 void moveJaw(float amount, float face, vec2 portrait, inout vec3 p, inout vec3 n) {
+  if (amount < 0.0) {
+    // Raise the inner brow a little and relax the corners of the
+    // mouth. Use texture landmarks to keep the two lip edges together.
+    vec2 uv = vec2(abs(portrait.x * 256.0 - 128.0), (.75 - portrait.y) * 672.0);
+    float brow = (1.0 - smoothstep(6., 26., abs(uv.y - 135.))) * (1.0 - smoothstep(18., 47., uv.x));
+    float lip = (1.0 - smoothstep(7., 26., abs(uv.y - 251.))) * (1.0 - smoothstep(6., 26., abs(uv.x - 25.)));
+    p.y += (.0032 * brow - .0041 * lip) * (-amount) * smoothstep(.025, .08, p.z);
+    return;
+  }
   // These two portraits have a higher lip line. Keep their mouths at rest.
   if (face >= 20.0 && face < 22.0) return;
   float d = (0.75 - portrait.y) * 672.0;

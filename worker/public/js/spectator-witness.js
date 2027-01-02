@@ -11,7 +11,7 @@ export function signs(h, track, breathing = undefined) {
   const collapse = h.state >= STATE.STILL &&
     (breathing === undefined ? h.ais >= 6 || h.state === STATE.DEAD || h.ais === 5 && u < .28 : !breathing);
   return {
-    breathing: !collapse, checked: 0, recovered: 0, cpr: 0, work: 0, bystander: 0,
+    breathing: !collapse, checked: 0, recovered: 0, cpr: 0, work: 0, cycle: 0, bystander: 0,
     owner: -1, last: -1, reaching: -1, reachStart: -1, reachTick: -1, reach: 0, recoveryAfter: 11 + 8 * u
   };
 }
@@ -22,7 +22,7 @@ export function signs(h, track, breathing = undefined) {
 export function emergencyCall(c, w, dt) {
   const C = c.crowd, h = w.h, a = w.a, r = c.response;
   const t = w.t, T = t - dt;
-  if (T < .24 && t >= .24) c.onCall?.(a.x, a.y + 1.5, a.z);
+  if (!c.replaying && T < .24 && t >= .24) c.onCall?.(a.x, a.y + 1.5, a.z);
   if (t < .65) { c._does(w, c.acts.WAVE); return; }
   if (!w.phone && !w.noPhone) {
     if (C._handProp(a, c.props.PHONE, false)) {
@@ -37,7 +37,7 @@ export function emergencyCall(c, w, dt) {
     r.connectedAt = c.time;
     r.callX = a.x; r.callZ = a.z;
   }
-  if (t >= 3.1 && !phone && T < 3.1) c.onCall?.(a.x, a.y + 1.5, a.z);
+  if (!c.replaying && t >= 3.1 && !phone && T < 3.1) c.onCall?.(a.x, a.y + 1.5, a.z);
   if (t > 18 + 9 * w.u || h.cared && t > 10) {
     endCall(c, w);
     c._standBack(w, 4);
@@ -95,6 +95,8 @@ export function resuscitate(c, w, h, dt, ready, professional) {
   if (q.reach < 1) return false;
   q.last = c.time; q.owner = w.id;
   q.work += dt;
+  // Keep the phase continuous at a change of hands.
+  q.cycle += dt * (1.756 + .12 * w.u + .018 * Math.sin(q.work * .84 + w.u));
   if (!q.cpr) { q.cpr = c.time; call.attempts++; }
   if (!professional && !q.bystander) { q.bystander = c.time; call.assists++; }
   if (h.state === STATE.STILL && professional && !w.scout && h.cared &&
@@ -110,41 +112,64 @@ export function resuscitate(c, w, h, dt, ready, professional) {
 // wearing boots or several centimetres taller than the other person.
 // Solve the lean against the moving shirt instead of bobbing two hands
 // attached to a fixed point in the air.
-const workHand = new Float32Array([1.43, .85, .025, .07, .12]);
-const upperHand = new Float32Array([1.68, .68, .34, .43, .32]);
+const workHand = new Float32Array([1.57, 1.32, -.055, .02, .12]);
+const upperHand = new Float32Array([1.56, 1.16, .15, .25, .24]);
 const together = [workHand, upperHand];
 const reach = new Float64Array(3);
+
+// Front surface of the seven posed shirts at 258 mm above the waist.
+// Sampled in the local torso frame, in the same order as people-near.
+// Extra fabric comes forward faster over a fuller chest.
+const depth = [.127, .141, .119, .20, .172, .124, .158];
+const fullness = [.115, .156, .15, .126, .19, .115, .194];
+
+function shirt(a) {
+  const i = a.skinBody;
+  if (depth[i] === undefined) return .123;
+  const g = a.skinGirth || 0;
+  return depth[i] + g * (g < 0 ? .05 : fullness[i]);
+}
 
 export function releaseHands(w) {
   if (w.a?.hands === together) w.a.hands = null;
 }
 
-export function compress(w, h) {
+export function pressing(a) {
+  return a.hands === together;
+}
+
+export function compress(w, h, dt = 0) {
   const a = w.a, p = w.P, scale = a.scale, size = h.a.scale;
-  const beat = .5 - .5 * Math.cos(h.signs.work * 2 * Math.PI * (1.756 + .12 * w.u));
+  const beat = .5 - .5 * Math.cos(h.signs.cycle * 2 * Math.PI);
+  // The same filter drives the two hands and the yielding fabric.
+  // On the approach the hands are still clear of the shirt.
+  if (dt) h.a.press += .052 * beat * (1 - Math.exp(-28 * dt)) * scale / size;
+  p[CH.SR] = -.065; p[CH.SY] = -.19;
   p[CH.HP] = .22; p[CH.HY] = 0;
   const sin = Math.sin(h.yaw), cos = Math.cos(h.yaw);
   const k = Math.sign((a.x - h.px) * cos - (a.z - h.pz) * sin) || 1;
   const offset = k * .052 * scale, f = h.a.fr;
   // The visual torso tilts with the terrain. Its origin can be well
   // below the root height on the downhill side of an embankment.
-  const point = i => f[33 + i] + f[27 + i] * .258 + f[30 + i] * .123;
+  const surface = shirt(h.a);
+  const point = i => f[33 + i] + f[27 + i] * .258 + f[30 + i] * surface;
   const live = h.a.posed && !h.a.zeroed && f;
   const x = (live ? point(0) : h.px - sin * .318 * size) + cos * offset;
   const z = (live ? point(2) : h.pz - cos * .318 * size) - sin * offset;
-  const y = (live ? point(1) : h.y + .238 * size) - (.004 + .036 * beat) * scale;
+  const y = (live ? point(1) : h.y + .238 * size) - (.021 + .052 * beat) * scale;
+  const dx = .012 * scale * Math.cos(a.yaw), dz = -.012 * scale * Math.sin(a.yaw);
   // Leave a little flexion through the elbows, with the lower palm
   // planted even on the return stroke. Never stretch an arm.
   let lo = .48, hi = 1.44;
   for (let i = 0; i < 7; i++) {
     p[CH.SB] = (lo + hi) * .5;
     shoulderAt(p, 1, a.x, a.y, a.z, a.yaw, scale, reach);
-    if (Math.hypot(x - reach[0], y - reach[1], z - reach[2]) > .559 * scale) lo = p[CH.SB];
+    if (Math.hypot(x + dx - reach[0], y - reach[1], z + dz - reach[2]) > .562 * scale) lo = p[CH.SB];
     else hi = p[CH.SB];
   }
   p[CH.SB] = hi;
-  armTo(p, 1, a.x, a.y, a.z, a.yaw, scale, x + sin * .012, y, z + cos * .012, .37);
-  armTo(p, -1, a.x, a.y, a.z, a.yaw, scale, x - sin * .021, y + .043 * scale, z - cos * .021, .42);
+  armTo(p, 1, a.x, a.y, a.z, a.yaw, scale, x + dx, y, z + dz, .29);
+  armTo(p, -1, a.x, a.y, a.z, a.yaw, scale, x - dx, y + .04 * scale, z - dz, .32);
   a.hands = together;
 }
 

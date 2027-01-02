@@ -7498,6 +7498,7 @@ function openRaceReplay(review = null, incident = null) {
   syncVirtualMirrorVisibility();
   resetBroadcastDirector();
   snapCamera = snapLens = true;
+  crowdLife?.casualties?.watchRace(review ? [] : raceReplayRec.peopleFor(recording));
   rewindRaceWorld();
   document.body.classList.add("reviewing", "racing");
   if (!review) {
@@ -7629,6 +7630,7 @@ function exitRaceReplay() {
   }
   $("saveClip").hidden = !clip.able;
   raceReplayViewer = null;
+  crowdLife?.casualties?.watchRace(null);
   if (!panel) {
     document.body.classList.remove("localReview", "localPedals");
     $("review").setAttribute("aria-label", "Lap replay");
@@ -12939,6 +12941,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     c.loose = viewer ? null : flyingParts.read();
     if (crowdLife.casualties) crowdLife.casualties.replaying = Boolean(viewer);
     stepCrowdLife(dtSec, crowdPaused);
+    if (!viewer && !netField && isLiveAiRace()) raceReplayRec.capturePeople(crowdLife.casualties?.log);
     if (started && !viewer) stepAftermath(crowdPaused ? 0 : dtSec);
   }
   if (!idle && !viewer) {

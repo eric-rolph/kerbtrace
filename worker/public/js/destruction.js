@@ -11,6 +11,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { inferCircuitBiome } from "./world-colliders.js";
 import { HUB_R } from "./car-size.js";
+import { standProfiles, FENCE_H } from "./stand-cover.js";
 
 // Pre-allocated stereo-pan scratch vectors (ZERO allocations in hot loops)
 const _panDelta = new THREE.Vector3();
@@ -705,7 +706,6 @@ function readQuat(src, out) {
 
 const CELL = 6; // m, side of one square of the collider grid
 const CELL_MARGIN = 1.5; // m, a body only looks into its own square, so boxes are entered this far around themselves
-const FENCE_H = 2.24; // m, catch-fence standing on every perimeter guardrail
 const cellKey = (x, z) => (Math.floor(x / CELL) + 2048) * 4096 + (Math.floor(z / CELL) + 2048);
 
 /** Everything solid that debris can land against: a grid of boxes, plus the few that were knocked loose. */
@@ -717,7 +717,7 @@ class DebrisWorld {
     this.count = 0;
   }
 
-  add(id, kind, material, tag, pos, yaw, half) {
+  add(id, kind, material, tag, pos, yaw, half, parts) {
     if (!pos || !half || this.byId.has(id)) return;
     const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
     // Boulder boxes are drawn round their longest points and tree boxes round the bark: stay inside both
@@ -735,6 +735,12 @@ class DebrisWorld {
     };
     this.byId.set(id, box);
     this.count++;
+    if (parts) {
+      for (const p of parts) this._index({ ...box, ...p, parent: box }, c, s);
+    } else this._index(box, c, s);
+  }
+
+  _index(box, c, s) {
     const ex = Math.abs(c) * box.hx + Math.abs(s) * box.hz + CELL_MARGIN;
     const ez = Math.abs(s) * box.hx + Math.abs(c) * box.hz + CELL_MARGIN;
     const x1 = Math.floor((box.x + ex) / CELL), z1 = Math.floor((box.z + ez) / CELL);
@@ -1242,9 +1248,10 @@ export class DestructionManager {
     this._entries = worldColliders ?? null;
     this._items = layout?.items ?? null;
     if (worldColliders) {
+      const stands = standProfiles(layout);
       for (let i = 0; i < worldColliders.length; i++) {
         const c = worldColliders[i];
-        W.add((c.id ?? i + 1) >>> 0, c.kind, c.material, c.tag ?? null, c.pos, c.yaw, c.half);
+        W.add((c.id ?? i + 1) >>> 0, c.kind, c.material, c.tag ?? null, c.pos, c.yaw, c.half, stands.get(c.id));
       }
     }
     const props = this.track?.props;
@@ -1695,9 +1702,10 @@ export class DestructionManager {
     const near = this._world.near(b.pos.x, b.pos.z);
     if (near) {
       const reach = rigid ? b.reach + 0.1 : b.reach;
+      const low = Math.min(b.prev.y, b.pos.y) - reach, high = Math.max(b.prev.y, b.pos.y) + reach;
       for (let i = 0; i < near.length; i++) {
         const box = near[i];
-        if (!box.on || b.pos.y - reach > box.y + box.hy + box.fence || b.pos.y + reach < box.y - box.hy) continue;
+        if (!box.on || box.parent?.on === false || low > box.y + box.hy + box.fence || high < box.y - box.hy) continue;
         on = Math.max(on, this._hitBox(b, box, rigid));
       }
     }
