@@ -377,6 +377,7 @@ export class Casualties {
         const o = strike({ v, mass: p.mass || 8, high: clamp(up, 0, 1), hard: p.hard ?? 1, graze: clamp((d - r * 0.6) / (r * 0.4), 0, 1) }, chance(this.trackId, this.tick, Math.floor(a.seed * 1e6), 2), _hit);
         if (!o.state) continue;
         this._partHits[k]++;
+        p.hit = true;
         this._strike(a, o, p.vx / v * o.push, p.vz / v * o.push, false);
         break;
       }

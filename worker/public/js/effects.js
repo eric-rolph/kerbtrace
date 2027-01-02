@@ -78,7 +78,13 @@ const REFLECT_CAR_LAYER = 28;
 
 const PEBBLE_COLORS = [0xd4c3a3, 0xb89f78, 0x8e795c, 0x5c5247, 0xcab998, 0x766855];
 const RUBBER_CRUMB_COLORS = [0x141518, 0x1d1f24, 0x282a30];
-const RUBBER_MARBLE_COLORS = [0x1b1d22, 0x282b32, 0x353942];
+const RUBBER_MARBLE_COLORS = [0x17181b, 0x1f2125, 0x2a2c31];
+// Rubber that lies beside the line, as a tyre flicks it up. A tyre loses some 1.5 kg in a stint and most of that is dust or
+// stays in the road; what is left rolls up into crumbs of a few millimetres. Strips as long as a finger joint are rare: the
+// 10 to 20 g ones were the talk of 2011. So: pieces per metre of road and tyre where it lies thickest, low and soon at rest.
+const MARBLES_PER_M = [0.10, 0.10, 0.24, 0.24];
+const MARBLE_STRIP = 0.03; // share of the long ones
+const RUBBER_DENSITY = 1150, AIR = 1.2;
 const CONCRETE_CHIP_COLORS = [0xb6b2a8, 0x9c9890, 0xcac6bc];
 const ROCK_CHIP_COLORS = [0xb85636, 0x9e4226, 0xcc6e48];
 const WOOD_SPLINTER_COLORS = [0x6e4b2c, 0x8a603a, 0x4a3320, 0x563920];
@@ -2494,6 +2500,7 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
       rx: 0, ry: 0, rz: 0,
       wx: 0, wy: 0, wz: 0,
       sx: 1, sy: 1, sz: 1,
+      drag: 0,
       hex: PEBBLE_COLORS[0],
     }));
     this._pebbleCursor = 0;
@@ -3509,6 +3516,7 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
     p.alive = true;
     p.age = 0;
     p.life = 1.1 + Math.random() * 1.3;
+    p.drag = 0;
     p.pos.copy(pos);
     p.vel.copy(vel);
     p.groundY = groundY;
@@ -3523,6 +3531,17 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
     p.sy = base * (0.65 + Math.random() * 0.40);
     p.sz = base * (0.85 + Math.random() * 0.45);
     p.hex = hexOverride >= 0 ? hexOverride : PEBBLE_COLORS[(Math.random() * PEBBLE_COLORS.length) | 0];
+  }
+
+  /** A crumb or a rolled-up strip of rubber: small, dull, and light enough for the air to stop it within a few metres. */
+  _spawnMarble(pos, vel, groundY) {
+    const k = this._pebbleCursor;
+    this._spawnPebble(pos, vel, groundY, RUBBER_MARBLE_COLORS[(Math.random() * RUBBER_MARBLE_COLORS.length) | 0]);
+    const p = this._pebblePool[k], strip = Math.random() < MARBLE_STRIP;
+    const long = strip ? 0.014 + Math.random() * 0.012 : 0.0035 + 0.006 * Math.random() ** 2, thick = long * (strip ? 0.25 : 0.55 + Math.random() * 0.3);
+    p.sx = long / 0.030; p.sy = p.sz = thick / 0.030; // the shape they share with the stones is 30 mm across
+    p.drag = 0.75 * AIR / (RUBBER_DENSITY * thick); // per metre
+    p.life = 0.9 + Math.random() * 0.8;
   }
 
   _impactCount(wanted, heavy = false) {
@@ -5808,29 +5827,19 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
 
       // ---- Off-line dark vulcanized rubber marbles / clag kick-up & dynamic tread clag pickup (reuses _pebblePool, zero allocs!)
       if (offLineFrac > 0) {
-        this._marbleAcc[i] += dt * offLineFrac;
-        const isRearM = i >= 2;
-        const mIntv = isRearM ? 0.020 : (0.036 - 0.012 * offLineFrac);
-        if (this._marbleAcc[i] >= mIntv) {
-          this._marbleAcc[i] = 0;
-          const outSign = (i % 2 === 0) ? -1 : 1;
-          const mBurst = isRearM ? (3 + Math.min(2, Math.floor(offLineFrac * 2.6 + Math.random() * 0.6))) : (offLineFrac > 0.30 ? 2 : 1);
-          const groundY = this._patch.y + 0.012;
-          for (let mb = 0; mb < mBurst; mb++) {
-            this._spawnPos.copy(this._patch)
-              .addScaledVector(this._fwd, -0.14 - Math.random() * 0.24)
-              .addScaledVector(this._right, (Math.random() - 0.5) * 0.28)
-              .addScaledVector(this._up, 0.03 + Math.random() * 0.11);
-            const kickBack = (isRearM ? 3.2 : 1.6) + speed * (isRearM ? 0.28 : 0.16) + Math.random() * 2.8;
-            const kickUp = (isRearM ? 1.9 : 1.0) + Math.min(3.8, speed * 0.088) + Math.random() * 1.9;
-            const kickLat = outSign * (0.45 + Math.random() * 1.6) + (Math.random() - 0.5) * 1.9;
-            this._spawnVel.set(0, 0, 0)
-              .addScaledVector(this._fwd, -kickBack)
-              .addScaledVector(this._right, kickLat)
-              .addScaledVector(this._up, kickUp);
-            const clagHex = RUBBER_MARBLE_COLORS[(Math.random() * RUBBER_MARBLE_COLORS.length) | 0];
-            this._spawnPebble(this._spawnPos, this._spawnVel, groundY, clagHex, 0.90 + Math.random() * 0.75);
-          }
+        this._marbleAcc[i] += Math.max(0, speed) * dt * offLineFrac * MARBLES_PER_M[i];
+        const outSign = (i % 2 === 0) ? -1 : 1, groundY = this._patch.y + 0.018;
+        for (; this._marbleAcc[i] >= 1; this._marbleAcc[i]--) {
+          this._spawnPos.copy(this._patch)
+            .addScaledVector(this._fwd, -0.14 - Math.random() * 0.24)
+            .addScaledVector(this._right, (Math.random() - 0.5) * 0.28)
+            .addScaledVector(this._up, 0.01 + Math.random() * 0.04);
+          // The tread stands still where it meets the road: a piece leaves it slowly, drawn along a little by the air behind the car
+          this._spawnVel.set(0, 0, 0)
+            .addScaledVector(this._fwd, speed * (0.02 + Math.random() * 0.14))
+            .addScaledVector(this._right, outSign * Math.random() * 1.4 + (Math.random() - 0.5) * 1.2)
+            .addScaledVector(this._up, 0.3 + Math.random() * (0.5 + Math.min(1, speed / 60)));
+          this._spawnMarble(this._spawnPos, this._spawnVel, groundY);
         }
       }
       wheelMeshes[i]?.userData?.setTireMarbles?.(this.pickup.tread[i]);
@@ -6566,7 +6575,10 @@ ${nearerToTheEye("0.05 + 0.05 * min(2.4, length(instanceMatrix[0].xyz))")}`);
         p.alive = false;
         continue;
       }
-      p.vel.y -= 14.8 * dt;
+      if (p.drag) { // rubber: as heavy as it is, and the air holds it back
+        p.vel.multiplyScalar(1 / (1 + p.drag * p.vel.length() * dt));
+        p.vel.y -= 9.81 * dt;
+      } else p.vel.y -= 14.8 * dt;
       p.pos.addScaledVector(p.vel, dt);
       p.rx += p.wx * dt;
       p.ry += p.wy * dt;

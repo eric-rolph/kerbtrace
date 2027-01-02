@@ -4315,11 +4315,10 @@ void main() {
       if (!sc.on) continue;
       scenes++;
       let l = sc.t > 0.8 && !sc.clearSent ? 1 : 0;
-      for (const v of sc.vehicles) if (v && v.state !== V_IDLE) {
-        const d = Math.abs(P.gap(sc.s, v.s));
-        if (v.state !== V_PARKED && (v.state === V_IN || d < 120)) l = 2; // parked, the local yellow covers it
-      }
-      if (sc.sweepT > 0.01 && !sc.pack) for (const c of this.crew) if (c.scene === sc && c.task === T_SWEEP) l = 2;
+      // The whole race waits as long as help is on the way, at work or still pulling away, and for the next wreck in the queue
+      for (const v of sc.vehicles) if (v && v.state !== V_IDLE && (v.state !== V_OUT || Math.abs(P.gap(sc.s, v.s)) < 120)) l = 2;
+      if (l < 2) for (const c of this.crew) if (c.scene === sc && c.phase > C_SEAT) l = 2;
+      if (l < 2) for (const q of this.queue) if (q.on) l = 2;
       const d = P.wrap(sc.s - me);
       if (l > level || (l === level && l > 0 && d < bd)) { level = l; bs = sc.s; bl = sc.lat; bd = d; }
     }

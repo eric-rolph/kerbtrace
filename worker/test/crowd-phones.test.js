@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "../public/vendor/three.module.js";
 import { CrowdPhones, PHONES, SHARE } from "../public/js/crowd-phones.js";
 import { RescueLights } from "../public/js/rescue-lights.js";
+import { WARNING_LAMP } from "../public/js/car-size.js";
 
 const BITS = { REC: 20, PERSON: 4, SMASHED: 32768, BANNER: 2048, CUP: 256, FLAG: 1024, UMBRELLA: 4096, KID: 512, MODE: 3 };
 const crowd = (n, flags = 4) => {
@@ -63,7 +64,7 @@ describe("medical warning light", () => {
       on++;
       expect(L.glows.instanceColor.getZ(0)).toBeGreaterThan(3 * L.glows.instanceColor.getX(0));
       at.setFromMatrixPosition(new THREE.Matrix4().fromArray(L.glows.instanceMatrix.array, 0));
-      expect(at.distanceTo(new THREE.Vector3(10, 0.45, 21.08))).toBeLessThan(0.9);
+      expect(at.distanceTo(new THREE.Vector3(10 + WARNING_LAMP[0], WARNING_LAMP[1], 20 + WARNING_LAMP[2]))).toBeLessThan(0.06); // on its lens
     }
     expect(on).toBeGreaterThan(35);
     expect(on).toBeLessThan(65);
