@@ -722,6 +722,38 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it.each([[0, 3, 3.4925, true, 30], [0, 3, 2.8575, true, 60], [1, 6, -2.8575, false, 24]])(
+    "falls within stand %i row %i from seat offset %f", (si, row, offset, sitting, hz) => {
+      const { cl, ctx, C } = start(), s = cl._stands[si];
+      const p = cl._standPt(si, s.aisleXs[0] + offset, (row + 1) * s.stepH, row * s.stepD + .87, {});
+      ctx.camPos.set(p.x + 8, p.y + 3, p.z);
+      C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+        x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+        x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+      const h = C.hurt.find(q => q.on), person = new Person();
+      expect(h.e.sitting).toBe(sitting);
+      let hip = 0, front = Infinity, floor = Infinity, first = 0, shoulder = 0;
+      run(cl, ctx, 1.2, () => {
+        if (!h.a.posed) return;
+        const r = readPerson(cl, h.a, person).C;
+        const pelvis = .5 * (r[22] + r[25]) - p.y;
+        hip = Math.max(hip, pelvis);
+        if (!first && pelvis < .32) first = C.time;
+        if (!shoulder && r[8] - p.y < .32) shoulder = C.time;
+        for (let i = 0; i < 112; i += 7) for (const j of [i, i + 3]) {
+          floor = Math.min(floor, r[j+1] - p.y - r[i+6]);
+          const z = (r[j] - s.ox) * s.fx + (r[j+2] - s.oz) * s.fz;
+          front = Math.min(front, z - row * s.stepD - r[i+6]);
+        }
+      }, 1 / hz);
+      if (sitting) expect(hip).toBeLessThan(.65);
+      expect(first).toBeGreaterThan(0);
+      expect(shoulder).toBeGreaterThan(first);
+      expect(front).toBeGreaterThan(0);
+      expect(floor).toBeGreaterThan(-.035);
+      cl.reset(); cl.dispose();
+    });
+
   it("keeps feet clear of a struck fan as a neighbour stands and both teams change places", () => {
     const { cl, ctx, C, s } = start();
     const p = cl._standPt(0, s.aisleXs[0] + 3.4925, 4 * s.stepH, 3 * s.stepD + .87, {});
@@ -730,7 +762,8 @@ describe("CrowdLife access to occupied tiers", () => {
       x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
     const h = C.hurt.find(q => q.on), person = new Person(), helper = new Person();
     let gap = Infinity, last = 0, next = 0, steps = 0, worst = 0, exit = 0, falseAlarm = false;
-    const relief = new Person();
+    const relief = new Person(), lowering = new Map();
+    let drop = 0;
     let near = Infinity, change = 0, rising = 0, pan = Infinity;
     const up = new Map(), seen = new Set();
     run(cl, ctx, 120, () => {
@@ -748,6 +781,11 @@ describe("CrowdLife access to occupied tiers", () => {
         for (let i = 70; i < 112; i += 7) {
           gap = Math.min(gap, segSeg(r, i, v, 0) - r[i+6] - v[6]);
           support = Math.min(support, Math.min(r[i+1], r[i+4]) - a.y - r[i+6]);
+        }
+        if (w.bench && w.phase === K.DO && w.k < .99) {
+          const y = a.fr[22];
+          if (lowering.has(w.id)) drop = Math.max(drop, lowering.get(w.id) - y);
+          lowering.set(w.id, y);
         }
         if (w.seat?.sitting && !w.seat.calling && w.bench) {
           // Move the same sprung pan the renderer draws, measuring
@@ -792,6 +830,8 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(rising).toBeGreaterThan(0);
     expect(pan).toBeGreaterThan(-.015);
     expect(change).toBeGreaterThan(4);
+    expect(lowering.size).toBeGreaterThanOrEqual(2);
+    expect(drop).toBeLessThan(.05);
     expect(near).toBeGreaterThan(.025);
     expect(up.get("medic") - up.get("head")).toBeGreaterThan(.3);
     expect(steps).toBeGreaterThan(100);

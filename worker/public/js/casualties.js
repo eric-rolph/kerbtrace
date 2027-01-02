@@ -80,6 +80,13 @@ const ON_SIDE = 1.42, FRONT_A = 1.95, FRONT_B = 1.85; // how far they are turned
 const SIDE = both({ SB: 0.04, SR: 0.05, SY: 0.42, HP: -0.3, HY: -0.9, LR: 0.25, LA: -0.11, LE: 0.09, LT: 1.15, RR: 1.32, RA: -0.12, RE: 1.39, RT: 0.73, HL: -0.17, KL: 1.37, HR: -0.17, KR: 0.99, HA: -0.06 });
 const FRONT = both({ SB: -0.02, SR: -0.06, SY: 0.46, HP: 0.17, HY: 0.51, LR: -0.28, LA: 0.33, LE: 0.23, LT: 0.72, RR: 1.53, RA: -0.1, RE: 1.16, RT: -0.33, HL: 0.58, KL: 0.42, HR: 1.31, KR: 1.45, HA: -0.14 });
 const FRONT2 = both({ SB: 0.03, SR: 0.19, SY: 0.41, HP: 0.43, HY: 0.36, LR: 2.23, LA: -0.17, LE: 0.43, LT: 0.33, RR: 1.27, RA: -0.12, RE: 1.12, RT: 0.13, HL: 0.77, KL: 0.44, HR: 1.19, KR: 0.93, HA: -0.15 });
+// On a seat the hips are already low. Keep one knee tucked as
+// they slide off the lip and the other leg opens in the footwell.
+// A forearm can lift, but there is no space to fling both arms out.
+const SLIPPING = both({ HL: 1.37, KL: 1.91, HR: 1.44, KR: 1.86, SB: .18, SR: .12, HP: .13,
+  LR: .27, LE: .54, LA: .055, RR: .63, RE: 1.2, RA: .12, RT: .61, HY: .16 });
+const BUCKLING = both({ HL: .65, KL: 1.23, HR: .4, KR: .81, SB: .035, HP: .18,
+  LR: .04, LE: .23, LA: .06, RR: .21, RE: .36, RA: .009, RT: .64, HY: -.23 });
 // While they roll over: arms held to the chest, knees a little drawn up, so that nothing drags through the ground
 const TUCKED = pose({ SB: 0.16, HP: 0.32, LR: 0.62, LA: -0.05, LE: 2.05, LT: 0.8, RR: 0.62, RA: -0.05, RE: 2.05, RT: 0.8, HL: 0.42, KL: 0.62, HR: 0.36, KR: 0.55, HA: 0.02 });
 // Laid straight, for the stretcher and under a sheet
@@ -846,9 +853,26 @@ export class Casualties {
     if (h.stand >= 0 || !this.solids.hit(x, z, 0.24) || this.solids.hit(h.px, h.pz, 0.24)) { h.px = x; h.pz = z; } else h.vx = h.vz = 0;
     const u = ease(h.t / Math.max(h.dur, h.tipT)); h.yaw = wrap(h.yaw + wrap(h.yawTo - h.yaw) * Math.min(1, u * u * 0.25 + (h.tip >= 1 ? 6 * dt : 0)));
     h.spin += (h.spinTo - h.spin) * (1 - Math.exp(-(h.tip > 0.45 ? 7 : 2) * dt));
-    const R = this._rest(h), F = h.dive ? DIVING : FALLING, q = ease((h.t - h.tipT * 0.55) / 0.42);
+    const row = h.stand >= 0 && !h.dive, seated = row && h.e.sitting;
+    const R = this._rest(h), F = row ? (seated ? SLIPPING : BUCKLING)[h.spin > 0 ? 0 : 1] : h.dive ? DIVING : FALLING;
+    const q = seated ? ease((h.tip - .42) / .61) : ease((h.t - h.tipT * .55) / .42);
     for (let c = 0; c < NPOSE; c++) h.P[c] = F[c] + (R[c] - F[c]) * q;
-    this._blend(h, dt, 14);
+    if (seated) {
+      // Shoulders lag the collapsing hip, then settle after it.
+      const curl = ease(h.tip / .27) * (1 - ease((h.tip - .54) / .46));
+      h.P[SB] += .25 * curl; h.P[HP] += .12 * curl;
+      h.P[BOB] += (.09 + Math.max(0, .97 - h.a.scale) * .48) * (1 - ease((h.tip - .40) / .22));
+      const free = ease((h.tip - .27) / .32) * (1 - ease((h.tip - .66) / .29));
+      h.P[HL] -= .258 * free; h.P[HR] -= .281 * free;
+      h.P[KL] += .15 * free; h.P[KR] += .22 * free;
+      h.P[BOB] -= .009 * free;
+    } else if (row) {
+      const bend = ease((h.tip - .41) / .25) * (1 - ease((h.tip - .76) / .24));
+      h.P[SB] += .34 * bend;
+      h.P[HP] += .19 * bend;
+      h.P[BOB] += .048 * ease(h.tip / .19) * (1 - ease((h.tip - .49) / .24));
+    }
+    this._blend(h, dt, seated ? 20 : 14);
     if (h.tip >= 1 && h.t >= h.dur && h.lift <= 0) { h.phase = LIE; h.t = 0; h.adjX = h.adjZ = 0; h.yaw = h.yawTo; this._settle(h); }
   }
   _rest(h) {
@@ -3030,7 +3054,7 @@ export class Casualties {
     if (kneels) {
       if (h.phase === RISES || h.phase === STAND) { if (w.k > 0) { this._rise(w, dt); if (w.k <= 0) { w.sx = a.x; w.sz = a.z; } return; } P.set(LEADS); this._reachOut(w, h); this._show(w, dt, 6); return; }
       w.k = Math.min(1, w.k + dt / 0.8);
-      if (w.bench && h.row && w.k < .68) a.tread.curb = h.row;
+      if (w.bench && h.row && w.k < .53) a.tread.curb = h.row;
       // Make room for the drape at the shoulder. Ease back onto the
       // heels after letting go and before putting a boot down.
       let clear = 0;
@@ -3049,6 +3073,15 @@ export class Casualties {
       a.yaw = wrap(a.yaw + wrap(w.gyaw - a.yaw) * (1 - Math.exp(-6 * dt)));
       this.space.body(w.id, a.x, a.z, 0.34);
       this._kneeling(w, h, T, e, dt);
+      // The neighbour and clinician have only one pace to lower
+      // themselves. Flex the knees first and let the ankles come
+      // back in turn before the hands have to take any weight.
+      if (w.bench && h.phase === LIE && w.k < .68) {
+        const drop = ease((w.k + .057) / .614);
+        P[HL] *= drop; P[HR] *= drop;
+        P[KL] *= drop; P[KR] *= drop;
+        P[BOB] *= drop;
+      }
       // Bring the knees closer while sidling with the end bars. The
       // outer shin clears the pole before it reaches the seat backs.
       if (shift) w.P[HA] -= .133 * ease(shift / .065);

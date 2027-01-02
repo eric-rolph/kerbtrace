@@ -66,14 +66,14 @@ export const CASE_REACH = .55;
 export function lowerRowCase(C, w) {
   const a = w.a, side = w.h.row.bagLeft ? 1 : -1, p = C._props[w.bag];
   if (!p?.active || p.owner !== a.i) return true;
-  const q = ease((w.k - .01) / .74), across = side * (.34 + (CASE_REACH - .34) * q);
+  const q = ease((w.k - .069) / .73), across = side * (.34 + (CASE_REACH - .34) * q);
   const fore = .08 - .13 * q, s = Math.sin(w.gyaw), c = Math.cos(w.gyaw);
   p.grasp[0] = -Math.PI / 2 + (Math.PI / 2 - side * .3) * q;
   const x = w.sx + s * fore + c * across, z = w.sz + c * fore - s * across;
   const y = a.y + .40 + .03 * a.scale + (.78 * a.scale - .40) * (1 - q);
   hold(w, side, x, y, z, ease(w.k / .26), .36);
   a.hands = side > 0 ? leftOnly : rightOnly;
-  return w.k >= .79;
+  return w.k >= .871;
 }
 
 // Carry the bag ahead of the leading thigh to get past the head

@@ -3358,7 +3358,7 @@ export class CrowdLife {
       p[HL] = p[HR] = up ? 1.08 : 1.45;
       p[KL] = p[KR] = up ? 1.655 : 1.5;
       p[SB] = up ? .53 : .12;
-      if (up) p[BOB] = .092;
+      p[BOB] = up ? .092 : .057;
       p[LR] = p[RR] = .55; p[LE] = p[RE] = .8;
     }
     return a;
