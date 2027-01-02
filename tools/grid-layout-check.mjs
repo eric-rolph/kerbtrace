@@ -70,7 +70,7 @@ async function inspectGrid() {
       path.push(el.parentElement.id);
       if (el === more.querySelector("summary")) break;
     }
-    if (!path.includes("rcFormat") || path.at(-1) !== "rcMore") throw Error("Missed Format or Race rules via " + path);
+    if (!path.includes("rcStyle") || path.at(-1) !== "rcMore") throw Error("Missed Rules or Adjust rules via " + path);
     pad.press(root);
     await frame();
     if (!more.open) throw Error("Race rules did not open");

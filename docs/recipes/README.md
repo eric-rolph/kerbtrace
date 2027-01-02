@@ -11,6 +11,7 @@ How we find things out, so that nobody has to invent it twice. One page per subj
 | Sound: does it fit what happens? | [sound.md](sound.md) |
 | Race weekend: qualifying in rounds | [weekend.md](weekend.md) |
 | A career: seasons, teams, contracts, messages | [campaign.md](campaign.md) |
+| Rules of a race: Arcade, Sport, Grand Prix and single rules | [rules.md](rules.md) |
 | Weekends, seasons, career: the plan | [../CAMPAIGN.md](../CAMPAIGN.md) |
 | Merging, releasing, changing the circuit | [release.md](release.md) |
 
