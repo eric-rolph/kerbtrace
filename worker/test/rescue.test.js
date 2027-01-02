@@ -499,18 +499,19 @@ describe("a whole incident with people", () => {
     });
   });
 
-  it("calls for a safety car only while vehicles move on the road, not while they stand at the wreck", () => {
+  it("keeps the whole race neutral without a gap, from the first vehicle until the last one has left the place", () => {
     const r = rig("gp"), { rd } = r;
     crash(r, 300, 1, { level: 3 });
-    let moving = 0, parked = 0;
+    let parked = 0, near = 0;
     r.run(170, () => {
-      const busy = rd.vehicles.some((v) => v.state !== V_IDLE && v.state !== V_PARKED);
-      if (rd.caution.level === 2) moving++;
-      if (!busy && rd.vehicles.some((v) => v.state === V_PARKED)) { parked++; expect(rd.caution.level).toBeLessThan(2); }
+      const here = rd.vehicles.filter((v) => v.state !== V_IDLE), working = here.some((v) => v.state === V_PARKED);
+      if (working) { parked++; expect(rd.caution.level).toBe(2); } // also while they only stand at the wreck: people are out there
+      if (here.length && rd.caution.level === 2) near++;
       return rd.active;
     });
-    expect(moving).toBeGreaterThan(60);
     expect(parked).toBeGreaterThan(300);
+    expect(near).toBeGreaterThan(parked); // on the way there and back too
+    if (!rd.active) expect(rd.caution.level).toBe(0);
   });
 
   it("does not hold the car for ever", () => {

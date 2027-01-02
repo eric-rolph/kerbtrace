@@ -261,7 +261,7 @@ describe("rescue scenes and the field", () => {
     expect(ahead.targetLat === ahead.defendLat).toBe(!aheadYellow);
   });
 
-  it("holds the virtual safety car while vehicles are on the road, but never for half the race", () => {
+  it("holds the virtual safety car until the last of the crews has gone, however long that takes", () => {
     const m = startRace("gp");
     m.onRadio = vi.fn();
     const p = player(m, { v: 20 });
@@ -274,17 +274,19 @@ describe("rescue scenes and the field", () => {
     const hold = (sec) => run(m, p, sec, () => { m.setRescueCaution({ level: 2, s: 300, lat: 6 }); });
     hold(22);
     expect(m.vsc.active).toBe(true);
-    hold(23); // the crew is still busy, but from here a local yellow has to do
-    expect(m.vsc.active).toBe(false);
-    expect(m._rescueLevel).toBe(1);
+    hold(130);
+    expect(m.vsc.active).toBe(true);
+    expect(m.vsc.ending).toBe(false); // nobody is told to get ready while people are on the road
     expect(out()).toBe(1);
-    // The next incident gets its own, and it ends soon after the vehicles have left the road
     m.setRescueCaution({ level: 0, s: 0, lat: 0 });
+    run(m, p, 7);
+    expect(m.vsc.active).toBe(false);
+    // The next incident gets its own, and it ends soon after the last of them has left
     hold(5);
     expect(m.vsc.active).toBe(true);
     expect(out()).toBe(2);
     m.setRescueCaution({ level: 1, s: 300, lat: 6 });
-    run(m, p, 4);
+    run(m, p, 7);
     expect(m.vsc.active).toBe(false);
   });
 

@@ -343,6 +343,7 @@ export function cornerSplits(graph, reference, guide) {
 // Fixed ~5.3 MB Float32Array (3600 frames × 23 cars × 16 floats = 120 s @ 30 Hz).
 // Strictly separate from LAPLOG v1 Time Trial verification replays.
 const RACE_MAX_FRAMES = 3600;
+const RACE_LONGEST = 18000; // ten minutes, for a race driven here: about 40 MB
 const RACE_MAX_CARS = 23;
 const RACE_CAR_STRIDE = 16;
 const RACE_SAMPLE_HZ = 30;
@@ -421,6 +422,7 @@ function writeRaceCarSlot(buf, o, snap, isPlayer) {
 
 export class RaceReplayRecorder {
   static MAX_FRAMES = RACE_MAX_FRAMES;
+  static LONGEST = RACE_LONGEST;
   static MAX_CARS = RACE_MAX_CARS;
   static STRIDE = RACE_CAR_STRIDE;
   static SAMPLE_HZ = RACE_SAMPLE_HZ;
@@ -454,7 +456,7 @@ export class RaceReplayRecorder {
   }
 
   constructor(maxFrames = RACE_MAX_FRAMES) {
-    this.maxFrames = Math.max(1, Math.min(maxFrames | 0, RACE_MAX_FRAMES));
+    this.maxFrames = Math.max(1, Math.min(maxFrames | 0, RACE_LONGEST));
     this.maxCars = RACE_MAX_CARS;
     this.stride = RACE_CAR_STRIDE;
     this._frameFloats = RACE_MAX_CARS * RACE_CAR_STRIDE;

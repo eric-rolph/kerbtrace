@@ -6,7 +6,7 @@ import { lightThroughOpening } from "./cockpit-light.js";
 import * as THREE from "../vendor/three.module.js";
 import { brakeContact, brakingSlipLevel, roadContact, travelSlip } from "./wheel-contact.js";
 import { rearAero, rearFlap, rearHinge, rearRod } from "./ar01-mesh.js";
-import { FW_DROP, HUB_F, HUB_R, TAILPIPE, TYRE_R, HUB_X } from "./car-size.js";
+import { FW_DROP, HUB_F, HUB_R, TAILPIPE, TYRE_R, HUB_X, WARNING_LAMP } from "./car-size.js";
 import { HOUSE_PARTS, SHAPES, bendPoint, gillSlots, teamBend } from "./car-shape.js";
 import {
   buildDrumGeometry, buildFrontDuctParts, buildLinkGeometry, buildWheelFace, frontFlap, serviceHardware, FRONT_JOINT, FRONT_ROOTS, STEER_ARM,
@@ -7139,6 +7139,13 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
     const bore = [[0.0524, 0], [0.050, 0.10], [0.044, 0.20], [0.0004, 0.205]].map(([r, d]) => new THREE.Vector2(r, -d));
     add(new THREE.LatheGeometry(bore, 24).rotateX(-Math.PI / 2).translate(px, py, pz + 0.006), exhaustInnerMat);
   };
+
+  // The medical warning lamp: a low dark socket in the slope of the nose, and its blue lens
+  if (!translucent) {
+    const [lx, ly, lz] = WARNING_LAMP, tilt = 0.25;
+    add(new THREE.CylinderGeometry(0.021, 0.026, 0.014, 18).rotateX(tilt).translate(lx, ly - 0.0085, lz), carbonSatin);
+    add(new THREE.SphereGeometry(0.017, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1).rotateX(tilt).translate(lx, ly - 0.003, lz), stdMat(0x2a58c8, { roughness: 0.12, metalness: 0 }));
+  }
 
   if (useHeroBody) {
     const heroMatMap = {

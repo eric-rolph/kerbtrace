@@ -103,6 +103,12 @@ describe("the others", () => {
     const a = fresh(true); a.rival(1, { v: 20, nx: 0, nz: -1, yaw: 0 }); expect(a._blow.front).toBeCloseTo(20); expect(a._blow.side).toBeCloseTo(0);
     a.rival(2, { v: 20, nx: 0, nz: -1, yaw: Math.PI / 2 }); expect(a._blow.side).toBeCloseTo(20); expect(a._blow.front).toBeCloseTo(0);
   });
+  it("says that a race is only slowed down where its rules know no red flag", () => {
+    const a = fresh(true), out = []; a.people({ state: 4, byPlayer: false, deliberate: false }); a.stopped = false;
+    for (let t = 0; t < 4; t += 1 / 60) { const s = a.frame(1 / 60, { speed: 9 }).say; if (s) out.push(s); }
+    expect(out).toEqual(["People have been hurt beside the track. Slow down."]); expect(a.lines().join(" ")).toContain("The race was slowed down because people have been hurt");
+    expect(fresh(true).stopped).toBeUndefined();
+  });
   it("people who are hurt stop the race; driving into them on purpose ends the session", () => {
     const a = fresh(true); a.people({ state: 1, byPlayer: true, deliberate: true }); expect(a.out.red).toBe(""); expect(a.out.end).toBe("");
     a.people({ state: 4, byPlayer: true, deliberate: false }); expect(a.out.red).toBe(RED.people); expect(a.out.end).toBe(""); expect(a.frame(1 / 60, { speed: 9 }).cut).toBe(false);

@@ -6,7 +6,7 @@ import { tvVisible } from "../public/js/presentation.js";
 // The medical rig tests real obstruction and lens math. Exercise the two
 // application paths here, including holes in the recorded seat order.
 const app = readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
-const broadcast = app.match(/function (?:incidentView|filmDriver)\([^]*?\n\}/g).join("\n");
+const broadcast = app.match(/function (?:incidentView|filmDriver|nearestOnTrack)\([^]*?\n\}/g).join("\n");
 const follow = app.match(/\/\/ Chase \/ Bumper follow on focused car[^]*?camera\.lookAt\(_camB\);/)[0];
 
 function setup({ seconds = 17 } = {}) {

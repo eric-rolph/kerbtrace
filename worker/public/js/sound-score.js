@@ -5,7 +5,13 @@ import { RecordedScore } from "./recorded-score.js";
 // missing recordings need the synthesizer. A late load must honour silence.
 export function makeScore(ctx, out, options, make = () => new Music(ctx, out)) {
   let revision = 0, clock, pending, synth;
+  const load = () => pending ??= (async () => {
+    const candidate = make();
+    return await candidate.load() ? candidate : null;
+  })().catch(() => null);
   const score = new RecordedScore(ctx, out, {
+    /** Before the first grid: its arrangement must not wait for a module. */
+    async prepare() { if (!synth) synth = await load(); },
     async setScene(name) {
       const id = ++revision;
       clearTimeout(clock);
@@ -14,11 +20,7 @@ export function makeScore(ctx, out, options, make = () => new Music(ctx, out)) {
         return;
       }
       if (!synth) {
-        pending ??= (async () => {
-          const candidate = make();
-          return await candidate.load() ? candidate : null;
-        })().catch(() => null);
-        const loaded = await pending;
+        const loaded = synth ?? await load();
         if (id !== revision) return;
         pending = null;
         if (!loaded) return score.finish(true);

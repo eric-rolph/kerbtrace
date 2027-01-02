@@ -3722,8 +3722,10 @@ export class DriverScene {
     if (!this.actors[slot] || !info.pos) return false;
     if (info.model && this.left.has(info.model)) return false; // nobody sits in it any more
     const A = this.actors;
+    let his = false; // the man in this place has sat in this car since the blow
     if (!info.knock) {
       const k = this._playing(info), n = this._knockedIn(info);
+      his = n >= 0;
       if (k >= 0 && A[k].alone) {
         this._trade(k, slot);
         A[slot].alone = !!info.alone;
@@ -3731,8 +3733,8 @@ export class DriverScene {
       }
       if (n >= 0) this._trade(n, slot);
     }
-    if (A[slot].on && !A[slot].knocked) { // somebody the crews have not met yet plays here: he goes on in another place if there is one
-      const f = A[slot].alone ? A.findIndex((b) => !b.on) : -1;
+    if (A[slot].on && !his) { // somebody the crews have not met yet plays here, or one who was only shaken in another car: he goes on in another place if there is one
+      const f = A[slot].alone || A[slot].knocked ? A.findIndex((b) => !b.on) : -1;
       if (f >= 0) this._trade(slot, f); else A[slot].end();
     }
     const a = A[slot];
