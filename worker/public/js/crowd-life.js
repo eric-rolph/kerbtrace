@@ -98,7 +98,7 @@ const PROP_NAMES = ["balloons", "long-lens cameras", "smartphones", "cups", "bea
 // Several shapes share one mesh; Prop.sub picks which one an instance shows (see KIT_VERTEX)
 const H_OPEN = 0, H_FULL = 1, H_FIRE = 2;
 const T_BROOM = 0, T_BAG = 1, T_SCREEN = 2, T_CUTTER = 3, T_MAP = 4, T_FRISBEE = 5, T_BOOK = 6, T_SACK = 7, T_LEASH = 8,
-  T_STRETCHER = 9, T_SHEET = 10, T_COVER = 11, T_COLLAR = 12, T_CLOTH = 13, T_BELTS = 14, T_PEN = 15;
+  T_STRETCHER = 9, T_SHEET = 10, T_COVER = 11, T_COLLAR = 12, T_CLOTH = 13, T_BELTS = 14, T_PEN = 15, T_ENDS = 16;
 const ROADSIDE = 10; // A case on the road belongs to this rescue until recovered.
 // Detached kit, retained on its door until the vehicle finishes its trip.
 // The handle rests on the stop below the arm rest in fleet-build.js.
@@ -1521,7 +1521,9 @@ varying float vFabric;
 const KIT_COLOR = `vFabric = step(0.5, -aAux.y);
 if (aAux.y > 5.5) vColor.xyz = color;
 `;
-const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5) transformed = vec3(0.0);
+// The fine mesh has rails but no crossbars. Keep the same two end tubes
+// through every level of detail, including the hand-over-hand turn.
+const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
 else if (aAux.y > 8.5) {
   // Hinge each outer leaf at its own upright. The centre and both
   // handles stay rigid. A folded panel is lifted clear of the ground.
@@ -1893,6 +1895,24 @@ function signatureInk(THREE) {
   return g;
 }
 
+// The orange end stop on the detailed cot is above the crown. Give
+// the head a thin, dished pad, leaving both ears clear and the rails
+// exposed. Its centre sits 15 mm above the canvas.
+function headPad(THREE) {
+  const g = new THREE.BoxGeometry(.39, .044, .347, 12, 2, 10);
+  const a = g.attributes.position;
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+    const side = x / .195, end = z / .1735, top = y / .044 + .5;
+    const rim = Math.pow(side, 8) + Math.pow(end, 8);
+    const pillow = .045 - .031 * Math.exp(-105 * x * x - 74 * z * z);
+    a.setXYZ(i, x * (1 - .081 * end ** 6), -.005 + top * (pillow + .005 - .009 * rim),
+      z * (1 - .09 * side ** 6) - 1.631);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function buildHandToolGeo(THREE) {
   const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind,
     kind === T_SCREEN ? 9 : kind === T_COVER || kind === T_SHEET || kind === T_CLOTH ? -1 : 0);
@@ -1948,10 +1968,11 @@ function buildHandToolGeo(THREE) {
     part(box(THREE, 0.5, 0.03, 1.9, 0, -0.015, -0.92), 0.72, 0.36, 0.12, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
     part(tiltX(cyl(THREE, 0.018, 0.018, 2.62, 6, 0, 0, 0), Math.PI * 0.5).translate(-0.27, -0.02, -0.92), 0.72, 0.74, 0.76, T_STRETCHER),
+    finishGeo(THREE, headPad(THREE), .59, .68, .74, T_ENDS, -1),
     // At each end the lead can slide an inside hand across this
     // tube while stepping out from between the handles to load.
     ...[-1.113, 1.113].map(z => part(cyl(THREE, .016, .016, .54, 6, 0, 0, 0)
-      .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .26, .29, .31, T_STRETCHER)),
+      .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .32, .35, .37, T_ENDS)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
     part(drape(THREE, .375, .126, -1.93, 39), .80, .81, .80, T_SHEET),
@@ -8602,7 +8623,9 @@ export class CrowdLife {
       if (!p.active) continue;
       const thing = p.sub === T_STRETCHER ? THING.STRETCHER : p.sub === T_CUTTER ? THING.CUTTER : p.sub === T_BAG ? THING.BAG : -1;
       if (thing < 0) continue;
-      const show = this._held(p, all) && !F.thing(thing, this._propArr[P_KIT], i * 16, p.cab ? p : null) || !F.ready ? p.sub : -9; // no simple shape has this number
+      const held = this._held(p, all);
+      const fine = held && F.thing(thing, this._propArr[P_KIT], i * 16, p.cab ? p : null);
+      const show = !F.ready || (held && !fine) ? p.sub : fine && p.sub === T_STRETCHER ? T_ENDS : -9;
       if (at.array[i * 4] !== show) { at.array[i * 4] = show; at.needsUpdate = true; }
     }
     for (let i = 0; i < MAX_ACTORS; i++) { const a = this._actors[i]; if (a.active && a.fig >= 0 && a.act === A_RADIO && !a.own && a.propL < 0) F.radio(a.fig); }

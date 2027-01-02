@@ -56,7 +56,7 @@ export function reachRails(a, torso) {
 // Each end needs to be within reach of the person carrying that end.
 // Heights are relative to the feet of the carriers, including any bank.
 export function carryHeight(h, medic, bearer, fraction) {
-  const head = medic.y + .945 * medic.scale, foot = bearer.y + .945 * bearer.scale;
+  const head = medic.y + .918 * medic.scale, foot = bearer.y + .918 * bearer.scale;
   const pitch = Math.atan2(head - foot, 2.4 * h.a.scale);
   const centre = .5 * (head + foot) - .92 * h.a.scale * Math.sin(pitch);
   h.y += (centre - .80 - h.y) * fraction;
@@ -77,6 +77,11 @@ function rail(w, h, side, along, left, weight, twist) {
 
 export function carryGrip(w, h, head, weight) {
   const face = Math.cos(w.a.yaw - h.yaw) < 0 ? -1 : 1;
+  // Check down at the grips before the feet start the pivot.
+  if (h.post && h.leg === 2 && h.back === head) {
+    const d = Math.hypot(w.a.x - h.ex, w.a.z - h.ez);
+    w.P[HP] += .35 * ease((.88 - d) / .72);
+  }
   freeRails(w);
   for (let side = 1; side >= -1; side -= 2)
     rail(w, h, side, (head ? -1.20 : 1.20) * h.a.scale, face * side, weight);
@@ -222,6 +227,14 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
     const weight = 1 - ease(first ? (t - 3.90) / .48 : (t - 5.62) / .48);
     w.P.set(carrying);
     w.P[HP] = .16 + .22 * (1 - away);
+    if (first) {
+      // Sight the bar over the near shoulder, then the patient, before
+      // looking up to check that the attendant is ready.
+      w.P[CH.SY] = -near * .26 * ease(t / .4) * (1 - ease((t - .57) / .62));
+      w.P[CH.HY] = -near * (.94 * ease(t / .30) * (1 - ease((t - .5) / .83))
+        + .28 * ease((t - 1.22) / .7) - .94 * ease((t - 2.47) / 1.03)) * (1 - ease((t - 4.1) / .52));
+      w.P[HP] += .18 * ease(t / .44) - .46 * ease((t - 2.25) / 1.26);
+    }
     w.P[SB] = first ? (.07 + .113 * ease((pivot - .32) / .28) * (1 - ease((pivot - .48) / .5))) * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
     for (let side = 1; side >= -1; side -= 2) {
       if (first) {
@@ -234,7 +247,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
         const load = inside ? 1 : (1 - ease(pivot / .19)) + ease((pivot - .72) / .48);
         const alongRail = ease((pivot - .72) / .48);
         const end = inside ? 1.20 - .087 * ease(pivot / .185) : 1.20;
-        rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, -.13 + .89 * ease((pivot - .33) / .28));
+        rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, .76 - .73 * ease(t / .35) * (1 - ease((pivot - .33) / .28)));
       } else rail(w, h, side, -1.22 * flip * k, flip * side, weight);
     }
     d._show(w, dt, 9, w.a.moving);

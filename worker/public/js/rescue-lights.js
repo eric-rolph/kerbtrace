@@ -10,10 +10,13 @@ import { BEACON_CYCLE } from "./fleet-surface.js";
 
 export const NGLOW = 72;
 /** The three vehicles nearest to the camera, for whoever stands in their light: roof [x, y, z, way to the front], forward [x, y, z, headlamps], colour of the beacons now. */
-export const BEATS = { uBeatAt: { value: new Float32Array(12) }, uBeatTo: { value: new Float32Array(12) }, uBeatCol: { value: new Float32Array(9) } };
+// The two loading lamps have their own uniform. A spectator transfer
+// may outlast the track response or take place at the same time.
+export const BEATS = { uBayAt: { value: new Float32Array(8) }, uBeatAt: { value: new Float32Array(12) }, uBeatTo: { value: new Float32Array(12) }, uBeatCol: { value: new Float32Array(9) } };
 export const BEATS_GLSL = `uniform vec4 uBeatAt[3];
 uniform vec4 uBeatTo[3];
 uniform vec3 uBeatCol[3];
+uniform vec4 uBayAt[2];
 /** Light on a surface of colour c at wp; band 0 to 1: cloth that throws light back to where it came from. */
 vec3 beatLight(vec3 wp, vec3 n, vec3 c, float band) {
   vec3 sum = vec3(0.0), eye = normalize(cameraPosition - wp);
@@ -26,6 +29,14 @@ vec3 beatLight(vec3 wp, vec3 n, vec3 c, float band) {
     float cone = smoothstep(0.78, 0.96, dot(-h, uBeatTo[i].xyz)) * uBeatTo[i].w * min(1.0, 70.0 / f);
     sum += open * uBeatCol[i] * (c * (1.1 * max(0.0, dot(n, l) * 0.8 + 0.2)) + band * (0.16 + 0.9 * smoothstep(0.88, 0.995, dot(l, eye)))) / (1.0 + 0.045 * d);
     sum += vec3(1.0, 0.95, 0.86) * cone * (c * (0.9 * max(0.0, dot(n, h))) + band * 0.5 * smoothstep(0.88, 0.995, dot(h, eye)));
+  }
+  for (int i = 0; i < 2; i++) {
+    if (uBayAt[i].w <= 0.0) break;
+    vec3 l = uBayAt[i].xyz - wp;
+    float d = max(dot(l, l), 0.2);
+    l *= inversesqrt(d);
+    float a = uBayAt[i].w * (1.0 - smoothstep(1.8, 14.0, d));
+    sum += vec3(1.0, 1.0, .96) * a * (c * (0.30 + max(dot(l, n), 0.0)) + .12 * band);
   }
   return sum;
 }
@@ -70,7 +81,10 @@ function hidden(boxes, x, y, z, cx, cy, cz) {
 }
 
 export class RescueLights {
-  constructor(T) {
+  constructor(T, { trackBeacons = true } = {}) {
+    // Only the track fleet owns the shared beacon light on the crews.
+    // Enclosure crews still cast their own halos and light the ground.
+    this.trackBeacons = trackBeacons;
     this.T = T; this.night = 0; this.time = 0; this.dt = 0; this.n = 0; this.m = 0; this.cam = new T.Vector3(); this.fwd = new T.Vector3(0, 0, 1); this._e = new T.Matrix4(); this.seen = new Map();
     this.glows = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({
       transparent: true, depthWrite: false, blending: T.AdditiveBlending,
@@ -78,23 +92,23 @@ export class RescueLights {
       fragmentShader: "varying vec2 vP;\nvarying vec3 vCol;\nvoid main() { float r = 1.0 - min( 1.0, length( vP ) ); gl_FragColor = vec4( vCol * ( r * r * ( 0.35 + 0.65 * r ) + 1.6 * pow( r, 9.0 ) ), 1.0 ); }",
     }), NGLOW);
     // light on the ground multiplies what lies there, so the road keeps its grain. Two nets for each vehicle follow the ground in steps of 1.3 to 2.6 m: the headlamps' ahead, the beacons' all round.
-    this.tint = Array.from({ length: SLOTS * 2 }, () => new T.Vector3());
+    this.tint = Array.from({ length: SLOTS * 2 }, () => new T.Vector4(0, 0, 0, 0));
     this.pools = new T.Mesh(netGeometry(T), new T.ShaderMaterial({
       uniforms: { uTint: { value: this.tint } }, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.DstColorFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
       vertexShader: `#define NETS ${SLOTS * 2}
 attribute vec3 aAt;
-uniform vec3 uTint[ NETS ];
+uniform vec4 uTint[ NETS ];
 varying vec2 vAt;
-varying vec3 vCol;
+varying vec4 vCol;
 varying float vKind;
 void main() {
   int net = int( aAt.z + 0.5 ); vAt = aAt.xy; vCol = uTint[ net ]; vKind = mod( aAt.z, 2.0 );
   // the same point of the picture, but as near as if the ground were a hand higher (round the vehicle less, or its tyres would be lit from outside): small bumps between the knots do not cut the light
   vec3 p = position, d = cameraPosition - p; p += d * min( 0.12, ( vKind < 0.5 ? 0.10 : 0.025 ) / max( d.y, 0.4 ) );
-  gl_Position = dot( vCol, vec3( 1.0 ) ) > 0.0 ? projectionMatrix * viewMatrix * vec4( p, 1.0 ) : vec4( 2.0, 2.0, 2.0, 1.0 );
+  gl_Position = dot( vCol, vec4( 1.0 ) ) > 0.0 ? projectionMatrix * viewMatrix * vec4( p, 1.0 ) : vec4( 2.0, 2.0, 2.0, 1.0 );
 }`,
       fragmentShader: `varying vec2 vAt;
-varying vec3 vCol;
+varying vec4 vCol;
 varying float vKind;
 // dipped beam: a bright patch from a few metres ahead, wide on the near side, cut off some twenty metres out
 float lobe( float s ) { float w = 0.50 + 0.105 * vAt.y, d = ( vAt.x - s * ( 0.70 + 0.030 * vAt.y ) ) / w; return exp( - d * d ); }
@@ -102,7 +116,13 @@ void main() {
   float a;
   if ( vKind < 0.5 ) { float z = vAt.y; a = ( lobe( 1.0 ) + lobe( - 1.0 ) ) * smoothstep( 0.6, 5.0, z ) * ( 1.0 - smoothstep( 15.0, 25.0, z ) ) / ( 1.0 + z * z * 0.0045 ) * ( 1.0 - smoothstep( 2.6, 4.7, abs( vAt.x ) ) ); }
   else { float r = length( vAt ); a = smoothstep( 0.9, 1.9, r ) * ( 1.0 - smoothstep( 2.0, 6.4, r ) ); a *= a; }
-  gl_FragColor = vec4( vCol * a, 0.0 );
+  // The overhead loading lamp reaches the ground just behind the sill.
+  vec3 pool = vCol.rgb * a;
+  if (vCol.a > 0.0) {
+    vec2 q = vec2(vAt.x / 2.70, (vAt.y + 3.95) / 2.35);
+    pool += vec3(4.6, 4.7, 4.4) * vCol.a * (1.0 - smoothstep(0.0, 1.0, dot(q, q)));
+  }
+  gl_FragColor = vec4( pool, 0.0 );
 }`,
     }));
     this.laid = new Float64Array(SLOTS * 4).fill(NaN); this.moved = false;
@@ -114,7 +134,7 @@ void main() {
     this.glows.name = "Rescue lamp glows"; this.glows.renderOrder = 6; this.pools.name = "Rescue light on the ground"; this.pools.renderOrder = 4.2; // over road paint, worn verges and tyre marks, under smoke
   }
 
-  begin(cam, fwd, night, time, dt) { this.cam.copy(cam); this.fwd.copy(fwd); this.night = night; this.time = time; this.dt = dt; this.n = this.m = 0; for (const q of this.tint) q.set(0, 0, 0); this.beats = 0; BEATS.uBeatAt.value.fill(0); }
+  begin(cam, fwd, night, time, dt) { this.cam.copy(cam); this.fwd.copy(fwd); this.night = night; this.time = time; this.dt = dt; this.n = this.m = 0; for (const q of this.tint) q.set(0, 0, 0, 0); this.beats = 0; if (this.trackBeacons) BEATS.uBeatAt.value.fill(0); }
 
   /** Brightness of one beacon slot now, as the lens shows it. */
   flash(v, slot) {
@@ -144,10 +164,11 @@ void main() {
     }
     const dim = night * (1 - Math.min(1, Math.max(0, (far - 90) / 40))), s = v.index; if (dim < 0.03 || !(s < SLOTS)) return;
     const b = blue * dim, a = amber * dim, head = this.tint[s * 2], beat = this.tint[s * 2 + 1];
-    if (h > 0.05) head.set(7.4 * h * dim, 7.0 * h * dim, 6.0 * h * dim);
-    if (b + a > 0.02) beat.set(0.25 * b + 4.2 * a, 0.9 * b + 1.7 * a, 5.6 * b + 0.12 * a);
-    if (h > 0.05 || b + a > 0.02) this._beat(e, far, H[2], h * dim, beat);
-    if (h > 0.05 || b + a > 0.02) { this.m++; this._lay(v, ground, s, H[2]); }
+    if (h > 0.05) head.set(7.4 * h * dim, 7.0 * h * dim, 6.0 * h * dim, 0);
+    if (b + a > 0.02) beat.set(0.25 * b + 4.2 * a, 0.9 * b + 1.7 * a, 5.6 * b + 0.12 * a, 0);
+    beat.w = (v.work || 0) * dim;
+    if (this.trackBeacons && (h > 0.05 || b + a > 0.02)) this._beat(e, far, H[2], h * dim, beat);
+    if (h > 0.05 || b + a > 0.02 || beat.w > 0) { this.m++; this._lay(v, ground, s, H[2]); }
   }
 
   /** The medical warning lamp of a crashed car (car.js draws it): blue, twice a second, for everybody who comes to help. e: the car's world matrix. Small from near, so that it stays on its lens. */
@@ -208,6 +229,6 @@ void main() {
     if (on) { this.laid.fill(NaN); for (let i = 0; i < p.count; i++) p.setXYZ(i, x + (i % 5) * 0.004, y + (i % 3) * 0.004, z); p.needsUpdate = true; }
     this.pools.visible = !!on;
   }
-  hide() { this.glows.visible = this.pools.visible = false; BEATS.uBeatAt.value.fill(0); }
+  hide() { this.glows.visible = this.pools.visible = false; if (this.trackBeacons) BEATS.uBeatAt.value.fill(0); }
   dispose() { for (const m of [this.glows, this.pools]) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } this.glows.dispose(); }
 }

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { EnclosurePosts, lanesOverlap } from "../public/js/spectator-posts.js";
 import { PublicResponse } from "../public/js/spectator-response.js";
 import * as THREE from "../public/vendor/three.module.js";
-import { vehicleGeometry } from "../public/js/rescue-models.js";
+import { EnclosureLights } from "../public/js/spectator-lights.js";
+import { BEATS } from "../public/js/rescue-lights.js";
+import { WORLD_ATMO } from "../public/js/lighting.js";
+import { createVehicleMaterial, LAMP_TIME, vehicleGeometry } from "../public/js/rescue-models.js";
 import { bodyCapsules, gloveContacts } from "../public/js/crew-space.js";
 import { HANDS } from "../public/js/crew-figures.js";
 import { numberedAmbulance, receive } from "../public/js/spectator-ambulance.js";
@@ -25,6 +28,55 @@ function waiting() {
 }
 
 describe("public ambulance crew and identity", () => {
+  it("lights the enclosure after the circuit fleet goes idle and preserves track beacon lighting", () => {
+    const C = {
+      _T: THREE, _root: new THREE.Group(), _camPos: new THREE.Vector3(2, 2, 8),
+      _camFwd: new THREE.Vector3(0, 0, -1), _ground: (x, z) => z * .02,
+    };
+    const { v, posts } = waiting();
+    const fleet = createVehicleMaterial(), local = createVehicleMaterial(null, { clock: posts.clock });
+    const compile = m => {
+      const shader = { uniforms: {}, vertexShader: "", fragmentShader: "" };
+      m.onBeforeCompile(shader);
+      return shader.uniforms.uLampTime;
+    };
+    expect(compile(fleet)).toBe(LAMP_TIME);
+    expect(compile(local)).toBe(posts.clock);
+    const lights = new EnclosureLights(C, v.spec, 1);
+    const before = WORLD_ATMO.uNightDarken.value, saved = BEATS.uBeatAt.value.slice();
+    const clock = LAMP_TIME.value;
+    try {
+      WORLD_ATMO.uNightDarken.value = 1;
+      const u = local.userData;
+      u.uLamps.value.x = .7;
+      u.uBeacon.value.set(1, 1, 0, 0);
+      v.skin = { origin: new THREE.Matrix4().makeRotationX(-.02), u };
+      v.door = 1;
+      BEATS.uBeatAt.value.fill(11);
+      for (const at of [.16, 1.16]) {
+        posts.clock.value = at;
+        lights.update(C, [v], at, .1);
+        expect(lights.shade.count).toBe(1);
+        expect(lights.lamps.pools.visible).toBe(true);
+        expect(lights.lamps.glows.visible).toBe(true);
+        expect(lights.lamps.flash(v.skin.light, 0) > .1).toBe(at < 1);
+        expect(BEATS.uBayAt.value[3]).toBeGreaterThan(.7);
+        expect(lights.lamps.tint[1].w).toBe(1);
+        expect(compile(local).value).toBe(at);
+      }
+      v.phase = "off";
+      lights.update(C, [v], 2, .1);
+      expect(lights.shade.visible || lights.lamps.glows.visible || lights.lamps.pools.visible).toBe(false);
+      expect(BEATS.uBeatAt.value.every(x => x === 11)).toBe(true);
+      expect(BEATS.uBayAt.value[3]).toBe(0);
+      expect(LAMP_TIME.value).toBe(clock);
+    } finally {
+      lights.dispose(); local.dispose(); fleet.dispose();
+      BEATS.uBeatAt.value.set(saved); WORLD_ATMO.uNightDarken.value = before;
+    }
+    expect(C._root.children).toHaveLength(0);
+  });
+
   it.each([.91, .96, 1, 1.07])("receives a stretcher at scale %f without leaning through the cabinet", scale => {
     const P = new Float64Array(20), body = new Float64Array(7 * 16), hand = new Float64Array(9);
     const h = { t: 0, boarding: { along: -1.6 }, a: { scale } };

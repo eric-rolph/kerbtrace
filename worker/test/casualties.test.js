@@ -679,6 +679,34 @@ describe("a driver who cannot leave the car", () => {
 });
 
 describe("public transport after triage", () => {
+  it("keeps both end grips on a detailed stretcher and restores the whole prop on fallback", () => {
+    const { cl, C } = rig(), kind = C.kitKind;
+    const bed = cl._props[cl._allocProp(kind, -1, 0, C.kits.STRETCHER)];
+    bed.zeroed = false;
+    const kit = cl._propKit[kind].array;
+    const geometry = cl._propMesh[kind].geometry;
+    const aux = geometry.getAttribute("aAux"), pos = geometry.getAttribute("position");
+    const original = cl.figures;
+    cl.figures = { ready: true, thing: () => true };
+    cl._things(true);
+    const ends = kit[bed.idx * 4];
+    expect(ends).not.toBe(bed.sub);
+    for (const end of [-1, 1]) {
+      const xs = [];
+      for (let i = 0; i < aux.count; i++) {
+        if (aux.getX(i) === ends && Math.abs(pos.getZ(i) + .92 - end * 1.113) < .02)
+          xs.push(pos.getX(i));
+      }
+      expect(Math.min(...xs)).toBeCloseTo(-.27, 3);
+      expect(Math.max(...xs)).toBeCloseTo(.27, 3);
+    }
+    cl.figures.thing = () => false;
+    cl._things(true);
+    expect(kit[bed.idx * 4]).toBe(C.kits.STRETCHER);
+    cl.figures = original;
+    cl.dispose();
+  });
+
   it("loads either end first, stays on the poles and keeps everyone visible through the last door", () => {
     const { R, C } = crowdedScene();
     const lodged = new Set(), loaded = new Set(), left = new Set();

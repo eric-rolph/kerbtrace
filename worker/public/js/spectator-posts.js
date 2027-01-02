@@ -2,7 +2,8 @@
 // track ambulances have their own drivers, destinations and dispatch.
 // An enclosure can lack a safe service lane. In that case the unit
 // waits beyond the enclosure and the foot team still has a destination.
-import { vehicleSpec, vehicleBones, vehicleGeometry, createVehicleMaterial } from "./rescue-models.js";
+import { EnclosureLights } from "./spectator-lights.js";
+import { BEACON_CYCLE, vehicleSpec, vehicleBones, vehicleGeometry, createVehicleMaterial } from "./rescue-models.js";
 import { AmbulanceCrew, furniture, numberedAmbulance } from "./spectator-ambulance.js";
 import { sceneFire } from "./spectator-response.js";
 
@@ -148,9 +149,9 @@ function blinds(T, parent) {
   return pair;
 }
 
-function skin(C, v, geometry, atmo) {
+function skin(C, v, geometry, atmo, clock) {
   const T = C._T;
-  const mat = createVehicleMaterial(atmo, { axles: S });
+  const mat = createVehicleMaterial(atmo, { axles: S, clock });
   const mesh = new T.SkinnedMesh(numberedAmbulance(T, geometry, v.slot), mat);
   const bones = Array.from({ length: S.bones }, () => {
     const b = new T.Bone();
@@ -205,6 +206,8 @@ export class EnclosurePosts {
     this.bays = director.response.units.map(u => bay(u.id));
     this.crew = new AmbulanceCrew(director.crowd, this.bays.length);
     this.cursor = this.next = 0;
+    this.clock = { value: 0 };
+    this.lights = null;
     this.geometry = null;
     this.owned = false;
   }
@@ -245,6 +248,7 @@ export class EnclosurePosts {
       m.removeFromParent(); m.geometry.dispose(); m.skeleton.dispose(); m.material.dispose();
       v.skin = null;
     }
+    this.lights?.dispose(); this.lights = null;
     if (this.owned && this.geometry) {
       const less = this.geometry.userData.less;
       if (less && less !== this.geometry) less.dispose();
@@ -283,7 +287,8 @@ export class EnclosurePosts {
           this.geometry = shared?.full ?? vehicleGeometry(KIND, { skinned: true });
           this.owned = !shared;
         }
-        v.skin = skin(D.crowd, v, this.geometry, this.atmosphere);
+        this.lights ??= new EnclosureLights(D.crowd, S, this.bays.length);
+        v.skin = skin(D.crowd, v, this.geometry, this.atmosphere, this.clock);
       }
       pose(v);
       break;
@@ -399,6 +404,10 @@ export class EnclosurePosts {
       mark(D, v);
       pose(v);
       this.crew.step(v, D.time, dt);
+    }
+    if (this.lights) {
+      this.clock.value = D.time % (BEACON_CYCLE * 1000);
+      this.lights.update(C, this.bays, this.clock.value, dt);
     }
   }
 }

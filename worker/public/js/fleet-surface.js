@@ -206,10 +206,11 @@ const fragEnd = (night) => `
  * Paint, glass, rubber and lamps in one material. Each vehicle owns one (so its lamps are its own) but all of them compile to a single
  * program. uLamps: x headlamps, y tail lamps, z indicators, w work lights. uBeacon: x brightness, y 0 double flash .. 1 slow pulse,
  * z phase offset, w thins the vehicle out in a dot pattern. uPose: x 1 while the crew sits inside, y 0..1 roller shutters up.
+ * clock: shared time for a fleet, independent of any other dispatch.
  * axles: vehicleSpec of the vehicle, for the dirt behind its wheels; fan: how much of it.
  * uDent: two dents, each a place with its radius and a push with its crumple.
  */
-export function createVehicleMaterial(applyWorldAtmosphere = null, { lights = 0, axles = null, key = "ApexRescueFleet2026_v8" } = {}) {
+export function createVehicleMaterial(applyWorldAtmosphere = null, { lights = 0, axles = null, clock = LAMP_TIME, key = "ApexRescueFleet2026_v8" } = {}) {
   loadMaps();
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.045, transparent: true, depthWrite: true });
   mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.OneFactor; mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
@@ -220,7 +221,7 @@ export function createVehicleMaterial(applyWorldAtmosphere = null, { lights = 0,
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
     if (typeof applyWorldAtmosphere === "function") applyWorldAtmosphere(shader, ATMO);
-    Object.assign(shader.uniforms, MAPS, { uAxle, uLamps, uBeacon, uPose, uDent, uLampTime: LAMP_TIME });
+    Object.assign(shader.uniforms, MAPS, { uAxle, uLamps, uBeacon, uPose, uDent, uLampTime: clock });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", VERT_HEAD).replace("#include <begin_vertex>", VERT_BEGIN)
       // the atmosphere reads the world position before skinning; give it the real one
