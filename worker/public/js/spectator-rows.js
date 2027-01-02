@@ -280,8 +280,7 @@ export function rowSpot(w, who, raise) {
   put("gx", "gz", walk);
   put("kx", "kz", work);
   w.rowFloor = w.seat?.calling ? w.seat.level : i;
-  w.gyaw = raise && (who === "foot" || who === "head") ? Math.atan2(r.exit * r.turn * s.rx, r.exit * r.turn * s.rz)
-    : who === "medic" ? Math.atan2(-s.fx, -s.fz) : Math.atan2(h.px - w.kx, h.pz - w.kz);
+  w.gyaw = who === "medic" ? Math.atan2(-s.fx, -s.fz) : Math.atan2(h.px - w.kx, h.pz - w.kz);
 }
 
 // A new fire interrupts care. On a raised tread, move back along
@@ -471,6 +470,7 @@ function carrier(d, w, r, x, z, y, yaw, path, dt) {
   a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -3 * dt, 3 * dt));
   const g = a.tread;
   if (path && Math.abs(x - r.to) < .06 && z <= path.d1 && z >= path.d0) {
+    path.bearing = a.yaw;
     g.flight = path;
     const u = clamp((z - path.d0) / s.stepD * 2, 0, path.n);
     path.step = u + .5 * clamp(2 * u, 0, 1) + .5 * clamp(1 + 2 * (u - path.n), 0, 1);
@@ -509,11 +509,11 @@ export function carryRow(d, h, head, foot, dt) {
   const rise = fy(behind + run) - fy(behind);
   const extra = after ? Math.sqrt(Math.max(0, length * length - rise * rise)) - run : 0;
   const frontZ = fz + (turn > 0 ? extra : 0), backZ = z + (turn < 0 ? extra : 0);
-  const acrossYaw = Math.atan2(exit * turn * s.rx, exit * turn * s.rz), up = Math.atan2(s.fx, s.fz);
-  const angle = wrap(up - acrossYaw);
-  const facing = acrossYaw + angle * ease(t / corner);
-  const first = facing + clamp(wrap(up - facing), -.28, .28) * ease((t + .41) / 1.65);
-  carrier(d, lead, r, fx, frontZ, fy(frontZ), first, t > 0 ? b.first : null, dt);
+  // Face the other carrier. The uphill end backs up the flight, with
+  // both pairs of hands in front even as the litter swings over the rail.
+  const facing = Math.atan2((fx - tx) * s.rx + (frontZ - backZ) * s.fx,
+    (fx - tx) * s.rz + (frontZ - backZ) * s.fz);
+  carrier(d, lead, r, fx, frontZ, fy(frontZ), facing + Math.PI, t > 0 ? b.first : null, dt);
   carrier(d, tail, r, tx, backZ, fy(backZ), facing, t > 0 ? b.last : null, dt);
   const M = head.a, B = foot.a;
   const dx = B.x - M.x, dz = B.z - M.z;
@@ -523,9 +523,10 @@ export function carryRow(d, h, head, foot, dt) {
   h.pz = M.z + dz * (1.42 / 2.71);
   // Lift above the end of the rail before passing over it, then lower
   // the grips for the climb once the stretcher is inside the rails.
-  const lift = ease((t + 1.4) / 2.25) * (1 - ease((t - corner + .62) / 1.51));
+  const approach = Math.min(b.time, 2.65);
+  const lift = ease((t + approach) / (approach + .51)) * (1 - ease((t - corner + .62) / 1.51));
   r.lift = lift;
   h.lift = .8; h.roll = 0;
-  h.y = .5 * (M.y + B.y + .918 * (M.scale + B.scale)) - .92 * k * Math.sin(h.pitch) - h.lift + .49 * lift;
+  h.y = .5 * (M.y + B.y + .918 * (M.scale + B.scale)) - .92 * k * Math.sin(h.pitch) - h.lift + (turn > 0 ? .434 : .477) * lift;
   return behind > high;
 }

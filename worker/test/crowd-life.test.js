@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "../public/vendor/three.module.js";
 import { parseTrack } from "../public/js/track.js";
+import { stairHandhold } from "../public/js/crowd-mesh.js";
 import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
@@ -778,7 +779,29 @@ describe("CrowdLife access to occupied tiers", () => {
     const inverse = new THREE.Matrix4(), scale = new THREE.Vector3();
     const point = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
     let caseGap = Infinity, distance = Infinity, settled = 0;
+    let last, handoff = Infinity, down = Infinity, descent = 0, turn = 0, held = 0;
     run(cl, ctx, 55, () => {
+      // Track the same handle through the change of owner. A perfect
+      // end position alone used to hide a teleport out of the glove.
+      const m = h.who[K.MEDIC];
+      if (m?.on && m.phase === K.DO && m.k > 0 && !Number.isFinite(handoff)) {
+        const kit = cl._props[m.bag >= 0 ? m.bag : h.bagAt];
+        if (kit?.active) {
+          const arr = cl._propArr[kit.kind], j = kit.idx * 16;
+          const yaw = Math.atan2(arr[j + 8], arr[j + 10]);
+          if (last) {
+            const step = Math.hypot(kit.x - last.x, kit.y - last.y, kit.z - last.z);
+            descent = Math.max(descent, step);
+            turn = Math.max(turn, Math.acos(Math.cos(yaw - last.yaw)));
+            if (m.bag < 0) {
+              handoff = step;
+              down = kit.y - h.y;
+            }
+          }
+          if (m.bag >= 0) held++;
+          last = { x: kit.x, y: kit.y, z: kit.z, yaw };
+        }
+      }
       const w = C.help.find(w => w.on && w.h === h && w.seat && !w.seat.calling);
       if (!w?.a.posed || h.bed < 0 || h.phase !== K.LIE) return;
       const bed = cl._props[h.bed], bag = cl._props[h.bagAt];
@@ -808,6 +831,11 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(settled).toBeGreaterThan(150);
     expect(distance).toBeGreaterThan(.01);
     expect(caseGap).toBeGreaterThan(.9);
+    expect(held).toBeGreaterThan(10);
+    expect(handoff).toBeLessThan(.026);
+    expect(down).toBeCloseTo(.4, 2);
+    expect(descent).toBeLessThan(.09);
+    expect(turn).toBeLessThan(.23);
     cl.reset(); cl.dispose();
   });
 
@@ -819,6 +847,9 @@ describe("CrowdLife access to occupied tiers", () => {
     const working = new Set();
     const pads = new Set(), left = new Float64Array(9), right = new Float64Array(9);
     let load = 0, touch = 0, fingers = 0, height = 0, stacking = Infinity;
+    let forward = Infinity, grip = 0, stairs = 0, crossing = 0;
+    const shoulder = new THREE.Vector3(), wristAt = new THREE.Vector3();
+    const target = new THREE.Vector3(), front = new THREE.Vector3();
     const across = (f, i) => (f[i] - h.px) * s.fx + (f[i + 2] - h.pz) * s.fz;
     run(cl, ctx, 160, () => {
       if (!h.on) return false;
@@ -829,6 +860,22 @@ describe("CrowdLife access to occupied tiers", () => {
       screen ||= group.some(w => w.panel?.ready);
       for (const w of group) {
         const a = w.a;
+        if (h.phase === K.CARRY && (w.job === K.BEARER || w.job === K.MEDIC2)) {
+          // A grip can pass a distance check even if it is behind the
+          // carrier's neck. Project the arm onto the actual torso basis.
+          const f = a.fr;
+          front.fromArray(f, 30).normalize();
+          for (const side of [1, -1]) {
+            const j = side === 1 ? 57 : 69, g = side === 1 ? 0 : 4;
+            for (let i = 0; i < 3; ++i)
+              shoulder.setComponent(i, f[33 + i] + side * .19 * f[24 + i] + .42 * f[27 + i]);
+            wristAt.fromArray(f, j);
+            grip = Math.max(grip, wristAt.distanceTo(target.fromArray(a.railGrip, g)));
+            forward = Math.min(forward, wristAt.sub(shoulder).dot(front));
+          }
+          if (a.tread.flight) stairs++;
+          if (h.row.lift > .99) crossing++;
+        }
         if (!a.hands || !a.posed || w.k < .99 || w.job !== K.AID && w.job !== K.MEDIC) continue;
         // Follow the actual shin and wrist transforms through handover.
         // Widely separated hips can still hide a knee through a shoulder.
@@ -867,7 +914,49 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(wrist).toBeGreaterThan(-.27);
     expect(ankle).toBeLessThan(s.stepD - .31);
     expect(closest).toBeGreaterThan(.43);
+    expect(stairs).toBeGreaterThan(100);
+    expect(crossing).toBeGreaterThan(50);
+    expect(forward).toBeGreaterThan(.03);
+    expect(grip).toBeLessThan(.022);
     expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it.each([[1, 1.27], [16, 1.1]])("carries over the balustrade beside row %i", (row, offset) => {
+    const { cl, ctx, s, patient } = start();
+    const h = patient(Math.min(s.tiers - 1, row), offset, 5, 1, true, -3);
+    const inv = new THREE.Matrix4(), v = new THREE.Vector3();
+    let gap = Infinity, passed = 0, speed = 0, last;
+    run(cl, ctx, 140, () => {
+      if (!h.on) return false;
+      if (h.bed < 0 || h.phase < K.RAISE) return;
+      const bed = cl._props[h.bed];
+      inv.fromArray(cl._propArr[bed.kind], 16 * bed.idx);
+      v.set(0, 0, -.92).applyMatrix4(inv);
+      if (last && h.phase === K.CARRY) speed = Math.max(speed, 30 * last.distanceTo(v));
+      last = v.clone();
+      if (h.phase !== K.CARRY || !h.row.carry || h.row.carry.clear) return;
+      inv.invert();
+      // Sample both actual handholds in the litter's coordinate system.
+      // Include the small supports under the frame, not just the rails.
+      for (const dir of [-1, 1]) for (let i = Math.max(1, h.row.i - 3); i <= Math.min(h.row.i + 3, s.tiers - 1); ++i) {
+        const rail = stairHandhold(i), x = h.row.to + dir * rail.side;
+        for (let u = 0; u <= 12; ++u) {
+          const d = rail.inset + (rail.grip - rail.inset) * u / 12;
+          const z = i * s.stepD - d, y = (i + 1) * s.stepH + rail.above - d * s.stepH / s.stepD;
+          v.set(s.ox + x * s.rx + z * s.fx, s.oy + y, s.oz + x * s.rz + z * s.fz).applyMatrix4(inv);
+          const rest = Math.min(Math.abs(v.z + .35), Math.abs(v.z + 1.55)) < .072;
+          if (Math.abs(v.x) > (rest ? .36 : .338) || v.z < -2.28 || v.z > .44) continue;
+          const under = rest ? Math.abs(v.x) > .20 ? .11 : .065 : .038;
+          gap = Math.min(gap, (-v.y - under) * h.a.scale - rail.radius);
+          passed++;
+        }
+      }
+    }, 1 / 30);
+    expect(passed).toBeGreaterThan(100);
+    expect(gap).toBeGreaterThan(.01);
+    expect(speed).toBeLessThan(1.85);
     expect(h.on).toBe(false);
     cl.reset(); cl.dispose();
   });

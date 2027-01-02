@@ -75,11 +75,14 @@ export function fitStairs(g, y) {
       lift = toe * (j ? 1 : 0) * (1 - ease(0, .81, u));
       g.U[i] = u <= 0 || u >= 1 ? -1 : u;
     }
-    const x = lane + (i ? -1 : 1) * .094 * s * dir;
-    depth -= .066 * s * dir;
-    g.X[i] = st.ox + x * st.rx + depth * st.fx;
-    g.Z[i] = st.oz + x * st.rz + depth * st.fz;
-    g.Y[i] = floor; g.W[i] = yaw; g.P[i] = lift;
+    // A carrier can be side-on or backing up the steps. Centre the
+    // soles on the tread before offsetting to the ankles in body space.
+    const face = g.flight.bearing ?? yaw;
+    const sn = Math.sin(face), cs = Math.cos(face), side = (i ? -1 : 1) * .094 * s;
+    g.X[i] = st.ox + lane * st.rx + depth * st.fx + cs * side - sn * .066 * s;
+    g.Z[i] = st.oz + lane * st.rz + depth * st.fz - sn * side - cs * .066 * s;
+    g.Y[i] = floor; g.W[i] = face;
+    g.P[i] = lift * (Math.cos(face - yaw) < 0 ? .28 : 1);
     g.SIDE[i] = g.TILT[i] = g.LIE[i] = g.C[i] = 0;
     g.GX[i] = g.GZ[i] = 0; g.FLAT[i] = 1;
   }

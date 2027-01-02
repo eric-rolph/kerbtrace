@@ -3,7 +3,7 @@
 // Work in metres back from the feet, in the same frame as the cloth.
 import { CH } from "./crew-space.js";
 
-const { SB, SR, SY, HP, HY, LR, LA, LE, RR, RA, RE, LT, RT } = CH;
+const { SB, SR, SY, HP, HY, HL, HR, BOB, LR, LA, LE, RR, RA, RE, LT, RT } = CH;
 const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 const arms = [LR, LA, LE, LT, RR, RA, RE, RT];
 export const headEdge = t => .95 + .98 * ease((t - .22) / .76);
@@ -21,6 +21,9 @@ export const sheetVertex = `
   float roll = abs(extra) * 35.0;
   float high = .391 - .042 * smoothstep(.1, .32, abs(transformed.x));
   transformed.z = -edge - .025 * sin(roll) * sign(extra) * hold;
+  // Keep the folded edge clear as it passes over hair and headwear.
+  float crown = smoothstep(1.39, 1.56, at) * (1.0 - smoothstep(1.74, 1.92, at));
+  transformed.y += .087 * crown * (1.0 - smoothstep(.09, .245, abs(transformed.x)));
   transformed.y = mix(transformed.y, high + .021 * (1.0 - cos(roll)), hold);
   // Fold the hem up into the narrow gap instead of letting it pass
   // through the seat back in front or the stowed frame behind.
@@ -78,6 +81,14 @@ export function freeSheet(a) {
   if (a?.hands === grip || a?.hands === rightOnly || a?.hands === leftOnly) a.hands = null;
 }
 
+// The centre attendant shifts the knees away from the shoulder as
+// the fold reaches the chest. Start the rise from the same pose.
+export const SHEET_BACK = .108;
+export function sitBack(P, weight) {
+  P[HR] -= .069 * weight; P[HL] -= .069 * weight;
+  P[BOB] += .016 * weight;
+}
+
 export function drawSheet(d, w, h, rest) {
   const P = w.P, t = h.cover;
   const upper = w.rowDuty === "head", lower = w.rowDuty === "foot";
@@ -96,6 +107,10 @@ export function drawSheet(d, w, h, rest) {
   P[HP] = .51 - .19 * lean;
   P[HY] = (upper ? -.47 : .39) * ease((elapsed - .6) / .94) * (1 - offer);
   P[SR] = (upper ? .035 : -.06) * lean;
+  const settle = ease((t - finish + .045) / .064);
+  if (!upper && !lower) sitBack(P, settle);
+  P[LR] -= .356 * settle; P[RR] -= .382 * settle;
+  P[LE] -= .214 * settle; P[RE] -= .247 * settle;
   if (!take) return;
   // The upper body is eased towards these targets. Lead the travelling
   // fold by the same time constant, then settle as its speed drops.

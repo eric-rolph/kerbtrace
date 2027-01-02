@@ -4104,6 +4104,12 @@ function clampFinite(v, lo, hi, fallback) {
   return typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 }
 
+// Leave the landing clear across its full width. Even the crouched
+// carriers need room for the end of the frame beside the top upright.
+export function stairHandhold(row) {
+  return { inset: .078, grip: row === 1 ? .19 : .26, side: .55, above: .93, radius: .035 };
+}
+
 /** Aisle stairs: half treads with pale nosings, and a balustrade on both sides. */
 function standStairs(parent, def, r, f) {
   const local = new THREE.Group();
@@ -4123,12 +4129,12 @@ function standStairs(parent, def, r, f) {
       detail.block(x, y - 0.21, z - depth + 0.02, 1.16, 0.039, 0.038, 0xcbb88b);
       // Handholds above each rise follow the same rake as the stairway.
       // An unbroken rail would fence off the landings from the seat rows.
-      const grip = row === 1 ? 0.19 : 0.26, post = grip - 0.02;
+      const { grip, inset, side: dx, above, radius } = stairHandhold(row), post = grip - .02;
       for (const side of [-1, 1]) {
-        const ax = x + 0.55 * side, top = y + 0.93, rise = STEP_H / STEP_D;
+        const ax = x + dx * side, top = y + above, rise = STEP_H / STEP_D;
         detail.beam(ax, y - 0.20, z - post, ax, top - post * rise, z - post, 0.026, steel, 5);
-        detail.beam(ax, y, z, ax, top, z, 0.026, steel, 5);
-        detail.beam(ax, top - grip * rise, z - grip, ax, top, z, 0.035, steel, 5);
+        detail.beam(ax, y - .20, z - inset, ax, top - inset * rise, z - inset, .026, steel, 5);
+        detail.beam(ax, top - grip * rise, z - grip, ax, top - inset * rise, z - inset, radius, steel, 5);
       }
     }
   }

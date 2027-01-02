@@ -1985,7 +1985,7 @@ function buildHandToolGeo(THREE) {
       .rotateZ(Math.PI * .5).translate(0, -.02, z - .92), .32, .35, .37, T_ENDS)),
     ...[-0.35, -1.55].flatMap((z) => [part(box(THREE, 0.62, 0.03, 0.05, 0, -0.05, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, 0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER), part(box(THREE, 0.05, 0.05, 0.05, -0.27, -0.085, z), 0.2, 0.21, 0.23, T_STRETCHER)]),
     ...[-0.5, -1.15].map((z) => part(box(THREE, 0.52, 0.012, 0.05, 0, 0.004, z), 0.1, 0.1, 0.12, T_STRETCHER)),
-    part(drape(THREE, .375, .126, -1.93, 39), .80, .81, .80, T_SHEET),
+    part(drape(THREE, .375, .126, -1.93, 39), .674, .691, .686, T_SHEET),
     part(drape(THREE, .37, .126, -1.437, 39), .5, .54, .57, T_COVER),
     part(drape(THREE, .372, -1.302, -1.443, 4, .007), .79, .82, .84, T_COVER),
     part(drape(THREE, .373, -1.302, -1.316, 1, .01), .33, .36, .38, T_COVER),
