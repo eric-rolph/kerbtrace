@@ -38,7 +38,10 @@ export function notice(v, page, dt, flags, stride, step) {
       const view = 1 - ease((-front - 1.1) / 4.4);
       const interest = fract(seed * 39.41);
       const present = 1 - .68 * ease((time - 12 - u * 7) / 12) * ease((d - 2) / 7) * (1 - ease(news / 2.1));
-      const weight = near * view * ease(time / .76) * present * (.42 + .58 * ease(interest / .37));
+      // News renews attention briefly. In a long wait some turn back
+      // to the people alongside them earlier than others.
+      const settle = 1 - (.57 + .39 * w) * ease((news - 15 - 17 * u) / 18);
+      const weight = near * view * ease(time / .76) * present * settle * (.42 + .58 * ease(interest / .37));
       if (weight <= amount) continue;
       amount = weight;
       const behind = front < 0 && Math.abs(side) < .18;

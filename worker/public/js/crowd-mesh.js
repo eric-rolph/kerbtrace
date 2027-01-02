@@ -33,7 +33,7 @@ import { LIP_GLSL } from "./people-lips.js";
 import { assignFaces, createNearPeople } from "./people-near.js";
 import { startFirst } from "./loader.js";
 import { Audience } from "./race-crowds.js";
-import { seatContact } from "./stand-contact.js";
+import { seatContact, offerSeat } from "./stand-contact.js";
 import { ROW_SLOTS, STEP_WIDTH, RowEscape } from "./row-escape.js";
 import { CrowdPhones } from "./crowd-phones.js";
 import { HAZARD_PARS, MAX_HAZARDS } from "./crowd-hazards.js";
@@ -935,7 +935,7 @@ void crowdDrive(float seed, int fl, float scl) {
   // Each row shares some urgency. Keep the variation in translation between
   // adjacent seats small enough for people to keep their order. Flinches,
   // posture, arm drive and step length are independent for each spectator.
-  float duck = 0.0, run = 0.0, afraid = 0.0, shift = 0.0, side = 1.0, away = 1.0, speed = 0.0;
+  float aside = 0.0, duck = 0.0, run = 0.0, afraid = 0.0, shift = 0.0, side = 1.0, away = 1.0, speed = 0.0;
   float wheelReady = 0.0;
   for (int i = 0; i < 2; i++) {
     vec4 P = uCrowdZone[i], K = uCrowdZoneK[i];   // amount, age, rate of return
@@ -1063,7 +1063,12 @@ void crowdDrive(float seed, int fl, float scl) {
         }
         if (wheels) wheelReady = max(wheelReady, smoothstep(.10, .33, stepInfo.w));
         duck = max(duck, stepInfo.z);
-        afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift)));
+        // A reserved passage can last minutes. Once the shuffle ends
+            // let the forearms settle, at a different time for each person.
+            float pauseAt = 2.3 + 3.7 * h4;
+            aside = smoothstep(pauseAt, pauseAt + 1.4, stepInfo.w)
+                  * (1.0 - smoothstep(.01, .43, abs(speed))) * (1.0 - duck);
+            afraid = max(afraid, max(stepInfo.z, smoothstep(.0, .4, shift) * (1.0 - aside)));
         // A last-instant intrusion can reach a row before anyone
         // moves. Hide only a body actually obscured by the moving car.
         vec3 foot = wp + (row * side - (openGround ? .3 : 0.0) * fwd) * shift;
@@ -1100,7 +1105,7 @@ void crowdDrive(float seed, int fl, float scl) {
 
   // A clear passage is not another alarm. Once safely aside,
   // pay attention to the treatment in this tier.
-  float concernHere = witness.z * (1.0 - max(duck, run));
+  float concernHere = max(witness.z, aside * smoothstep(.01, .32, shift)) * (1.0 - max(duck, run));
   if (concernHere > .001) {
     afraid *= 1.0 - concernHere;
     cheer *= 1.0 - concernHere;
@@ -1586,6 +1591,13 @@ void crowdDrive(float seed, int fl, float scl) {
       vec4 tuck = vec4(0.55 + 0.26 * h5, 0.06, 1.94 + 0.33 * h3, 0.46);
       vec4 watch = h8 < 0.29 ? ear : h8 < 0.60 ? vec4(0.70, 0.06, 2.08, 0.75)
                            : vec4(0.76 + 0.24 * h6, 0.07, 1.86 + 0.48 * h7, 0.52);
+      // Keep the elbows inside the shoulder line without holding two
+      // hands in front of the face for the duration of an evacuation.
+      vec4 low = vec4(.10 + .17 * h7, .05, .24 + .43 * h5, .17 + .14 * h6);
+      vec4 folded = vec4(.22 + .16 * h5, .04, 1.24 + .21 * h8, .37 + .16 * h3);
+      float release = aside * (1.0 - max(afraid, g1));
+      tuck = mix(tuck, h3 < .61 ? low : folded, release);
+      watch = mix(watch, h6 < .42 ? folded : low + vec4(.06, .01, .13, .02), release);
       gArmL = mix(gArmL, mix(tuck, watch, left), gather.x);
       gArmR = mix(gArmR, mix(watch, tuck, left), gather.y);
     }
@@ -3970,8 +3982,11 @@ export function createCrowdSystem({
     // Retain damage if the chair is broken later. Restore the person
     // only when the incident history resets, never on a camera cut.
     set(fl & ~F.PERSON);
-    empty.add(() => set(a[j + 6] | F.PERSON));
-    return { seed: a[j + 4], scale: a[j + 7], colours: a.slice(j + 8, j + 13),
+    const release = () => {
+      if (empty.delete(release)) set(a[j + 6] | F.PERSON);
+    };
+    empty.add(release);
+    return { release, seed: a[j + 4], scale: a[j + 7], colours: a.slice(j + 8, j + 13),
       glasses: !!(fl & F.GLASSES), shorts: !!(fl & F.SHORTS), sleeves: !!(fl & F.LONG_SLEEVE) };
   }
   function restore() {
@@ -4004,6 +4019,7 @@ export function createCrowdSystem({
     },
     seatHit(C, p, x, y, z, radius) { return seatContact(C, venues, escape, p, x, y, z, radius); },
     takeSeat, restorePeople,
+    offerSeat(r, calling) { return offerSeat(atStand(r.s), escape, r, calling); },
     reserveRow(s, path) {
       const v = atStand(s);
       if (!v) return;

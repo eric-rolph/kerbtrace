@@ -3297,13 +3297,14 @@ export class CrowdLife {
   }
   /** Continue the person in this seat, with the same height and
    * clothing, in the jointed cast. Keep the empty seat in the stand. */
-  _fromSeat(si, seat, x, y, z, sitting) {
+  _fromSeat(si, seat, x, y, z, sitting, volunteer = null) {
     const st = this._stands[si], system = this._amb?.userData?.crowdSystem;
     if (!st || !system?.takeSeat) return null;
     const a = this._care("FAN", x, y, z, st.trackYaw, 701 + si * 8192 + seat);
     if (!a) return null;
     const q = system.takeSeat(st, seat);
     if (!q) { this._freeActor(a); return null; }
+    if (volunteer) volunteer.restore = q.release;
     a.stand = si; a.scale = q.scale; a.seed = q.seed;
     if (a.capProp >= 0) { this._freeProp(this._props[a.capProp]); a.capProp = -1; }
     // Same packed colour conversion as cUnpack in the seat shader.

@@ -23,7 +23,7 @@ import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spe
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
 import { EnclosurePosts } from "./spectator-posts.js";
 import { board, carryGrip, carryHeight, freeRails, startBoarding } from "./spectator-boarding.js";
-import { landInRow, rowPlan, rowTeam, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
+import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
 import { clearSupport, recall, supportPost, supportPose } from "./responder-support.js";
@@ -224,7 +224,7 @@ const WAYS = 40; // places looked at for a way out
 class Walker {
   constructor(id) { this.id = id; this.way = new Float64Array(28); this.Q = new Float32Array(NPOSE); this.P = new Float32Array(NPOSE); this.clear(); }
   clear() {
-    this.row = this.rowFloor = this.route = null; this.rowWait = 0;
+    this.row = this.rowFloor = this.route = null; this.rowWait = this.rowRank = this.entrance = 0;
     this.a = null; this.n = this.i = 0; this.gx = this.gz = 0; this.gyaw = NaN; this.v = 1.3; this.sp = 0; this.stuck = this.close = 0; this.wide = 0; this.look = this.wx = this.wz = this.since = 0; this.here = false; this.tries = 0; this.lost = false; this.own = false; }
 }
 class Hurt extends Walker {
@@ -247,7 +247,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = null; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.yieldTo = null; this.trailing = this.refuge = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -708,7 +708,7 @@ export class Casualties {
   _begin(a, e, rest = false) {
     const h = this.hurt.find((q) => !q.on), C = this.crowd;
     if (!h) return null;
-    for (const w of this.help) if (w.on && w.a === a) this._drop(w, false); // a helper has been hit
+    for (const w of this.help) if (w.on && w.a === a) { w.seat = null; this._drop(w, false); } // a helper has been hit
     for (const f of this.frozen) if (f.a === a) f.a = null;
     const friends = companions(C, a) || (a.returnTo && C._time - a.parted < 7 ? a.returnTo : null);
     C._take(a, 1);
@@ -1239,8 +1239,21 @@ export class Casualties {
       if (h.phase < LED) { this._box(h); if (h.phase === LIE) this._settle(h); }
       const seat = h.stand >= 0, bad = h.state >= WEAK, calm = h.phase !== FALL;
       if (!calm || h.phase >= LED || h.drv || h.unsafe) continue; // crews make access safe first
+      if (seat) {
+        if (h.team || h.state < SITTING || h.quiet) continue;
+        open++;
+        if (h.age > 1.1 && !this._anyJob(CALL) && this.time > this._callAt && this._free(7)) {
+          rowVolunteer(this, h, CALL, true);
+          if (h.who[CALL]) this._callAt = this.time + 60;
+        }
+        if (h.age > .85 + .42 * h.u && !h.who[AID] && this._free(9) && (!major || civilian < 6)) {
+          rowVolunteer(this, h, AID, false);
+          if (h.who[AID]) civilian++;
+        }
+        continue;
+      }
       if (major) {
-        if (h.friends && !h.who[KIN] && !h.team && !seat && h.age > 2 && civilian < 4 &&
+        if (h.friends && !h.who[KIN] && !h.team && h.age > 2 && civilian < 4 &&
             h.friends.some(f => f.actor.active && !f.actor.taken && !f.actor.dodge && !f.actor.panicStage))
           this._need(h, KIN, 12);
         if (h.state >= SITTING && !h.team) open++;
@@ -1248,7 +1261,7 @@ export class Casualties {
           this._need(h, CALL, 34);
           if (h.who[CALL]) this._callAt = this.time + 60;
         }
-        if (h.team || seat || h.quiet || h.age < 2 || civilian >= 6) continue;
+        if (h.team || h.quiet || h.age < 2 || civilian >= 6) continue;
         const job = h.state <= WALKING ? KIN : AID;
         if (!h.who[job]) {
           this._need(h, job, 24);
@@ -1256,14 +1269,14 @@ export class Casualties {
         }
         continue;
       }
-      if (h.age > 1.2 + h.u && !h.quiet && (!seat || !h.team)) this._need(h, KIN, 30);
-      if (h.state >= SITTING && h.age > 2.6 && !h.team && !seat) this._need(h, AID, 30);
+      if (h.age > 1.2 + h.u && !h.quiet) this._need(h, KIN, 30);
+      if (h.state >= SITTING && h.age > 2.6 && !h.team) this._need(h, AID, 30);
       if (bad && h.age > 5 && !h.team) this._need(h, HOLD, 26);
-      if (h.state >= SITTING && h.age > 1.1 && !h.team && !seat && this.time > this._callAt && !this._anyJob(CALL)) {
+      if (h.state >= SITTING && h.age > 1.1 && !h.team && this.time > this._callAt && !this._anyJob(CALL)) {
         this._need(h, CALL, 34);
         if (h.who[CALL]) this._callAt = this.time + 60;
       }
-      if (!control.careFirst && bad && h.age > 8 && !h.team && !seat && !h.who[SCREEN]) this._need(h, CLOTH, 26);
+      if (!control.careFirst && bad && h.age > 8 && !h.team && !h.who[SCREEN]) this._need(h, CLOTH, 26);
       if (h.state >= SITTING && !h.team) open++;
     }
     if (this.n && worst >= WALKING && !major) this._shocked(worst);
@@ -1332,7 +1345,7 @@ export class Casualties {
       if (!h.on || h.drv || h.team || h.over || h.unsafe || h.quiet ||
           h.state < SITTING || h.phase < LIE || h.phase >= LED || this.time < h.wait[MEDIC]) continue;
       if (survey && (h.who[MEDIC] || h.assessed)) continue;
-      if (h.stand >= 0 && (survey || !rowPlan(this.crowd, h))) continue;
+      if (h.stand >= 0 && (survey || !rowAccess(this, h))) continue;
       // For the same priority, work down a row instead of crossing
       // other teams. Do not split a pair assisting a motionless person.
       const route = from ? Math.min(6, Math.hypot(h.px - from.x, h.pz - from.z) * .53) : 0;
@@ -1399,25 +1412,36 @@ export class Casualties {
     const control = this.response;
     let next = null, task, best = -1;
     for (const h of this.hurt) {
-      if (!h.on || h.over || h.team || h.unsafe || h.drv || h.quiet || h.stand >= 0 ||
+      if (!h.on || h.over || h.team || h.unsafe || h.drv || h.quiet ||
+          (w && w.a.stand !== h.stand) || (h.stand >= 0 && !rowAccess(this, h)) ||
           h.phase < LIE || h.phase >= LED || h.state < SITTING) continue;
       const job = !h.who[AID] && !h.who[MEDIC] ? AID :
         h.state >= WEAK && !h.who[HOLD] ? HOLD : 0;
-      if (!job || this.time < h.wait[job] || w && this._fenced(w.a.x, w.a.y, w.a.z, h)) continue;
+      if (!job || this.time < h.wait[job] || w && h.stand < 0 && this._fenced(w.a.x, w.a.y, w.a.z, h)) continue;
+      if (h.row) {
+        // Approach a head from its own side. Do not walk over a
+        // patient or transfer through a team already in that row.
+        if (job === HOLD && (h.row.head - h.row.x) * h.row.feet > 0) continue;
+        if (w && (!w.h.row || w.h.row.head !== h.row.head || w.h.row.i === h.row.i ||
+            this.help.some(t => t.on && t !== w && t.h === w.h && t.service && t.phase === GO))) continue;
+      }
       const rank = responseOrder(h) - (job === HOLD ? 14 : 0);
       if (rank > best) { best = rank; next = h; task = job; }
     }
     if (!next) return false;
     if (w) {
+      w.station = null;
       this._rejob(w, next, task);
       control.reassigned++;
     } else {
-      const a = this._entry(next, task, "MARSHAL", 2700 + next.slot * 7 + task);
+      const seed = 2700 + next.slot * 7 + task;
+      const a = next.row ? rowEntry(this, next, seed) : this._entry(next, task, "MARSHAL", seed);
       if (!a) { next.wait[task] = this.time + 2; return false; }
       w = this._record(next, task, a, true);
       if (!w) { this.crowd._giveBack(a, true); return false; }
       control.reinforcements++;
     }
+    if (next.row) w.rowDuty = task === HOLD ? "support" : "aid";
     w.reserve = true;
     return true;
   }
@@ -1434,7 +1458,8 @@ export class Casualties {
         if (w.job === WATCH && !w.pause && w.phase === DO && w.t > 1.5) spare = w;
       }
       if (this.time >= Math.max(r.first + 7, r.nextPost) && (spare || deployed < r.reserveLimit && this._free(10))) {
-        r.nextPost = this.time + (this._station(spare) ? 3.2 : 1);
+        const sent = this._station(spare) || (spare && deployed < r.reserveLimit && this._free(10) && this._station());
+        r.nextPost = this.time + (sent ? 3.2 : 1);
       }
       return;
     }
@@ -1442,15 +1467,20 @@ export class Casualties {
     // A simple incident may have two distinct audiences, even when
     // there is only one entry to the enclosure. Protect each person.
     for (const h of this.hurt) {
-      if (!h.on || h.drv || h.unsafe || h.stand >= 0 || h.who[SCREEN] ||
+      if (!h.on || h.drv || h.unsafe || h.who[SCREEN] ||
           !h.team || h.phase !== LIE || h.state < WEAK || this.time < h.wait[SCREEN]) continue;
       r.nextPanel = this.time + 1;
       h.wait[SCREEN] = this.time + 5;
-      const a = this._entry(h, SCREEN, "MARSHAL", 956 + h.slot * 9);
+      const place = h.row && tierPanel(this, h);
+      if (h.stand >= 0 && (!place || !rowAccess(this, h) ||
+          this.help.some(w => w.on && w.h?.stand === h.stand && w.rowDuty && w.phase === GO && w.a.y >= place.y - .32))) continue;
+      const seed = 956 + h.slot * 9;
+      const a = place ? rowEntry(this, h, seed, place) : this._entry(h, SCREEN, "MARSHAL", seed);
       if (!a) continue;
       const w = this._record(h, SCREEN, a, true);
       if (!w) { this.crowd._giveBack(a, true); continue; }
-      if (!carryPanel(this, w, choosePanel(this, h, w))) { this._drop(w, true); continue; }
+      if (!carryPanel(this, w, place || choosePanel(this, h, w))) { this._drop(w, true); continue; }
+      if (place) { w.station = place; holdTier(this.crowd, h.row, place); }
       this._target(w);
       w.v = 1.94;
       break;
@@ -1518,6 +1548,22 @@ export class Casualties {
     const first = h.who[AID];
     if (!first) return;
     const working = !h.drv && !h.signs.breathing && first.phase === DO && first.k > .6;
+    if (h.row) {
+      if (!medic || !medic.a || Math.abs(medic.a.y - first.a.y) > .68 ||
+          Math.hypot(medic.a.x - first.a.x, medic.a.z - first.a.z) > (working ? 1.52 : 2.04)) return;
+      // At a bench only one side is accessible. Leave the last step
+      // open until the bystander has risen and moved out of the way.
+      // Everyone behind the first clinician on that stair waits too.
+      // A follower must not pass through a colleague who has stopped.
+      const lane = medic.rowDuty === "foot" ? h.row.foot : h.row.head;
+      for (const w of [h.who[MEDIC], h.who[MEDIC2], h.who[BEARER]]) {
+        if (!w || w.phase !== GO || (w.rowDuty === "foot" ? h.row.foot : h.row.head) !== lane) continue;
+        w.yieldTo = first;
+      }
+      this._standBack(first);
+      first.mode = 7;
+      return;
+    }
     if (working) {
       // Keep care going until the new medic can take over. From the
       // same side reserve just the last step to let the first aider up.
@@ -1532,10 +1578,10 @@ export class Casualties {
     first.stepUp = working && first.k > .92 && medic.bank !== first.bank;
   }
 
-  _record(h, job, a, service = false) {
+  _record(h, job, a, service = false, seat = null) {
     const w = this.help.find((q) => !q.on); if (!w) return null;
     if (a.taken !== 2) this.crowd._take(a, 2);
-    w.clear(); w.on = true; w.h = h; w.job = job; w.a = a; w.u = a.seed * 13.7 % 1; w.service = service; w.v = service ? 3.0 + 0.3 * w.u : 3.2 + 1.2 * w.u;
+    w.clear(); w.seat = seat; w.on = true; w.h = h; w.job = job; w.a = a; w.u = a.seed * 13.7 % 1; w.service = service; w.v = service ? 3.0 + 0.3 * w.u : 3.2 + 1.2 * w.u;
     if (job < 13 && job !== SHOCK && job !== WATCH) h.who[job] = w;
     this._besidePatient(w);
     this._target(w); this._slide(w);
@@ -1775,7 +1821,8 @@ export class Casualties {
     if (w.h && w.h.who[w.job] === w) w.h.who[w.job] = null;
     if (w.mate) { w.mate.mate = null; w.mate = null; }
     this.space.drop(w.id);
-    if (w.lent) this._return(w); else if (w.a && w.a.active) C._giveBack(w.a, !C._inView(w.a.x, w.a.y + 1, w.a.z, 130));
+    if (w.seat) w.seat.restore();
+    if (w.lent) this._return(w); else if (w.a && w.a.active) C._giveBack(w.a, !!w.seat || !C._inView(w.a.x, w.a.y + 1, w.a.z, 130));
     w.clear();
   }
   _drop(w, now) {
@@ -1786,7 +1833,8 @@ export class Casualties {
     if (w.route && w.a?.tread) w.a.tread.flight = null;
     const h = w.h; if (h && h.who[w.job] === w) h.who[w.job] = null;
     if (w.mate) { w.mate.mate = null; w.mate = null; }
-    this.space.drop(w.id); if (w.lent) this._return(w); else if (w.a && w.a.active) this.crowd._giveBack(w.a, now);
+    if (w.seat) w.seat.restore();
+    this.space.drop(w.id); if (w.lent) this._return(w); else if (w.a && w.a.active) this.crowd._giveBack(w.a, now || !!w.seat);
     w.clear();
   }
 
@@ -1903,8 +1951,13 @@ export class Casualties {
     const C = this.crowd, M = h.who[MEDIC], N = h.who[MEDIC2], near = (w, r) => w && Math.hypot(w.a.x - h.px, w.a.z - h.pz) < r;
     if (h.team === 1) { // whoever helped so far makes room when they are there
       const clear = h.confined && (near(M, 5) || near(N, 5) || near(h.who[BEARER], 5));
-      if (clear || near(M, 3.2)) this._handover(h, M);
-      if ((clear || near(N, 3.2)) && h.who[HOLD]) this._standBack(h.who[HOLD]);
+      if (h.row && h.who[AID] && h.row.head === h.row.foot) {
+        const leading = (h.row.foot - h.row.x) * h.row.feet > 0 ? N : h.who[BEARER];
+        this._handover(h, leading);
+      } else if (clear || near(M, 3.2)) this._handover(h, M);
+      const assist = h.who[HOLD];
+      if (assist && (clear || (h.row ?
+          near(M, 6.3) || near(N, 5.1) || near(h.who[BEARER], 4.6) : near(N, 3.2)))) this._standBack(assist);
       if (h.who[SCREEN]?.panel?.spread >= .9 && h.who[CLOTH]) this._standBack(h.who[CLOTH]);
       if (M && M.phase === DO && !h.cared) h.cared = this.time;
       if (!h.assessed && h.cared && this.time - h.cared >= 3) h.assessed = this.time;
@@ -2161,8 +2214,14 @@ export class Casualties {
       this._at(h, kAlong, kLeft); w.kx = _p[0]; w.kz = _p[2];
     };
     const s = w.bank || h.side, seat = h.stand >= 0;
+    if (seat && w.station) {
+      const p = w.station;
+      w.gx = w.kx = p.x; w.gz = w.kz = p.z;
+      w.gyaw = p.yaw; w.rowFloor = p.level;
+      return;
+    }
     if (seat && rowPlan(C, h)) {
-      const who = w.job === MEDIC ? "medic" : w.job === MEDIC2 || w.job === HOLD ? "head"
+      const who = w.job === MEDIC || w.job === AID ? "medic" : w.job === MEDIC2 || w.job === HOLD ? "head"
         : w.job === BEARER ? "foot" : w.job === KIN ? "kin" : "watch";
       rowSpot(w, who, h.phase === RAISE);
       return;
@@ -2416,7 +2475,8 @@ export class Casualties {
     const dx = a.x - h.px, dz = a.z - h.pz;
     const known = acquainted(h, a);
     const m = experience(a, C._incidentId, now, {
-      age: h.age, distance: Math.hypot(dx, dz), visible: !this._fenced(a.x, a.y, a.z, h),
+      age: h.age, distance: Math.hypot(dx, dz), visible: h.row ?
+        !this.solids.blocksFlight(a.x, a.y + 1.45, a.z, h.px, h.y + .55, h.pz) : !this._fenced(a.x, a.y, a.z, h),
       confirmed: h.over ? Math.max(0, this.time - h.cared) : -1,
       personal: known || w.service && h.e.role === a.role, worker: w.service,
       working: !free, helped: w.helped, serious: h.state >= WEAK,
@@ -2471,7 +2531,7 @@ export class Casualties {
     this._staffNews(w, h);
     if (w.panel) {
       const release = this.response.careFirst || h.unsafe || h.phase >= LED || w.job !== SCREEN;
-      if (!release && w.phase === DO && !w.panel.spread && !panelFits(this, h, w, a.x, a.z, a.yaw)) {
+      if (!release && !w.station && w.phase === DO && !w.panel.spread && !panelFits(this, h, w, a.x, a.z, a.yaw)) {
         const place = choosePanel(this, h, w);
         if (place && w.panel.retry !== true) {
           Object.assign(w.panel, place, { retry: true });
@@ -2486,7 +2546,10 @@ export class Casualties {
         if (release) {
           if (w.panel?.spread > 0 && !h.unsafe) return;
           lowerPanel(this, w);
-          if (this.response.careFirst && !h.unsafe && this._station(w)) return;
+          if (this.response.careFirst && !h.unsafe) {
+            if (this._station(w)) return;
+            if (w.station) w.reserve = true;
+          }
           this._standBack(w, 4);
         }
       }
@@ -2503,7 +2566,10 @@ export class Casualties {
       }
       if (w.k > 0) { this._rise(w, dt); return; }
       const hot = sceneFire(this.crowd, a.x, a.y, a.z, 2.35);
-      if (hot) {
+      if (h.row && (hot || w.refuge)) {
+        leaveHeat(this, w, dt);
+        this._does(w, a.moving ? this.acts.WALK : this.acts.IDLE);
+      } else if (hot) {
         const dx = a.x - hot.x, dz = a.z - hot.z, d = Math.hypot(dx, dz) || 1;
         const step = Math.min(2.7, w.sp + 4.6 * dt) * dt;
         const x = a.x + dx * step / d, z = a.z + dz * step / d;
@@ -2517,7 +2583,7 @@ export class Casualties {
       this.space.body(w.id, a.x, a.z, .32);
       return;
     }
-    if (w.hold) { w.hold = 0; this._post(w); }
+    if (w.hold) { w.hold = 0; w.refuge = false; this._post(w); }
     w.t += dt;
     if (h.phase === SLIDE) {
       if (w.job === BEARER || w.job === MEDIC2 || w.job === MEDIC) return; // _intoVan moves them
@@ -2527,9 +2593,22 @@ export class Casualties {
       w.P.set(CARRYING); this._grip(w, h); this._show(w, dt, 12, true); return;
     }
     if ((h.phase === CARRY || h.phase === LED) && (w.job === KIN || w.job === MEDIC)) { this._beside(w, h, dt); return; }
+    if (h.row && w.job === WATCH && w.rowDuty === "medic" && h.phase === CARRY && h.row.carry?.clear) {
+      if (!w.trailing) {
+        const r = h.row, i = r.s.tiers - 1;
+        const exit = this.crowd._aislePt(h.stand, r.to, i, 0, {});
+        w.gx = exit.x; w.gz = exit.z; w.rowFloor = i;
+        w.trailing = true; w.v = 1.07;
+      }
+      const near = g => g && Math.hypot(g.a.x - a.x, g.a.y - a.y, g.a.z - a.z) < 1.22;
+      if (near(h.who[BEARER]) || near(h.who[MEDIC2])) w.rowWait = .06;
+      if (walkRow(this, w, dt)) w.gyaw = Math.atan2(h.px - a.x, h.pz - a.z);
+      this._withBag(w, dt);
+      return;
+    }
     if (w.phase === GO) {
       if (w.k > 0) { this._rise(w, dt); return; }
-      const free = w.job === SCREEN || w.job === BEARER || w.job === MEDIC && w.bag >= 0;
+      const free = w.job === BEARER || w.job === MEDIC && w.bag >= 0;
       if (w.here || (w.here = this._walk(w, dt))) {
         if (w.fetch) { // out of the back of the ambulance
           w.fetch = false; if (h.bed < 0) h.bed = this.crowd._allocProp(this.kitKind, -1, 0, this.kits.STRETCHER);
@@ -2557,6 +2636,9 @@ export class Casualties {
         else { h.wait[w.job] = this.time + 6; this._standBack(w); }
         return;
       }
+      // The grips stay in the same place when the outer leaves fold.
+      // The two-hand screen pose also allows a normal gait on the stairs.
+      if (w.job === SCREEN && w.panel) { this._does(w, this.acts.SCREEN); return; }
       if (a.moving && !free) { a.own = false; w.own = false; this.crowd._setAct(a, a.speed > 2.4 ? this.acts.RUN : this.acts.WALK); }
       else { w.P.set(free ? CARRYING : LEADS); if (w.job === BEARER) { w.P[RA] = 0.22; w.P[RE] = 0.5; } if (!a.moving) { w.P[HP] = 0.3; } this._show(w, dt, 9, true); }
       return;
@@ -2587,6 +2669,19 @@ export class Casualties {
       const step = ease(t / .3) * (1 - ease((t - .49) / .61));
       w.P[HR] += .8 * step; w.P[KR] += .13 * step;
       w.P[SB] += .08 * step; w.P[BOB] -= .045 * step;
+    }
+    if (w.rowDuty === "medic" && w.h.phase === RAISE && w.h.bagAt >= 0) {
+      // Find the same handle before standing, then transfer the prop
+      // to the glove. The case travels back with the third clinician.
+      const C = this.crowd, p = C._props[w.h.bagAt];
+      if (p?.active && p.owner < 0 && a.propR < 0) {
+        armTo(w.P, -1, a.x, a.y, a.z, a.yaw, a.scale, p.x, p.y, p.z, .37);
+        if (t >= .38) {
+          p.placed = false; p.pickedUp = C._time;
+          C._attachProp(w.h.bagAt, a.i, this.props.BAG[2]);
+          w.bag = w.h.bagAt; w.h.bagAt = -1;
+        }
+      }
     }
     this._show(w, dt, w.stepUp ? 12 : 9);
     if (w.k <= 0) {
@@ -2632,13 +2727,20 @@ export class Casualties {
     } else if (!led && left) { this._at(h, 0.4, left * 0.2, 0.2); if (d < 0.5) armTo(w.P, left > 0 ? -1 : 1, a.x, a.y, a.z, a.yaw, a.scale, _p[0], _p[1], _p[2], 0.3); w.P[HY] = left > 0 ? -0.5 : 0.5; }
     this._show(w, dt, 9, true);
   }
+  _withBag(w, dt) {
+    w.P.set(LEADS);
+    w.P[RR] = .06; w.P[RE] = .18; w.P[RA] = .2;
+    w.P[HP] = w.a.moving ? .24 : .08;
+    this._show(w, dt, 9, true);
+  }
   _putBag(w) {
     const C = this.crowd, a = w.a, h = w.h, gi = w.bag; w.bag = -1;
     const p = C._props[gi]; if (!p || !p.active || p.owner !== a.i) return;
     if (h.bagAt >= 0) C._freeProp(C._props[h.bagAt]);
     a.propR = -1; p.owner = -1; p.attach = 0; p.sim = 9; h.bagAt = gi;
     const x = w.sx - Math.sin(w.gyaw) * 0.05 + Math.cos(w.gyaw) * -0.62, z = w.sz - Math.cos(w.gyaw) * 0.05 + Math.sin(w.gyaw) * 0.62;
-    C._placeKit(gi, x, (h.row ? a.y : C._ground(x, z, a.y)) + 0.40, z, w.gyaw + 0.3, 0, 0);
+    p.ry = w.gyaw + .3;
+    C._placeKit(gi, x, (h.row ? a.y : C._ground(x, z, a.y)) + 0.40, z, p.ry, 0, 0);
   }
   /** Both hands on the poles of the stretcher. */
   _grip(w, h) {
@@ -2682,6 +2784,7 @@ export class Casualties {
     if (w.job === LANE && (h.over && h.team > 2 || h.confined && h.phase >= LOAD)) { this._standBack(w, 3.6); w.mode = 8; return; }
     if (w.job === LANE) { this._does(w, w.t % 26 < 9 ? act.WAVE_BACK : act.IDLE); return; }
     if (w.job === CALL) { emergencyCall(this, w, dt); return; }
+    if (w.rowDuty === "medic" && w.bag >= 0) { this._withBag(w, dt); return; }
     if (a.propR >= 0) C._handProp(a, null, false);
     this._shaken(w, h, T, dt);
   }

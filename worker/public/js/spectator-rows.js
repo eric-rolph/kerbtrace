@@ -42,7 +42,15 @@ export function rowPlan(C, h) {
   const i = tier(s, h.y), x = along(s, h.px, h.pz);
   const feet = Math.sin(h.yaw) * s.rx + Math.cos(h.yaw) * s.rz > 0 ? 1 : -1;
   const turn = s.tiers - i > 3 ? 1 : -1;
-  const head = aisle(s, x, -feet), foot = aisle(s, x, feet);
+  let head = aisle(s, x, -feet), foot = aisle(s, x, feet);
+  // If two patients share a row, approach from each free end. A
+  // team cannot use a path already occupied by another patient.
+  for (const other of C.casualties?.hurt ?? []) {
+    if (!other.on || other === h || other.stand !== h.stand || tier(s, other.y) !== i) continue;
+    const gap = along(s, other.px, other.pz) - x;
+    if (gap * (head - x) > 0 && Math.abs(gap) < Math.abs(head - x) + 1.55) head = foot;
+    else if (gap * (foot - x) > 0 && Math.abs(gap) < Math.abs(foot - x) + 1.55) foot = head;
+  }
   // Start with the head uphill where two approaches are available.
   const to = turn > 0 ? head : foot;
   const exit = to < x ? -1 : 1;
@@ -55,8 +63,42 @@ export function rowPlan(C, h) {
   });
   const release = system?.reserveRow && ud.raceDayWorld?.stairs?.reserve(s, { i, head, foot }, system);
   return h.row = { s, i, x, feet, to, exit, turn, head, foot,
-    release() { close?.(); release?.(); },
+    release() { close?.(); release?.(); this.releasePanel?.(); },
   };
+}
+
+export function rowVolunteer(d, h, job, calling) {
+  const C = d.crowd, row = rowPlan(C, h), system = C._amb?.userData?.crowdSystem;
+  if (!row || !system?.offerSeat || (calling ? row.called : row.offered)) return;
+  if (calling) row.called = true; else row.offered = true;
+  const seat = system.offerSeat(row, calling);
+  if (!seat) return;
+  for (const other of d.hurt) {
+    if (!other.on || other === h || other.stand !== h.stand) continue;
+    if (Math.abs(other.y - seat.y) < .18 && Math.hypot(other.px - seat.x, other.pz - seat.z) < 2.3) return;
+  }
+  const a = C._fromSeat(h.stand, seat.seat, seat.x, seat.y, seat.z, seat.sitting, seat);
+  if (!a) return;
+  const w = d._record(h, job, a, false, seat);
+  if (!w) { seat.restore(); C._freeActor(a); return; }
+  w.v = 1.12;
+  // Allow time to rise before stepping into the row.
+  if (seat.sitting) w.rowWait = .64;
+}
+
+// Stagger access to a shared stair. While one team descends, another
+// using different stairs can enter immediately, even on the same tier.
+export function rowAccess(d, h) {
+  const r = rowPlan(d.crowd, h);
+  if (!r) return false;
+  for (const w of d.help) {
+    if (!w.on || w.h === h || w.a.stand !== h.stand || (!w.rowDuty && !w.station) || w.phase !== 0) continue;
+    if (!w.station && w.h.cared && !w.h.row?.carry) continue;
+    const lane = along(r.s, w.a.x, w.a.z);
+    if ((Math.abs(lane - r.head) < .77 || Math.abs(lane - r.foot) < .77) &&
+        w.a.y > floor(r.s, r.i) - .32) return false;
+  }
+  return true;
 }
 
 export function rowTeam(d, h, medic, second, bearer) {
@@ -85,7 +127,9 @@ export function rowTeam(d, h, medic, second, bearer) {
       const w = d._record(h, job, a, true);
       if (w) {
         at.push(w);
-        w.rowWait = rank * (oneSide ? 2.49 : 1.83);
+        w.rowDuty = job === medic ? "medic" : job === bearer ? "foot" : "head";
+        w.rowRank = rank; w.entrance = x;
+        w.rowWait = rank * (oneSide ? 3.18 : 1.83) + (job === second && rank ? 1.16 : 0);
         if (job === medic) { C._handProp(a, d.props.BAG, false); w.bag = a.propR; }
         continue;
       }
@@ -102,11 +146,71 @@ export function rowTeam(d, h, medic, second, bearer) {
   return true;
 }
 
+// The public behind the casualty can look down onto the whole row.
+// Put the screen on their side, on the neighbouring tread, with enough
+// room at both ends for a person and a stretcher to clear the aisle.
+export function tierPanel(d, h) {
+  const { s, i, x, head, foot } = h.row;
+  for (const sign of [1, -1]) {
+    const level = i + sign;
+    if (level < 0 || level >= s.tiers) continue;
+    for (const offset of [0, .39, -.39, .78, -.78]) {
+      const u = x + offset;
+      if (Math.abs(u) > s.L * .5 - 1.14 || s.aisleXs.some(k => Math.abs(k - u) < 1.64)) continue;
+      let lane = Math.abs(head - u) < Math.abs(foot - u) ? head : foot;
+      const y = floor(s, level);
+      const point = d.crowd._standPt(h.stand, u, y - s.oy, level * s.stepD + (sign > 0 ? .63 : .17), {});
+      if (d.hurt.some(g => g.on && g.stand === h.stand && g !== h && Math.abs(g.y - y) < .24 &&
+        Math.abs(along(s, g.px, g.pz) - u) < 4.2)) continue;
+      if (d.help.some(w => w.on && w.a.stand === h.stand && Math.abs(w.a.y - y) < .24 &&
+        Math.hypot(w.a.x - point.x, w.a.z - point.z) < 1.39)) continue;
+      // A caller can be standing between a clear post and the stairs.
+      // Approach from the other end of the row if that route is free.
+      const blocked = lane => d.help.some(w => {
+        if (!w.on || w.a.stand !== h.stand || Math.abs(w.a.y - y) > .25) return false;
+        const at = along(s, w.a.x, w.a.z);
+        return at > Math.min(lane, u) - .6 && at < Math.max(lane, u) + .6;
+      });
+      if (blocked(lane)) {
+        lane = lane === head ? foot : head;
+        if (blocked(lane)) continue;
+      }
+      return { ...point, yaw: Math.atan2(-sign * s.fx, -sign * s.fz), level, lane, u };
+    }
+  }
+  return null;
+}
+
+export function rowEntry(d, h, seed, panel = null) {
+  const r = rowPlan(d.crowd, h);
+  if (!r) return null;
+  const { s, head } = r, lane = panel?.lane ?? head;
+  const p = d.crowd._aislePt(h.stand, lane, s.tiers - 1, 0, {});
+  if (d.help.some(w => w.on && w.a.stand === h.stand &&
+      Math.hypot(w.a.x - p.x, w.a.z - p.z) < 1.5)) return null;
+  const a = d.crowd._care("MARSHAL", p.x, p.y, p.z, s.trackYaw, seed);
+  if (a) a.stand = h.stand;
+  return a;
+}
+
+export function holdTier(C, r, panel) {
+  r.releasePanel?.();
+  r.releasePanel = C._amb?.userData?.crowdSystem?.reserveRow?.(r.s, {
+    floor: floor(r.s, panel.level),
+    lo: Math.min(panel.lane - .82, panel.u - 1.32),
+    hi: Math.max(panel.lane + .82, panel.u + 1.32),
+  });
+}
+
 export function rowSpot(w, who, raise) {
   const h = w.h, r = h.row, { s, i, x, feet } = r, k = h.a.scale;
   const limit = s.L / 2 - .33;
   let walk, work, z = landing(s, i);
-  if (who === "head") {
+  if (w.seat?.calling) {
+    // No need to cross a row or go down the stairs to call for help.
+    walk = work = w.seat.along;
+    z = landing(s, w.seat.level);
+  } else if (who === "head") {
     walk = x - feet * 1.42 * k;
     work = x - feet * (raise ? 1.42 : 1.21) * k;
   } else if (who === "foot") {
@@ -118,7 +222,25 @@ export function rowSpot(w, who, raise) {
   } else {
     const side = Math.sign(along(s, w.a.x, w.a.z) - x) || -feet;
     walk = work = x + side * (who === "watch" ? 2.52 + w.u : 1.65) * k;
-    if (who === "watch" && h.team && !h.over) {
+    if ((w.seat || w.reserve) && who === "watch") {
+      // Step back to the bench, away from the incoming clinician.
+      walk = work = x + feet * (w.rowDuty === "support" ? -1.49 : .44) * k;
+      for (const lane of s.aisleXs) if (Math.abs(walk - lane) < .97) {
+        // Use the far bench if the near one is beside the head
+        // or inside the turn on to the stairs.
+        walk = work = lane + (Math.sign(lane - x) || feet) * 1.08;
+      }
+      z += .62;
+    } else if (who === "watch" && w.service && h.over) {
+      // Keep the two people leaving the head in the order in which
+      // they knelt. One waits until the other is up and a step away.
+      const head = w.rowDuty === "head", back = w.rowDuty === "foot";
+      const side = back ? feet : -feet;
+      const room = limit - side * x;
+      const d = Math.min(head ? 2.99 : 2.19, room);
+      walk = work = x + side * (w.rowDuty === "medic" ? Math.min(d, Math.max(.6, Math.min(room, 2.99) - .8)) : d);
+      w.rowWait = w.rowDuty === "medic" ? .64 : 0;
+    } else if (who === "watch" && h.team && !h.over) {
       if (w.service) {
         // Step back to the bench until both carriers have passed.
         walk = work = along(s, w.a.x, w.a.z);
@@ -127,14 +249,37 @@ export function rowSpot(w, who, raise) {
     }
   }
   walk = clamp(walk, -limit, limit); work = clamp(work, -limit, limit);
-  const put = (a, b, u) => {
-    w[a] = s.ox + s.rx * u + s.fx * z;
-    w[b] = s.oz + s.rz * u + s.fz * z;
+  const put = (a, b, u, v = z) => {
+    w[a] = s.ox + s.rx * u + s.fx * v;
+    w[b] = s.oz + s.rz * u + s.fz * v;
   };
-  put("gx", "gz", walk); put("kx", "kz", work);
-  w.rowFloor = i;
+  put("gx", "gz", walk, who === "medic" ? landing(s, i) : z);
+  put("kx", "kz", work);
+  w.rowFloor = w.seat?.calling ? w.seat.level : i;
   w.gyaw = raise && (who === "foot" || who === "head") ? Math.atan2(r.exit * r.turn * s.rx, r.exit * r.turn * s.rz)
     : Math.atan2(h.px - w.kx, h.pz - w.kz);
+}
+
+// A new fire interrupts care. On a raised tread, move back along
+// the same row or retreat up the stairs. Never sample the ground below.
+export function leaveHeat(d, w, dt) {
+  const a = w.a, h = w.h, s = h.row.s;
+  if (!w.refuge) {
+    const at = along(s, a.x, a.z), side = Math.sign(at - h.row.x) || 1;
+    const lane = aisle(s, at, side);
+    const i = tier(s, a.y);
+    // The people already on the bench and those in the footwell move
+    // along their own tread. Sending them all to the same upper landing
+    // would put a bystander in the path of the retreating crew.
+    const stairs = i !== h.row.i && Math.abs(at - lane) < .43 && !w.seat && i < s.tiers - 1;
+    const x = stairs ? at : clamp(at + side * 3.7, -s.L * .5 + .42, s.L * .5 - .42);
+    w.rowFloor = stairs ? s.tiers - 1 : i;
+    const z = !stairs && (w.seat || w.reserve) ? depth(s, a.x, a.z) : landing(s, w.rowFloor);
+    const mark = d.crowd._standPt(a.stand, x, (w.rowFloor + 1) * s.stepH, z, {});
+    w.gx = mark.x; w.gz = mark.z;
+    w.route = null; w.refuge = true;
+  }
+  walkRow(d, w, dt);
 }
 
 export function leadFromRow(C, h) {
@@ -150,15 +295,37 @@ export function leadFromRow(C, h) {
 // Start each separate leg at zero progress so stairWalk can own it.
 export function walkRow(d, w, dt) {
   const a = w.a, C = d.crowd, s = C._stands[a.stand];
-  if (w.rowWait > 0) {
-    w.rowWait -= dt; a.moving = false; return false;
+  const other = w.yieldTo;
+  if (other && (!other.on || other.h !== w.h || other.phase !== 0 || w.h.unsafe)) w.yieldTo = null;
+  // Somebody further down may have stopped to let a spectator get up.
+  // Keep the same order on the stair until everyone reaches the row.
+  const behind = w.rowRank > 0 && !w.h.unsafe && !w.h.cared && w.h.team === 1 &&
+    d.help.some(p => p.on && p.h === w.h && p.phase === 0 && p.rowDuty &&
+      p.entrance === w.entrance && p.rowRank < w.rowRank &&
+      Math.hypot(a.x - p.a.x, a.y - p.a.y, a.z - p.a.z) < .69);
+  if (w.rowWait > 0 || w.yieldTo || behind) {
+    w.rowWait = Math.max(0, w.rowWait - dt);
+    if (a.moving && w.route) w.route.paused = true;
+    a.moving = false;
+    return false;
   }
   let route = w.route;
+  if (route?.paused) { a.moving = true; route.paused = false; }
   if (!route || route.x !== w.gx || route.z !== w.gz || route.i !== w.rowFloor) {
     const i = tier(s, a.y), end = w.rowFloor ?? i;
     const start = along(s, a.x, a.z), x = along(s, w.gx, w.gz);
-    const lane = aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x);
+    const lane = w.trailing ? w.h.row.to : aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x);
     const points = [];
+    if (!w.refuge && i === end && (w.seat && !w.seat.calling || w.reserve) && depth(s, w.gx, w.gz) - landing(s, end) > .45) {
+      // Back clear of the footwell before moving past the carrier.
+      points.push(C._standPt(a.stand, start, (end + 1) * s.stepH, depth(s, w.gx, w.gz), {}));
+    }
+    if (w.trailing) {
+      // Bring the bag out into the footwell before turning down the
+      // row. A spectator or spare pair of hands can still be on the bench.
+      points.push(C._standPt(a.stand, start, (i + 1) * s.stepH, landing(s, i), {}));
+      if (i === end) points.push(C._standPt(a.stand, x, (i + 1) * s.stepH, landing(s, i), {}));
+    }
     if (i !== end) {
       const side = clamp(start - lane, -.28, .28);
       const at = lane + (Math.abs(start - lane) < .38 ? side : 0);
@@ -247,6 +414,7 @@ export function carryRow(d, h, head, foot, dt) {
   // When one end reaches the level concourse, the other can still be
   // lower on the stair. Allow the front operator to walk on under cover.
   const behind = Math.min(fz, z);
+  b.clear = behind > start + 1.25 || after > 3.2;
   const rise = fy(behind + run) - fy(behind);
   const extra = after ? Math.sqrt(Math.max(0, length * length - rise * rise)) - run : 0;
   const frontZ = fz + (turn > 0 ? extra : 0), backZ = z + (turn < 0 ? extra : 0);

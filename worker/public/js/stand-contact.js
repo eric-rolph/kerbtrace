@@ -77,3 +77,43 @@ export function seatContact(C, venues, escape, p, sx, sy, sz, radius) {
   }
   return hit;
 }
+
+// Find an adult who is actually here. A call can be made from a
+// neighbouring tier. Physical help has to come down the same row.
+export function offerSeat(v, escape, row, calling) {
+  if (!v) return;
+  const a = v.array, F = escape.flags, stride = escape.size;
+  const { s, i: tier, x, feet } = row;
+  let best = null, price = Infinity;
+  for (let i = 0, j = 0; i < v.count; ++i, j += stride) {
+    const fl = a[j + 6];
+    if (!(fl & F.PERSON) || fl & (F.SMASHED | F.KID | F.FLAG | F.BANNER | F.WHEELS | F.UMBRELLA | F.CUP)) continue;
+    const level = Math.round((a[j + 1] - s.oy) / s.stepH) - 1;
+    const rise = level - tier;
+    if (calling ? !rise || rise > 4 || rise < -3 : rise !== 0) continue;
+    const seed = a[j + 4], drift = escape.shift(v, i), along = a[j + 13] + drift;
+    if (Math.abs(along) > s.L * .5 - .32 || Math.abs(drift) > .76) continue;
+    const dx = (x - along) * feet;
+    if (calling) {
+      if (Math.abs(dx) > 6 || Math.abs(dx) < (Math.abs(rise) === 1 ? 2 : .76) ||
+          s.aisleXs.some(u => Math.abs(u - along) < 1.36)) continue;
+    } else if (dx < .45 || dx > 3.25 || fract(seed * 89.17) < .21) continue;
+    // Leave an adult next to a child free. A witness does not step
+    // across another patient or someone who is already working.
+    let free = true;
+    for (let l = 0; l < v.count * stride; l += stride) {
+      if (a[l + 6] & F.KID && Math.abs(a[l + 1] - a[j + 1]) < .08 && Math.abs(a[l + 13] - a[j + 13]) < .94) {
+        free = false; break;
+      }
+    }
+    if (!free) continue;
+    const cost = Math.abs(dx) + (calling ? Math.abs(rise - 2) * 1.8 : 0) + .42 * fract(seed * 71.7);
+    if (cost >= price) continue;
+    const sitting = !(fl & 1) && Math.abs(drift) < .14;
+    const back = sitting ? .265 : -.234;
+    price = cost;
+    best = { seat: i, level, along, calling, sitting,
+      x: a[j] + drift * s.rx + back * s.fx, y: a[j + 1], z: a[j + 2] + drift * s.rz + back * s.fz };
+  }
+  return best;
+}

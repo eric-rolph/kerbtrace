@@ -72,6 +72,24 @@ export function supportPost(crew, h, pair, now) {
   if (h.drv || !h.over || needed(call) || now < call.nextRelief || pair.length < 2) return;
   const choice = reliefFor(crew.trackId, h.e, call.peak);
   if (!choice) return;
+  if (h.row) {
+    // The two clinicians leave in single file. Keep their posts on
+    // that tread. Looking for ground beside them can be a storey down.
+    const medics = pair.filter(w => w.rowDuty === "medic" || w.rowDuty === "head");
+    if (medics.length !== 2) return;
+    const lead = medics[choice.which], peer = medics[1 - choice.which];
+    const dx = peer.gx - lead.gx, dz = peer.gz - lead.gz, gap = Math.hypot(dx, dz);
+    if (gap < .62 || gap > .86) return;
+    const s = h.row.s, angle = Math.atan2(-s.fx, -s.fz);
+    const side = Math.sign(dx * Math.cos(angle) - dz * Math.sin(angle));
+    const pause = { ...choice, side, lead, peer, start: -1, limit: now + 16 };
+    lead.pause = peer.pause = pause;
+    lead.pauseUntil = peer.pauseUntil = pause.limit;
+    lead.gyaw = angle + .26 * side;
+    peer.gyaw = Math.atan2(-dx, -dz);
+    call.nextRelief = now + 90;
+    return;
+  }
   const lead = pair[choice.which];
   // The screen or the patient can be between two colleagues. Choose
   // another free colleague with a clear route if the first cannot come.

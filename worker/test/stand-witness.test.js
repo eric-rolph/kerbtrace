@@ -89,6 +89,11 @@ describe("witnesses in a grandstand", () => {
     expect(poses.some(x => x < -.5)).toBe(true);
     expect(b.look(i)[3]).toBe(0);
     expect(page(a)).not.toEqual(page(b));
+    const attention = () => Array.from({ length: b.v.count }, (_, j) => b.look(j)[2]).reduce((s, x) => s + x, 0);
+    const first = attention();
+    b.advance(3300);
+    expect(attention()).toBeLessThan(.46 * first);
+    expect(attention()).toBeGreaterThan(0);
     b.e.reset(); b.advance(4);
     expect(b.e.pages.size).toBe(0);
     expect(b.e.active).toBe(0);

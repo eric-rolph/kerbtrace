@@ -5,7 +5,7 @@ import { parseTrack } from "../public/js/track.js";
 import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
-import { Solids } from "../public/js/casualties.js";
+import { Solids, _test as K } from "../public/js/casualties.js";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
 
@@ -659,6 +659,190 @@ describe("CrowdLife at race speed", () => {
     });
     expect(cast.some((a, i) => a.act !== low[i])).toBe(true);
     expect(raised).toBeGreaterThan(lowered + 0.25);
+  });
+});
+
+describe("CrowdLife access to occupied tiers", () => {
+  function start() {
+    const { cl, ctx, amb } = rig("gp", { seed: 9 });
+    noDirector(cl);
+    cl._figWait = 999;
+    const C = cl.casualties, sys = amb.userData.crowdSystem;
+    const s = cl._stands[0], lane = s.aisleXs[0];
+    const p = cl._standPt(0, lane + 2.8575, s.stepH * 4, 3 * s.stepD + .87, {});
+    ctx.carPos.set(1e4, 0, 1e4);
+    ctx.camPos.set(p.x + 8, p.y + 3, p.z);
+    ctx.camFwd.set(-1, -.25, 0).normalize();
+    C.setShown(true);
+    run(cl, ctx, .4);
+    const patient = (i, offset, state, seed, air = true) => {
+      const p = cl._rowPt(0, lane + offset, i, {});
+      const a = cl._care("FAN", p.x, p.y, p.z, s.trackYaw, seed);
+      a.stand = 0;
+      return C._begin(a, { tick: C.tick, ...p, state, ais: state - 1, region: 2, stand: 0,
+        seed: a.seed, down: true, vx: s.rx * 3, vz: s.rz * 3, breathing: air }, true);
+    };
+    return { cl, ctx, C, s, p, sys, patient };
+  }
+
+  it("promotes one occupied seat, restores it on reset and selects the same seat in replay", () => {
+    const { cl, ctx, C, s, p, sys } = start();
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    const pick = () => sys.seatHit(cl, wheel, wheel.x0, wheel.y0, wheel.z0, .44);
+    const seat = pick();
+    expect(seat?.si).toBe(0);
+    C.setShown(false);
+    C._parts([wheel], 1 / 30);
+    expect(C.n).toBe(0);
+    expect(pick().seat).toBe(seat.seat);
+    C.setShown(true);
+    C._parts([wheel], 1 / 30);
+    expect(C.n).toBe(1);
+    expect(wheel.hit).toBe(true);
+    expect(pick()).toBeNull();
+    const scale = C.hurt[0].a.scale;
+    run(cl, ctx, 3);
+    C.replaying = true;
+    cl.reset();
+    expect(pick().seat).toBe(seat.seat);
+    C.tick = C.log[0].tick;
+    C._again();
+    expect(C.hurt[0].e.seat).toBe(seat.seat);
+    expect(C.hurt[0].a.scale).toBe(scale);
+    expect(pick()).toBeNull();
+    C.replaying = false;
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps a witness with the person until the handover, then carries them up the stairs", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(3, 2.86, 5, 1, false);
+    let call = false, helped = false, recovered = false, screen = false, top = -1, closest = Infinity;
+    run(cl, ctx, 160, () => {
+      if (!h.on) return false;
+      call ||= C.response.calls === 1;
+      helped ||= h.signs.bystander > 0 && !h.assessed;
+      recovered ||= h.signs.recovered > 0;
+      const group = C.help.filter(w => w.on);
+      screen ||= group.some(w => w.panel?.ready);
+      for (let i = 0; i < group.length; ++i) for (let j = 0; j < i; ++j) {
+        const a = group[i].a, b = group[j].a;
+        closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+      }
+      if (h.phase === K.CARRY) top = Math.max(top, h.y);
+    }, 1 / 30);
+    expect([call, helped, recovered, screen]).toEqual([true, true, true, true]);
+    expect(closest).toBeGreaterThan(.43);
+    expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps both screen grips in reach on the way down and through the turn", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1);
+    const local = new THREE.Matrix4(), wrist = new THREE.Vector3();
+    let begin = 0, stair = 0, level = 0, worst = 0;
+    run(cl, ctx, 96, t => {
+      const w = h.who[K.SCREEN];
+      if (!w?.panel) return;
+      if (w.panel.ready) return false;
+      if (!begin) begin = t;
+      const a = w.a, p = cl._props[a.propR];
+      if (t - begin < .45 || !a.posed) return;
+      local.fromArray(cl._propArr[p.kind], p.idx * 16).invert();
+      for (const hand of [1, -1]) {
+        wrist.fromArray(a.fr, hand > 0 ? 57 : 69).applyMatrix4(local);
+        worst = Math.max(worst, Math.hypot(wrist.x - hand * .342, wrist.z + .145,
+          Math.max(0, .97 - wrist.y, wrist.y - 1.61)));
+      }
+      if (a.moving) { if (a.tread.flight) stair++; else level++; }
+    }, 1 / 30);
+    expect(stair).toBeGreaterThan(50);
+    expect(level).toBeGreaterThan(10);
+    expect(worst).toBeLessThan(.025);
+    cl.reset(); cl.dispose();
+  });
+
+  it("makes room on separate treads when a second fire interrupts care, then resumes", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(1, 2.8, 5, 1);
+    let lit = false, returned = false, held = 0, height = Infinity, gap = Infinity;
+    run(cl, ctx, 165, () => {
+      if (!h.on) return false;
+      if (!lit && h.cared && C.time - h.cared > 4) {
+        lit = true;
+        Object.assign(cl._fires[0], { id: 6311, source: null, x: h.px, y: h.y + .02, z: h.pz,
+          radius: .7, active: true, level: .73, t: 0, dur: 6, vig: 0 });
+      }
+      if (!lit) return;
+      const group = C.help.filter(w => w.on);
+      if (h.unsafe) held = Math.max(held, group.filter(w => w.hold).length);
+      if (held && !h.unsafe && h.phase === K.CARRY) returned = true;
+      for (const w of group) {
+        height = Math.min(height, w.a.y - s.oy);
+        for (const v of group) if (v !== w)
+          gap = Math.min(gap, Math.hypot(w.a.x - v.a.x, w.a.y - v.a.y, w.a.z - v.a.z));
+      }
+    }, 1 / 30);
+    expect(held).toBeGreaterThanOrEqual(3);
+    expect(gap).toBeGreaterThan(.43);
+    expect(height).toBeGreaterThan(.3);
+    expect(returned).toBe(true);
+    expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it("gives the off-duty pair a moment only after care and releases both on a fresh call", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1), second = patient(8, 4.7, 6, 10);
+    let pair = null, early = false;
+    run(cl, ctx, 142, () => {
+      const p = C.help.find(w => w.on && w.pause)?.pause;
+      if (!p) return;
+      if (!h.over || !second.over || C.response.awaiting) early = true;
+      if (p.start > 0 && C.time > p.start + 3) { pair = p; return false; }
+    }, 1 / 30);
+    expect(early).toBe(false);
+    expect(pair).toBeTruthy();
+    expect(pair.peer.pause).toBe(pair.lead.pause);
+    expect(pair.peer.a.stand).toBe(0);
+    expect(Math.abs(pair.peer.a.y - pair.lead.a.y)).toBeLessThan(.01);
+    patient(7, 17.3, 5, 17);
+    run(cl, ctx, .2);
+    expect(pair.peer.pause).toBeNull();
+    expect(pair.lead.pause).toBeNull();
+    cl.reset(); cl.dispose();
+  });
+
+  it("stages separate teams and keeps screens out of a multiple casualty response", () => {
+    const { cl, ctx, C, patient } = start();
+    const cases = [patient(1, -1.4, 6, 1), patient(7, 3.6, 6, 10), patient(6, 8.8, 6, 11),
+      patient(12, 2.2, 6, 12), patient(5, 18.5, 5, 13), patient(3, 23.7, 4, 14)];
+    let extra = 0, early = false, overlap = 0, panels = 0;
+    run(cl, ctx, 265, () => {
+      extra = Math.max(C.response.reinforcements, extra);
+      const W = C.help.filter(w => w.on);
+      for (let i = 0; i < W.length; i++) {
+        const w = W[i];
+        if (w.panel?.ready) panels++;
+        if (w.pause && C.response.awaiting > 0) early = true;
+        for (let j = 0; j < i; ++j) {
+          const a = w.a, b = W[j].a;
+          if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < .43) overlap++;
+        }
+      }
+      if (cases.every(h => !h.on || h.over && h.team === 4)) return false;
+    }, 1 / 30);
+    expect(extra).toBeGreaterThan(0);
+    expect(early).toBe(false);
+    expect(panels).toBe(0);
+    expect(overlap).toBe(0);
+    expect(cases.filter(h => h.over && h.team === 4)).toHaveLength(4);
+    expect(cases.filter(h => !h.on)).toHaveLength(2);
+    cl.reset(); cl.dispose();
   });
 });
 
