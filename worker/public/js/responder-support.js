@@ -1,0 +1,153 @@
+// A short, private pause after a handover. The people in this pair
+// have already finished their work at the scene. A new hazard can
+// interrupt the pause just as it can interrupt any other stand-by.
+import { chance } from "./injury.js";
+import { armTo, CH } from "./crew-space.js";
+
+const { SB, SR, SY, HP, HY, LR, LA, LE, RR, RA, RE, HL, KL, HR, KR, BOB, LT, RT } = CH;
+const fade = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+const blend = (a, b, q) => a + (b - a) * q;
+
+// Character frames are laid out as three axes and a position, with
+// the wearer's scale baked into the axes.
+const CHEST = 24, HEAD = 36;
+function reach(a, P, rest, hand, f, joint, x, y, z, twist, amount) {
+  const point = i => f[joint + 9 + i] + x * f[joint + i] + y * f[joint + i + 3] + z * f[joint + i + 6];
+  armTo(P, hand, a.x, a.y, a.z, a.yaw, a.scale, point(0), point(1), point(2), twist);
+  const r = hand > 0 ? LR : RR, e = hand > 0 ? LE : RE, ab = hand > 0 ? LA : RA, turn = hand > 0 ? LT : RT;
+  P[r] = blend(rest[r], P[r], amount); P[e] = blend(rest[e], P[e], amount);
+  P[ab] = blend(rest[ab], P[ab], amount); P[turn] = blend(rest[turn], P[turn], amount);
+}
+
+const SOFT = [.27, .07, .35, .45, .21];
+const FOLD = [.43, .22, .65, .72, .39];
+const SHOULDER = [1.35, .17, .47, .64, .32];
+
+function gloves(w, side, goal, amount) {
+  const angles = w.a.hands ??= [new Float32Array(5), new Float32Array(5)];
+  // The staff pair have handed back the kit. Neither glove is holding
+  // anything and each hand can relax independently.
+  for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < 5; i++) angles[j][i] = blend(SOFT[i], goal[i], (side > 0 ? 0 : 1) === j ? amount : 0);
+  }
+}
+
+export function clearSupport(w) {
+  if (w.pause) {
+    w.pause = null; w.pauseUntil = 0;
+    w.a.hands = null;
+  }
+}
+
+export function reliefFor(track, e, scale) {
+  const who = Math.floor(e.seed * 1e6);
+  // These are variety controls for the animation, not a prediction
+  // of how emergency workers respond to any particular event.
+  const weight = e.role >= 0 ? .48 : scale === 3 ? .37 : .12;
+  if (chance(track, e.tick, who, 481) >= weight) return null;
+  return {
+    which: chance(track, e.tick, who, 482) < .5 ? 0 : 1,
+    side: chance(track, e.tick, who, 483) < .5 ? 1 : -1,
+    duration: 14 + 11 * chance(track, e.tick, who, 484)
+  };
+}
+
+export function supportPost(crew, h, pair, now) {
+  const call = crew.response;
+  if (h.drv || !h.over || call.unsafe || now < call.nextRelief || pair.length < 2) return;
+  const choice = reliefFor(crew.trackId, h.e, call.peak);
+  if (!choice) return;
+  const lead = pair[choice.which], peer = pair[1 - choice.which];
+  const C = crew.crowd, S = crew.space;
+  const a0 = Math.atan2(lead.a.x - h.px, lead.a.z - h.pz);
+  const free = (w, x, z) => C._verge(x, z) > 2 && S.clear(x, z, .4, w.id) &&
+    !crew._booked(w, x, z, .56) && !crew._inTheWay(h, x, z) &&
+    !crew._fenced(x, C._ground(x, z, h.y), z, h) &&
+    !crew._rows(x, z) && S.straight(w.a.x, w.a.z, x, z, .3);
+  // Same side of the fence, away from the screen and stretcher lane.
+  // The companion faces in and leaves room for the other to turn away.
+  for (let k = 0; k < 16; ++k) {
+    const angle = a0 + (k & 1 ? -1 : 1) * ((k + 1) >> 1) * .39;
+    const s = Math.sin(angle), c = Math.cos(angle), side = choice.side;
+    const x = h.px + s * 4.1, z = h.pz + c * 4.1;
+    const x1 = x + .76 * c * side + .10 * s, z1 = z - .76 * s * side + .10 * c;
+    if (!free(lead, x, z) || !free(peer, x1, z1)) continue;
+    const pause = { ...choice, lead, peer, start: -1, limit: now + 16 };
+    for (const w of [lead, peer]) {
+      w.pause = pause;
+      w.pauseUntil = pause.limit;
+      w.gx = w === lead ? x : x1;
+      w.gz = w === lead ? z : z1;
+      w.gyaw = w === lead ? angle + .26 * side : Math.atan2(x - x1, z - z1);
+      w.v = w === lead ? 1.03 : 1.25;
+    }
+    call.nextRelief = now + 90;
+    return;
+  }
+}
+
+// The clinician gathers themselves and covers their eyes for a moment.
+// The colleague offers a hand only once the other shoulder is in reach.
+// Use the pose of this pair in the previous frame, never a fixed height
+// in world coordinates. Nobody pulls or displaces the other person.
+export function supportPose(crew, w, dt, rest) {
+  const p = w.pause, now = crew.time, C = crew.crowd;
+  const { lead, peer, side } = p;
+  if (now >= p.limit || lead.pause !== p || peer.pause !== p || lead.h.unsafe) {
+    for (const o of [lead, peer]) if (o.pause === p) {
+      clearSupport(o);
+      o.gyaw = Math.atan2(o.h.px - o.a.x, o.h.pz - o.a.z);
+    }
+    return false;
+  }
+  const a = w.a, b = lead.a, P = w.P;
+  const d = Math.hypot(a.x - b.x, a.z - b.z);
+  if (w === lead && p.start < 0) {
+    p.start = now; p.limit = now + p.duration;
+    lead.pauseUntil = peer.pauseUntil = p.limit;
+    crew.response.reliefs++;
+  }
+  const t = p.start < 0 ? 0 : now - p.start;
+  const phase = fade((t - .4) / 1.7) * fade((p.limit - now) / 4);
+  P.set(rest);
+  if (w === lead) {
+    C._look(a, 0);
+    const breath = Math.sin(t * 3.15 + .65 * Math.sin(t * 1.37));
+    const bend = fade((t - 1) / 1.8) * fade((p.duration * .65 - t) / 3.6);
+    P[SB] += phase * (.13 + .27 * bend + breath * .025);
+    P[HP] += phase * (.33 - .14 * bend + .04 * Math.sin(t * 2));
+    P[SR] += .065 * side * phase; P[SY] -= .14 * side * phase;
+    P[HL] += .09 * bend; P[KL] += .14 * bend;
+    P[HR] += .04 * bend; P[KR] += .08 * bend;
+    P[BOB] -= .014 * bend;
+    const wipe = fade((t - 2.2) / 1.15) * fade((p.duration * .50 - t) / 1.9);
+    gloves(w, -side, FOLD, wipe);
+    const armRest = fade((t - 4) / 2.5) * fade((p.limit - now) / 2);
+    P[side > 0 ? RR : LR] += .18 * armRest;
+    P[side > 0 ? RE : LE] -= .14 * armRest;
+    P[side > 0 ? RA : LA] -= .11 * armRest;
+    if (wipe > 0 && a.posed && !a.zeroed) {
+      const hand = -side, turn = fade((t - 3.7) / 1.85);
+      reach(a, P, rest, hand, a.fr, HEAD, hand * (.013 + .075 * turn), .162 - .042 * turn, .197, .74, wipe);
+    }
+    const settle = fade((t - p.duration * .57) / 2.4) * fade((p.limit - now) / 1.8);
+    P[HY] += side * .55 * settle;
+    P[HP] -= .19 * settle;
+  } else {
+    C._look(a, 0);
+    // Turn to meet the other person's gaze and then glance back toward
+    // the post. Lock the nearer arm for the whole reach.
+    const follow = fade((w.t - .2) / .82) * fade((p.limit - now) / 3);
+    P[HY] = .04 * Math.sin(1.5 * t) + side * .32 * follow;
+    P[HP] += follow * (.12 + .045 * Math.sin(2.4 * t));
+    P[SB] += .1 * phase;
+    const hand = -side, touch = fade((Math.min(t, w.t) - 1.4) / 1.25) * fade((p.duration * .69 - t) / 2.1);
+    const offer = touch * fade((.94 - d) / .09) * fade((d - .51) / .06);
+    gloves(w, hand, SHOULDER, offer);
+    if (offer > 0 && Math.abs(a.y - b.y) < .22 && b.posed && !b.zeroed) {
+      reach(a, P, rest, hand, b.fr, CHEST, .247 * side, .352, -.061, .26, offer);
+    }
+  }
+  crew._show(w, dt, 5);
+  return true;
+}

@@ -19,6 +19,7 @@
  */
 import { chance, strike, injuriesShown, STATE, REGION } from "./injury.js";
 import { PublicResponse, fireDose, responseOrder, sceneFire, stateFromDose } from "./spectator-response.js";
+import { clearSupport, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
 import { DrawnSolids } from "./drawn-solids.js";
 import { COLLIDER_KIND, COLLIDER_MAT } from "./world-colliders.js";
@@ -211,7 +212,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.hold = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.pause = null; this.hold = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -1306,6 +1307,7 @@ export class Casualties {
   }
 
   _rejob(w, h, job) {
+    clearSupport(w);
     w.edge = false; w.omega = w.alternate = 0;
     if (w.h && w.h.who[w.job] === w) w.h.who[w.job] = null;
     w.h = h; w.job = job; w.phase = GO; w.here = false; w.t = 0; w.n = 0; w.tries = 0; w.lost = false; w.mode = 0; w.act = ""; w.slide = 0;
@@ -1347,6 +1349,7 @@ export class Casualties {
     if (w.k > 0) { w.kx = kx; w.kz = kz; }
   }
   _leave(w) {
+    clearSupport(w);
     const C = this.crowd;
     if (w.h && w.h.who[w.job] === w) w.h.who[w.job] = null;
     if (w.mate) { w.mate.mate = null; w.mate = null; }
@@ -1355,6 +1358,7 @@ export class Casualties {
     w.clear();
   }
   _drop(w, now) {
+    clearSupport(w);
     const h = w.h; if (h && h.who[w.job] === w) h.who[w.job] = null;
     if (w.mate) { w.mate.mate = null; w.mate = null; }
     this.space.drop(w.id); if (w.lent) this._return(w); else if (w.a && w.a.active) this.crowd._giveBack(w.a, now);
@@ -1503,7 +1507,16 @@ export class Casualties {
       const t = this.time - h.cared;
       if (t > 4 && h.kit < 0 && Math.abs(h.spin) < 0.1) { h.kit = C._allocProp(this.kitKind, -1, 0, this.kits.SHEET); h.coverTo = 1; }
       if (t > 9 && h.cover >= 1) {
-        h.team = 4; for (const j of [MEDIC, MEDIC2, BEARER, HOLD, AID]) if (h.who[j]) { const w = h.who[j]; this._standBack(w, 2.2); if (w.service) w.mode = 8; }
+        h.team = 4;
+        const released = [];
+        for (const j of [MEDIC, MEDIC2, BEARER, HOLD, AID]) {
+          const w = h.who[j];
+          if (!w) continue;
+          if (w.service && !w.lent && w.phase === DO && w.t > 2) released.push(w);
+          this._standBack(w, 2.2);
+          if (w.service) w.mode = 8;
+        }
+        supportPost(this, h, released, this.time);
         // Only the team released from this patient can stand down.
         // Everyone at a different bed stays on duty, helmets on.
         if (!this.response.unsafe) for (const w of this.help)
@@ -1915,6 +1928,7 @@ export class Casualties {
       // A second flare can interrupt a kneeling team. Keep the same
       // person and assignment, resume only after the site is clear.
       if (!w.hold) {
+        clearSupport(w);
         w.hold = this.time;
         const x = w.kx, z = w.kz, k = w.k;
         this._post(w); w.kx = x; w.kz = z; w.k = k;
@@ -2183,6 +2197,23 @@ export class Casualties {
     const a = w.a, act = this.acts, C = this.crowd, P = w.P, late = this.time - this.first;
     C._look(a, 1, h.px, h.y + 0.35, h.pz);
     if (w.job === WATCH) {
+      if (w.service && w.pause && supportPose(this, w, dt, LEADS)) return;
+      if (w.service && !h.drv && h.over) {
+        // Pause individually, then check the scene or look back toward
+        // the post. They do not all hold the same bow indefinitely.
+        if (w.t < .75 + 2.8 * w.u || w.t > 7 + 12 * w.u) {
+          if (w.t > 6 && w.u < .55) C._look(a, 0);
+          this._does(w, act.IDLE);
+          return;
+        }
+        C._look(a, 0); P.set(BOWED);
+        P[HP] = .29 + .31 * w.u + .044 * Math.sin(T * .56);
+        P[SB] += .022 * Math.sin(T * 1.1);
+        if (w.u > .55) this._handsAt(w, .19, .035, .86, .25);
+        else { P[LE] = .2; P[LR] = .1; P[RR] = .18; P[RE] = .3; }
+        this._show(w, dt, 3);
+        return;
+      }
       if (w.mode === 8 || h.over && w.t > 2) { C._look(a, 0); P.set(BOWED); P[HP] += 0.04 * Math.sin(T * 0.5); P[SB] += 0.015 * Math.sin(T * 1.1); this._handsAt(w, 0.19, 0.035, 0.86, 0.25); this._show(w, dt, 3); return; }
       if (w.service) { this._does(w, act.IDLE); return; }
       const q = w.mode === 7 ? 0 : (w.u * 4 | 0); // hands still shaking from what they just did

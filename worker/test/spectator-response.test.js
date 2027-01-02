@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { reliefFor } from "../public/js/responder-support.js";
 import { STATE } from "../public/js/injury.js";
 import { fireDose, priorityOf, PRIORITY, PublicResponse, responseOrder, sceneFire, stateFromDose } from "../public/js/spectator-response.js";
 
@@ -74,6 +75,21 @@ describe("spectator medical posts", () => {
     control.reset();
     expect(control.level + control.requested + control.transfers + control.peak).toBe(0);
     expect(control.units.every(u => u.state === "standby" && u.patient === -1)).toBe(true);
+  });
+  it("keeps staff reactions exceptional, varied and the same on replay", () => {
+    let single = 0, major = 0;
+    const sides = new Set();
+    for (let i = 1; i <= 400; ++i) {
+      const e = { tick: i * 971, seed: i / 401, role: -1 };
+      const a = reliefFor(91, e, 1), b = reliefFor(91, e, 3);
+      if (a) single++;
+      if (b) { major++; sides.add(b.side); }
+      expect(reliefFor(91, e, 3)).toEqual(b);
+    }
+    expect(sides.size).toBe(2);
+    expect(single).toBeGreaterThan(0);
+    expect(major).toBeGreaterThan(single);
+    expect(major).toBeLessThan(200);
   });
   it("ties exposure to the fire footprint, time and protective gear", () => {
     const f = ground()._wreck;

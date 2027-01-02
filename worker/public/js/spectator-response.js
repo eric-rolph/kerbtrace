@@ -71,7 +71,7 @@ export class PublicResponse {
     this.immediate = this.delayed = this.walking = this.closed = 0;
     this.awaiting = this.unsafe = this.attended = this.transfers = 0;
     this.fires = this.peakFires = this.reliefs = 0;
-    this.atPost = this.nextCheck = 0;
+    this.atPost = this.nextCheck = this.nextRelief = 0;
     this.teamLimit = 1;
     for (const unit of this.units) {
       unit.called = unit.eta = unit.left = -1;

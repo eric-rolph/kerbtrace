@@ -433,6 +433,39 @@ describe("who comes and what they do", () => {
     expect(R.cl._actors.some((a) => a.active && a.taken)).toBe(false);
     expect(R.cl._actors.filter((a) => a.active && a.i >= 70).length).toBe(0);
   });
+  it("allows a short supported pause after handover, then returns both hands and staff to duty", () => {
+    const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
+    camera(R, p, 14); run(R, .2);
+    const h = C.place(STATE.DEAD, p.x, p.z, { vx: 0, vz: 0, seed: 18, ais: 6 });
+    let pair = null, early = 0, contact = 0, nearest = Infinity, longest = 0;
+    run(R, 138, () => {
+      const w = C.help.find(w => w.on && w.pause && w.pause.lead === w);
+      if (!w) return;
+      pair = w.pause;
+      const o = pair.peer, a = w.a, b = o.a, elapsed = C.time - pair.start;
+      if (h.team !== 4 || !h.over || h.cover < .99 || w.job !== 12 || o.job !== 12 || w.lent || o.lent ||
+          !w.service || !o.service || h.unsafe || h.drv) early++;
+      if (pair.start < 0) return;
+      longest = Math.max(longest, elapsed);
+      nearest = Math.min(nearest, Math.hypot(a.x - b.x, a.z - b.z));
+      if (elapsed < 3.4 || elapsed > 7.3 || !a.posed || !b.posed) return;
+      const f = a.fr, g = b.fr, hand = pair.side > 0 ? 69 : 57;
+      const target = i => f[33 + i] + .247 * pair.side * f[24 + i] + .352 * f[27 + i] - .061 * f[30 + i];
+      if (Math.hypot(g[hand] - target(0), g[hand + 1] - target(1), g[hand + 2] - target(2)) < .05) contact++;
+    });
+    expect(pair).not.toBeNull();
+    expect(C.response.reliefs).toBe(1);
+    expect(early).toBe(0);
+    expect(longest).toBeGreaterThan(13);
+    expect(longest).toBeLessThan(26);
+    expect(nearest).toBeGreaterThan(.55);
+    expect(contact).toBeGreaterThan(180);
+    for (const w of [pair.lead, pair.peer]) {
+      expect(w.pause).toBeNull();
+      expect(w.pauseUntil).toBe(0);
+      expect(w.a.hands).toBeNull();
+    }
+  });
   it("calls for help at once and leaves confirmation to the attending team", () => {
     const R = rig("gp", 9), p = meadow(R, 40, 8), C = R.C;
     const reports = [];
