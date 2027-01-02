@@ -59,6 +59,16 @@ On `a0f31d2` all 96 runs in P22 reached green without contact, a penalty or a wr
 | Distance from the station at green, along the road, m | 0.064 | 0.235 | 0.507 | 0.566 |
 | Distance from the station at green, across the road, m | 0.000 | 0.003 | 0.275 | 0.344 |
 
+**2 January 2027 UTC, the first three seconds after green.** Run this with the unaltered car in each stored circuit.
+
+```sh
+node tools/start_batch.mjs --size 22 --release --tracks rot-916940,rot-916938,rot-916939,rot-916937,rot-916936,rot-970009,club,gp --json release.json
+```
+
+- On `203f2b4` the back row waited for each car ahead to accelerate. At full pedal from P22 on Dormenza the player hit P20 after 0.780 s. The same problem took 0.935 s on rot-916938. A driver can see green without waiting for the row ahead. Allow a little closing speed between moving rivals with room, while still watching the brake, the lane and the corner.
+- With the player on pole in the wet on five of the roads, P3 would dodge a car still taking up the clutch and touch P4 during the automatic run-up. Hold the row through the first metre of clutch slip. Keep testing real delays as well.
+- The corrected start in `cefb767` passed 112 runs. In both conditions, brake hard from P1 and P4, partly from P12, take full throttle in P21 and either coast or use 70 or 100 percent from P22. No contact from the first tick through three seconds of racing. Under full braking the smallest distance back to the next car in the same column was 7.14 m between centres. This checks the release, not how to take the next corner.
+
 On dry rot-970009 with Normal controls the held trigger gave 2.160 s to 100 and 4.205 s to 200. Seven rivals on 18 seeds per level, 126 runs per cell. Each entry gives the median and the 10th and 90th percentiles in seconds. Measured on `ffd9173` and reproduced on `37471e5`.
 
 | Level | To 100 together | To 200 together | To 100 with reaction | To 200 with reaction |
