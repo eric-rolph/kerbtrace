@@ -106,6 +106,7 @@ const racing = (race, c, k) => race.cars[c] && !(race.cars[c].flags[k] & (PIT | 
  * What happened: [{ t, kind, car, other, weight, pre, post }] in order of time. `notes` may add what only the race knows:
  * { kind: "finish" | "pass", t, car, other, place }. Car 0 is the player.
  */
+const HIT_MPS = 26; // lost within 0.4 s: 6.6 g. The brakes alone reach 5 g, and braking for a bend is no accident
 export function moments(race, notes = []) {
   const out = [], add = (t, kind, car, other, weight, pre, post) => out.push({ t, kind, car, other, weight, pre, post }), N = race.cars.length;
   // The start: all of them stand, and then they go
@@ -114,7 +115,7 @@ export function moments(race, notes = []) {
   for (let c = 0; c < N; c++) {
     const r = race.cars[c];
     for (let k = 2; k < race.n; k++) {
-      const hit = r.v[k - 2] - r.v[k] > 15 && !(r.flags[k] & PIT), spun = (r.flags[k] & SPIN) && !(r.flags[k - 1] & SPIN) && r.v[k] > 6;
+      const hit = r.v[k - 2] - r.v[k] > HIT_MPS && !(r.flags[k] & PIT), spun = (r.flags[k] & SPIN) && !(r.flags[k - 1] & SPIN) && r.v[k] > 6;
       if (!hit && !spun) continue;
       const t = race.t0 + (k - 1) / HZ, last = out.findLast?.((e) => e.kind === "crash" && Math.abs(e.t - t) < 4);
       if (last) { last.weight += 4; continue; }
@@ -205,7 +206,7 @@ export function cutRace(race, events, places, { calm = true, drone = true, onboa
     }
     const two = other >= 0 ? ahead(race, car, other, k0) : 0, flow = bendAhead(race, s0, v0 * 7), fast = v0 > 38;
     if (drone && calm && !again && t - last.drone > 38 && v0 > 26 && e?.kind !== "crash" && e?.kind !== "finish" && e?.kind !== "start" && Math.min(mod(s0, race.L), mod(-s0 - v0 * 8, race.L)) > 150) {
-      const chase = two > 4 && two < 34; // somebody to hunt: the drone hangs behind the two of them
+      const chase = two > 4 && two < Math.min(34, 0.6 * v0); // somebody to hunt: the drone hangs behind the two of them
       const score = 0.9 + Math.min(1.7, (t - last.drone - 38) / 30) + (chase ? 1.25 : 0) + (flow > 0.5 && fast ? 0.9 : flow < 0.15 ? -0.7 : 0.2) - (e ? 0.1 : 0);
       if (chase || flow > 0.5 && fast) all.push({ cam: "drone", shot: null, dur: Math.max(7.5, must - t), score });
     }
@@ -256,7 +257,15 @@ export function cutRace(race, events, places, { calm = true, drone = true, onboa
   return cuts;
 }
 function nearestBehind(race, car, k) { let near = Infinity; race.cars.forEach((_, i) => { if (i !== car && racing(race, i, k)) { const g = -ahead(race, car, i, k); if (g > 3 && g < near) near = g; } }); return near; }
-function middle(race, k) { const on = race.cars.map((_, i) => i).filter((i) => racing(race, i, k)).sort((a, b) => race.cars[b].s[k] - race.cars[a].s[k]); return on[Math.floor(on.length / 3)] ?? 0; }
+/** The car with the most others around it in the next seconds: the picture from above holds the crowd, not somebody who has dropped out of it. */
+function middle(race, k) {
+  const later = [k, k + 3 * HZ, k + 6 * HZ].filter((q) => q < race.n); let best = 0, most = -1;
+  for (let i = 0; i < race.cars.length; i++) {
+    let n = 0; for (const q of later) if (racing(race, i, q)) race.cars.forEach((_, j) => { if (j !== i && racing(race, j, q)) n += Math.max(0, 1 - Math.abs(ahead(race, i, j, q)) / 45); });
+    if (n > most) { most = n; best = i; }
+  }
+  return best;
+}
 
 // ================================================================ playing it
 /** Keeps the place in the list, also through the slow repeats, which turn the clock of the recording back. */

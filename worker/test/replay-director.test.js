@@ -28,6 +28,14 @@ describe("the cutting list of a replay", () => {
     const len = L.map((c) => c.t1 - c.t0).sort((a, b) => a - b);
     expect(len[len.length >> 1]).toBeGreaterThan(4.5); expect(len.at(-1)).toBeLessThan(14); expect(len.filter((s) => s < 2.5).length).toBeLessThan(3);
   });
+  it("knows braking for a bend from hitting something", () => {
+    const at = 100, crashes = (lost) => {
+      const cars = race.cars.map((c, i) => i ? c : { ...c, v: c.v.map((_, k) => k < at ? 80 : 80 - lost), flags: c.flags.map(() => 0) });
+      return moments({ ...race, cars }).filter((e) => e.kind === "crash" && e.car === 0).length;
+    };
+    expect(crashes(20)).toBe(0); // 5 g for 0.4 s
+    expect(crashes(40)).toBe(1);
+  });
   it("keeps the car in sight of its lens from the first to the last moment", () => {
     for (const c of cuts) if (c.cam === "tower" && c.why !== "start") for (let t = c.t0; t <= c.t1; t += 0.2) {
       const s = race.cars[c.car].s[Math.min(race.n - 1, Math.round((t - race.t0) * 5))], d = ((s - c.shot.s + race.L * 1.5) % race.L) - race.L / 2;
