@@ -760,7 +760,7 @@ export class PitLaneManager {
           const err = Math.hypot(dAlong, dZ);
           pitRepairs(this, sim, carState);
           this.serviceCompound = raceCompound ?? (sim?.tireWear?.(2) > 0 ? this.nextCompound : null);
-          const grade = err <= 0.55 ? "pinpoint" : err <= 1.6 ? "good" : "long";
+          const grade = this._push ? "long" : err <= 0.55 ? "pinpoint" : err <= 1.6 ? "good" : "long";
           const baseTireDur = grade === "pinpoint" ? 2.20 : grade === "good" ? GOOD_STOP_SEC : PIT_TIRE_BASE_MAX_SEC;
           const dur = Math.min(PIT_SERVICE_DURATION_SEC, baseTireDur + this.repairSec);
           this.state = "servicing";

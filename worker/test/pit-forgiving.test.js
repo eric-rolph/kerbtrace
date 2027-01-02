@@ -84,7 +84,7 @@ describe("a pit stop that forgives", () => {
     r.run(25, null, () => r.pit.state === "servicing");
     expect(r.pit.state).toBe("servicing");
     expect(r.seen.has("push")).toBe(true);
-    expect(r.pit.stopPrecisionGrade).toBe("pinpoint");
+    expect(r.pit.stopPrecisionGrade).toBe("long"); // the crew found the mark, not he
     expect(Math.abs(r.pit.along - box.along)).toBeLessThan(0.6);
     expect(r.t).toBeLessThan(past / 1.2 + 6);
     const top = r.pit.along;
