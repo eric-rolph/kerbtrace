@@ -639,6 +639,7 @@ void vehicle_create( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw )
 	v->wetness = 0.0f;
 	v->compound = SIM_COMPOUND_MEDIUM;
 	v->wear_rate = 0.0f;
+	v->damage_spared = 0.0f;
 	v->features = 0u;
 	v->valid = 1;
 }
@@ -912,7 +913,9 @@ static void sApplyImpactFrom( Vehicle* v, float approachSpeed, float chargedSpee
 	float sev = sDamageSeverity( approachSpeed ) - sDamageSeverity( chargedSpeed );
 
 	float mat_factor = sMaterialDamageFactor( colliderKind, material );
-	float eff_sev = b3ClampFloat( sev * mat_factor, 0.0f, SIM_DAMAGE_EFF_MAX );
+	// Everything below follows from this one number, so the damage of the session
+	// is scaled here and nowhere else. The push of the hit does not pass this way.
+	float eff_sev = b3ClampFloat( sev * mat_factor, 0.0f, SIM_DAMAGE_EFF_MAX ) * ( 1.0f - v->damage_spared );
 	int is_light = ( colliderKind == SIM_COLLIDER_FOAM_BOARD || colliderKind == SIM_COLLIDER_FLEX_BOLLARD ||
 					 material == SIM_MAT_FOAM ||
 					 ( material == SIM_MAT_PLASTIC && colliderKind != SIM_COLLIDER_MOVABLE ) );

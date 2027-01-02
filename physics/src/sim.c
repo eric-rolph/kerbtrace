@@ -402,12 +402,14 @@ static void sRestoreObjects( void )
 		// Session conditions survive.
 		float wetness = sim->vehicle.wetness;
 		float wear_rate = sim->vehicle.wear_rate;
+		float damage_spared = sim->vehicle.damage_spared;
 		uint32_t compound = sim->vehicle.compound;
 		vehicle_destroy( &sim->vehicle );
 		b3DestroyWorld( sim->world );
 		sBuildWorld();
 		sim->vehicle.wetness = wetness;
 		sim->vehicle.wear_rate = wear_rate;
+		sim->vehicle.damage_spared = damage_spared;
 		sim->vehicle.compound = compound;
 	}
 	crash_reset( &sim->crash );
@@ -1845,6 +1847,14 @@ void sim_set_wear( float rate )
 	{
 		g_sim.vehicle.wear_rate = tyre2_life_on( &g_sim.vehicle ) ? tyre2_life_factor( &g_sim.vehicle, rate )
 																   : rate > 0.0f ? b3MinFloat( 20.0f, rate ) : 0.0f;
+	}
+}
+
+void sim_set_damage( float scale )
+{
+	if ( g_sim.world_valid && scale == scale )
+	{
+		g_sim.vehicle.damage_spared = 1.0f - b3ClampFloat( scale, 0.0f, 1.0f );
 	}
 }
 

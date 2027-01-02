@@ -154,6 +154,7 @@ typedef struct Vehicle
 	// conditions like the wetness.
 	uint32_t compound;
 	float wear_rate;
+	float damage_spared; // share of the damage of a hit that stays away (sim_set_damage), 0 = none
 	// --- Drivetrain state (docs/DRIVETRAIN.md §1-§3) ---------------------
 	// ONE engine, rigidly coupled to the mean rear wheel speed through the
 	// engaged ratio except during shift cuts (free integration under engine
