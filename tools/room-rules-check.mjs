@@ -153,17 +153,28 @@ try {
     const { fnv1a64 } = await import("../worker/public/js/world-colliders.js");
     return `${fnv1a64(bytes).toString(16).padStart(16, "0")}-${build}-w${v}`;
   });
-  const ws = new WebSocket(rooms.ws + "/api/room/" + code), desyncs = [];
-  let drive = null;
+  const desyncs = [];
+  let drive = null, ws;
   third = new OnlineMultiRace({ event, name: "Cat", change() {}, sendText: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, sendBinary: (b) => { if (ws.readyState === 1) ws.send(b); },
     sample: () => { const q = drive(third.rollback.world.states[third.seat]); return { ...q, flags: q.flags | 64 | 128 }; } }); // ABS and traction control
-  ws.on("open", () => third.open());
-  ws.on("message", (data, binary) => {
-    if (binary) return third.receiveBinary(new Uint8Array(data));
-    const m = JSON.parse(data);
-    if (m.t === "desync") desyncs.push(m.tick);
-    third.receiveText(m);
-  });
+  // The referee drops whoever sends too much at once, as after a stall of the whole PC. He comes back like a page does.
+  function dial(again) {
+    ws = new WebSocket(rooms.ws + "/api/room/" + code + (again ? "?rejoin=1" : ""));
+    ws.on("open", () => again ? third.rejoin() : third.open());
+    ws.on("error", (e) => console.log("third driver:", e.message));
+    ws.on("close", (number, reason) => {
+      if (third.phase !== "live" && third.phase !== "lights") return;
+      console.log("third driver lost the room", number, String(reason), "at tick", third.world?.tick);
+      setTimeout(() => dial(true), 450);
+    });
+    ws.on("message", (data, binary) => {
+      if (binary) return third.receiveBinary(new Uint8Array(data));
+      const m = JSON.parse(data);
+      if (m.t === "desync") desyncs.push(m.tick);
+      third.receiveText(m);
+    });
+  }
+  dial(false);
   await admit(host);
   await guest.waitForFunction(() => document.querySelectorAll(".netSeatRow").length === 3);
   assert.deepEqual(third.rules, { ...rules, help: "normal" });
@@ -183,9 +194,16 @@ try {
   await host.keyboard.down("w"); await host.waitForTimeout(700); await host.keyboard.up("w");
   await host.keyboard.down("s");
   await shot(host, "race-1280"); await shot(guest, "race-390");
-  const hud = await guest.evaluate(() => { const r = document.getElementById("onlineHud").getBoundingClientRect(); return [r.left, r.right]; });
+  // The longest line of a race with stops has to fit as well
+  const hud = await guest.evaluate(() => {
+    const box = document.getElementById("onlineHud"), gap = document.getElementById("onlineGap"), was = gap.textContent;
+    box.setAttribute("data-multi", ""); gap.textContent = "Lap 10/15 · 1/2 stops";
+    const r = document.getElementById("onlineHud").getBoundingClientRect(); box.removeAttribute("data-multi"); gap.textContent = was;
+    return [r.left, r.right];
+  });
   assert.ok(hud[0] >= 0 && hud[1] <= 390, "race strip on the phone: " + hud);
   for (const page of [host, guest]) await phase(page, "done", 240000);
+  while (third.phase === "live") await new Promise((ok) => setTimeout(ok, 50));
   await host.keyboard.up("s");
   const states = await Promise.all([host, guest].map((p) => p.evaluate(() => window.__sttr.online())));
   assert.equal(states[0].stamp, states[1].stamp);

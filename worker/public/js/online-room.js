@@ -360,7 +360,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
               el("Hud").hidden = false;
               el("Retire").disabled = false;
               el("Retire").textContent = "Retire";
-              el("Mark").disabled = true;
+              el("Mark").disabled = el("Mark").hidden = true; // marks belong to the review of a duel
               start(r);
               if (r.phase === "live") stopClock ??= startInputClock(r, observeHardware);
             }
@@ -430,6 +430,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
       if (r.practice) log = null;
       r.tape = new OnlineTape(r);
       el("Mark").disabled = true;
+      el("Mark").hidden = false;
       el("Mark").textContent = "Mark";
       box.close();
       interval.textContent = "";

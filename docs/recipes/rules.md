@@ -15,3 +15,5 @@
 - **Old settings** become changes of the usual style (`bookFrom`), so nobody loses a choice.
 
 Trap: both the calendar and `lapsOf()` once cut races to 24 and 20 laps. "Half" and "Full" of a championship were neither, and nothing said so. `rulebook.test.js` now measures the kilometres.
+
+Trap online: the browser check runs in real time. On a busy PC pages load too slowly, and the referee drops whoever sends more than 64 commands at once after a stall. Run it alone (`q.py run --alone`). Last result, 1 January 2027: one lap of Sport with two changes on circuit 970009, 47,634 ticks, the same state on two pages and in Node, no page errors, nothing cut off at 390 and 1280 px.
