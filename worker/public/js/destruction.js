@@ -2237,6 +2237,7 @@ export class DestructionManager {
     }
     const rec = this._hurt.find((r) => r.car === car);
     if (!rec) return;
+    car.userData.dented = false;
     for (const part of rec.parts) {
       if (!part.bent) continue;
       part.bent = false;
@@ -2258,7 +2259,8 @@ export class DestructionManager {
     const skip = new Set(car.userData?.attachedWheels ?? []);
     car.updateMatrixWorld(true);
     const walk = (node) => {
-      if (skip.has(node) || node.visible === false || node.isInstancedMesh || node.isLight || node.isSprite) return;
+      // The drawing for a distant camera is a copy, not another panel to bend.
+      if (node.userData?.displayProxy || skip.has(node) || node.visible === false || node.isInstancedMesh || node.isLight || node.isSprite) return;
       const name = node.name || "";
       if (/driver|helmet|seat|leg|flame|glow|beam|wheel/i.test(name)) return; // the survival cell and what is in it stay whole
       if (node.isMesh && node.geometry?.attributes?.position && !node.material?.transparent) {
@@ -2337,6 +2339,7 @@ export class DestructionManager {
       any = true;
     }
     if (any) {
+      job.rec.car.userData.dented = true;
       part.bent = true;
       P.needsUpdate = true;
       if (N) N.needsUpdate = true;

@@ -3,6 +3,7 @@
 // for the front and one for the rear axle, dry and wet. What differs from wheel to wheel (heat, dirt, blur, compound)
 // goes along with the instance in place of a uniform.
 import * as THREE from "../vendor/three.module.js";
+import { fieldTrim, FieldLinks } from "./rival-bodies.js";
 
 // Uniform of a wheel's shader: where the instance carries it
 const CARRIED = Object.freeze({
@@ -14,6 +15,9 @@ const CARRIED = Object.freeze({
 // Parts of a rival that are thinner than a pixel from this distance on, seen through a lens of 50 degrees (a TV camera's
 // long lens brings the car nearer). A part of 3 cm covers a third of a pixel there on a screen of 1080 lines.
 const FINE_M = 110;
+// A 16-sided circle of radius .332 m misses the exact outline by
+// 6.4 mm at most. That is under .2 pixels at 40 m and 1080 lines.
+const WHEEL_M = 40;
 const FINE = /pushrods|wishbones|half shafts|cv boots|toe links|track rod|tie rods|brake duct|hans collar/;
 const FINE_KEY = /^apex_(radiator_louver|exhaust_inner|cockpit_lining)/;
 const LETTERS = ["A", "B", "C", "D"], PARTS = ["tire", "alloy", "spokes", "blur"];
@@ -49,6 +53,34 @@ function takeOver(to, from) {
   to.normalScale.copy(from.normalScale);
 }
 
+// Compare the actual data that will reach the GPU. An unmoving car can
+// still change compound, expose a flat spot or leave a wheel behind.
+function stateChanged(attribute, i, x, y, z, w) {
+  const values = attribute.array, k = 4*i;
+  if (values[k] === Math.fround(x) && values[k+1] === Math.fround(y) &&
+      values[k+2] === Math.fround(z) && values[k+3] === Math.fround(w)) return false;
+  attribute.setXYZW(i, x, y, z, w);
+  return true;
+}
+
+function poseChanged(out, i, from) {
+  const values = out.array, k = i*16;
+  // A hidden wheel part has the zero matrix, with no homogeneous term.
+  if (!from.visible) {
+    if (values[k+15] === 0) return false;
+    values.fill(0, k, k + 16);
+    return true;
+  }
+  const matrix = from.matrixWorld.elements;
+  for (let j = 0; j < 16; j++) {
+    if (values[k+j] !== Math.fround(matrix[j])) {
+      values.set(matrix, k);
+      return true;
+    }
+  }
+  return false;
+}
+
 export class RivalWheels {
   constructor(scene, capacity) {
     this.group = new THREE.Group();
@@ -56,13 +88,13 @@ export class RivalWheels {
     this.group.userData.carParts = true;
     this.group.matrixAutoUpdate = false;
     this.capacity = capacity; // wheels of one axle; a car beyond it would stand there without tyres
+    this.links = new FieldLinks(scene, Math.floor(capacity / 2));
     this.cars = [];
     this.sets = [];
-    this.stamp = NaN;
     scene.add(this.group);
     // three calls this once every object has its place and before it looks at what to draw
     const before = scene.onBeforeRender;
-    scene.onBeforeRender = (...args) => { before.apply(scene, args); this.sync(); this.thinOut(args[2]); };
+    scene.onBeforeRender = (...args) => { before.apply(scene, args); this.thinOut(args[2]); this.sync(); };
   }
 
   /** Takes over the drawing of this car's wheels. */
@@ -74,23 +106,32 @@ export class RivalWheels {
       const k = w.state.rear() ? 2 : 0;
       this.sets[k] ??= this._set(w, k ? "rear" : "front");
       this.sets[k + 1] ??= this._set(w, k ? "rear wet" : "front wet");
+      if (w.distant) {
+        this.sets[k + 4] ??= this._set(w, k ? "rear distant" : "front distant", w.distant);
+        this.sets[k + 5] ??= this._set(w, k ? "rear wet distant" : "front wet distant", w.distant);
+      }
       for (const part of PARTS) for (const m of [].concat(w[part].material)) m.visible = false;
     }
-    const fine = [];
-    car.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && (FINE.test(o.name) || FINE_KEY.test(o.material.customProgramCacheKey()))) fine.push({ mesh: o, mask: 0 }); });
-    this.cars.push({ car, wheels, fine, thin: false });
-    this.stamp = NaN;
+    const trim = fieldTrim(car), fine = [];
+    car.traverse(o => {
+      if (!o.isMesh || Array.isArray(o.material) || trim?.parts.includes(o)) return;
+      if (!FINE.test(o.name) && !FINE_KEY.test(o.material.customProgramCacheKey())) return;
+      const set = trim && FINE.test(o.name) ? this.links.register(o, car.userData.fleetTrim) : null;
+      fine.push({ mesh: o, set, hidden: false, mask: o.layers.mask });
+    });
+    this.cars.push({ car, wheels, fine, trim });
     this.sync();
   }
 
-  _set(wheel, label) {
+  _set(wheel, label, shapes = null) {
     const state = LETTERS.map(() => new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4).setUsage(THREE.DynamicDrawUsage));
     const reach = new THREE.Sphere(), meshes = PARTS.map((part) => {
       const from = wheel[part], geometry = new THREE.BufferGeometry();
       // The shape is shared with the single wheels; only the state is new
-      geometry.setIndex(from.geometry.index);
-      for (const [name, attribute] of Object.entries(from.geometry.attributes)) geometry.setAttribute(name, attribute);
-      for (const g of from.geometry.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
+      const shape = shapes?.[part] ?? from.geometry;
+      geometry.setIndex(shape.index);
+      for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+      for (const g of shape.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
       LETTERS.forEach((k, i) => geometry.setAttribute("aWheel" + k, state[i]));
       const material = Array.isArray(from.material) ? from.material.map(carried) : carried(from.material);
       const mesh = new THREE.InstancedMesh(geometry, material, this.capacity);
@@ -106,45 +147,45 @@ export class RivalWheels {
       this.group.add(mesh);
       return mesh;
     });
-    return { meshes, state, reach, first: null };
+    return { meshes, state, reach, first: null, poses: 0, changed: 0 };
   }
 
   /** Leaves the finest parts out of cars that are far away for this camera. Called before every picture, mirrors as well. */
   thinOut(camera) {
     if (!camera?.isPerspectiveCamera) return;
-    const eye = camera.matrixWorld.elements, lens = Math.tan(camera.fov * Math.PI / 360) / 0.4663;
+    const eye = camera.matrixWorld.elements, lens = Math.tan(camera.fov * Math.PI / 360) / (0.4663 * camera.zoom);
+    this.links.begin();
     for (const c of this.cars) {
-      if (!c.car.visible) continue;
-      const at = c.car.matrixWorld.elements, thin = Math.hypot(at[12] - eye[12], at[13] - eye[13], at[14] - eye[14]) * lens > FINE_M;
-      if (thin === c.thin) continue;
-      c.thin = thin;
+      if (!c.car.visible || !c.car.parent) continue;
+      const at = c.car.matrixWorld.elements, distance = Math.hypot(at[12] - eye[12], at[13] - eye[13], at[14] - eye[14]) * lens;
+      c.trim?.select(distance);
+      const distant = distance > WHEEL_M;
+      c.distant = distant;
+      const thin = distance > FINE_M;
       for (const f of c.fine) {
-        if (thin) { f.mask = f.mesh.layers.mask; f.mesh.layers.mask = 0; }
-        else f.mesh.layers.mask = f.mask;
+        if (!f.hidden) f.mask = f.mesh.layers.mask;
+        const hide = thin || (c.trim?.mesh.visible && this.links.copy(f.mesh, f.set, f.mask));
+        if (!!hide === f.hidden) continue;
+        f.hidden = !!hide;
+        f.mesh.layers.mask = hide ? 0 : f.mask;
       }
     }
+    this.links.end();
   }
 
   /** Places and states of all wheels that are to be seen now. */
   sync() {
-    // Mirrors, reflections and the picture show the same moment: one upload does for all of them
-    let stamp = 0;
-    for (const { car, wheels } of this.cars) {
-      if (!car.visible) continue;
-      for (const { holder, state: u } of wheels) {
-        const m = holder.matrixWorld.elements;
-        stamp = stamp * 1.0000001 + 1 + m[0] + 3 * m[5] + 5 * m[6] + 7 * m[12] + 11 * m[13] + 13 * m[14]
-          + u.brakeHeat.value + u.tireDirt.value + u.tireTemp.value + u.spinBlur.value + u.blurAlpha.value + (holder.visible && holder.parent.visible ? 17 : 0) + (u.wet() ? 19 : 0);
-      }
+    for (const s of this.sets) if (s) {
+      s.first = null;
+      s.poses = s.changed = 0;
+      for (const m of s.meshes) m.count = 0;
     }
-    if (stamp === this.stamp) return;
-    this.stamp = stamp;
-    for (const s of this.sets) if (s) { s.first = null; for (const m of s.meshes) m.count = 0; }
-    for (const { car, wheels } of this.cars) {
+    for (const { car, wheels, distant } of this.cars) {
       if (!car.visible || !car.parent) continue;
       for (const w of wheels) {
-        if (!w.holder.visible || !w.holder.parent.visible) continue;
-        const s = this.sets[(w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0)], tyres = s.meshes[0];
+        if (!w.holder.visible || !w.holder.parent?.visible) continue;
+        w.batch = (w.state.rear() ? 2 : 0) + (w.state.wet() ? 1 : 0) + (distant && w.distant ? 4 : 0);
+        const s = this.sets[w.batch], tyres = s.meshes[0];
         if (tyres.count >= this.capacity) continue;
         const at = w.holder.matrixWorld.elements;
         if (!s.first) { s.first = w; s.reach.center.set(at[12], at[13], at[14]); s.reach.radius = 0.45; }
@@ -153,28 +194,29 @@ export class RivalWheels {
           s.reach.radius = Math.max(s.reach.radius, d + 0.45);
         }
         const i = tyres.count, u = w.state, [a, b, c, d] = s.state;
-        a.setXYZW(i, u.spinBlur.value, u.shutter.value, u.spinFast.value, u.tireTemp.value);
-        b.setXYZW(i, u.tireDirt.value, u.tireMarbles.value, u.flatSpot.value.x, u.flatSpot.value.y);
-        c.setXYZW(i, u.sidewallAccent.value.x, u.sidewallAccent.value.y, u.sidewallAccent.value.z, u.sidewallAccent.value.w);
-        d.setXYZW(i, u.brakeHeat.value, u.brakeShare.value, u.spokeVis.value, u.blurAlpha.value);
+        if (stateChanged(a, i, u.spinBlur.value, u.shutter.value, u.spinFast.value, u.tireTemp.value)) s.changed |= 1;
+        if (stateChanged(b, i, u.tireDirt.value, u.tireMarbles.value, u.flatSpot.value.x, u.flatSpot.value.y)) s.changed |= 2;
+        if (stateChanged(c, i, u.sidewallAccent.value.x, u.sidewallAccent.value.y, u.sidewallAccent.value.z, u.sidewallAccent.value.w)) s.changed |= 4;
+        if (stateChanged(d, i, u.brakeHeat.value, u.brakeShare.value, u.spokeVis.value, u.blurAlpha.value)) s.changed |= 8;
         // All four parts keep the same order, so they share the state: a part that is not seen shrinks to nothing
         for (let p = 0; p < PARTS.length; p++) {
           const mesh = s.meshes[p], from = w[PARTS[p]];
-          if (from.visible) { from.matrixWorld.toArray(mesh.instanceMatrix.array, i * 16); mesh.userData.seen = true; }
-          else mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16);
+          if (poseChanged(mesh.instanceMatrix, i, from)) s.poses |= 1 << p;
+          if (from.visible) mesh.userData.seen = true;
           mesh.count = i + 1;
         }
       }
     }
     for (const s of this.sets) {
       if (!s) continue;
-      for (const m of s.meshes) {
+      for (let p = 0; p < s.meshes.length; p++) {
+        const m = s.meshes[p];
         m.visible = m.count > 0 && !!m.userData.seen;
         m.userData.seen = false;
-        if (m.visible) m.instanceMatrix.needsUpdate = true;
+        if (s.poses & (1 << p)) m.instanceMatrix.needsUpdate = true;
       }
       if (!s.first) continue;
-      for (const a of s.state) a.needsUpdate = true;
+      for (let i = 0; i < s.state.length; i++) if (s.changed & (1 << i)) s.state[i].needsUpdate = true;
       const [tread, wall] = s.meshes[0].material;
       takeOver(tread, s.first.tire.material[0]);
       takeOver(wall, s.first.tire.material[1]);

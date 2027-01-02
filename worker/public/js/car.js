@@ -9,7 +9,7 @@ import { rearAero, rearFlap, rearHinge, rearRod } from "./ar01-mesh.js";
 import { FW_DROP, HUB_F, HUB_R, TAILPIPE, TYRE_R, HUB_X } from "./car-size.js";
 import { HOUSE_PARTS, SHAPES, bendPoint, gillSlots, teamBend } from "./car-shape.js";
 import {
-  buildDrumGeometry, buildFrontDuctParts, buildLinkGeometry, buildWheelFace, frontFlap, serviceHardware, FRONT_JOINT, FRONT_ROOTS, STEER_ARM,
+  buildDrumGeometry, buildFrontDuctParts, buildLinkGeometry, buildWheelFace, revolve, frontFlap, serviceHardware, FRONT_JOINT, FRONT_ROOTS, STEER_ARM,
 } from "./car-corners.js";
 import { applyWorldAtmosphere, HERO_SHADOW_LAYER, WORLD_ATMO } from "./lighting.js";
 import { createAnatomicalDriverRig, FOREARM_LEN, HUMERUS_LEN } from "./driver-rig.js";
@@ -2745,7 +2745,9 @@ function buildSlickTireGeometry(radialSegs = 36, widthScale = 1.0) {
     [0.150, 0.236, 1],
     [0.144, 0.208, 1],
   ];
-  const prof = baseProf.map(([x, r, s]) => [x * widthScale, r, s]);
+  // Keep the crown, both shoulders, the widest points and the beads.
+  const shape = radialSegs > 16 ? baseProf : [0, 2, 4, 5, 8, 11, 12, 14, 16].map(i => baseProf[i]);
+  const prof = shape.map(([x, r, s]) => [x * widthScale, r, s]);
 
   // Build separate ring strips per material group so UVs don't bleed across tread/sidewall border
   const positions = [];
@@ -2801,7 +2803,7 @@ function buildSlickTireGeometry(radialSegs = 36, widthScale = 1.0) {
 
   // Drum in the middle of the wheel: a disc, and a tube hidden inside the metal barrel. Without
   // it the sun shines through the wheel and the shadow on the road is a set of thin hoops.
-  const drumSegs = 36, tubeR = 0.2065, tubeX = 0.1438 * widthScale;
+  const drumSegs = Math.min(36, radialSegs), tubeR = 0.2065, tubeX = 0.1438 * widthScale;
   const drum = [
     ...[-1, 1].map((face) => ({ from: [0, 0.004], to: [0, 0.189], nx: face, nr: 0 })),
     { from: [-tubeX, tubeR], to: [tubeX, tubeR], nx: 0, nr: 1 },
@@ -2912,6 +2914,30 @@ function buildBeveledSpoke(p0, p1, halfW0, halfW1, depth0, depth1, sideSign) {
 
 const FRONT_WHEEL_WIDTH_SCALE = 0.29 / 0.312;  // 0.290 m front slick
 const REAR_WHEEL_WIDTH_SCALE = 0.365 / 0.312;  // 0.365 m staggered wide rear slick
+// At a distance the machined lip, dish and centre lock still catch
+// different light. Spin the same cross section with fewer subdivisions.
+// Brake glow uses the local position and normal, just as on the near rim.
+function distantWheel(half, isRear, widthScale) {
+  const dish = isRear ? .074 : .062, hub = isRear ? .088 : .078;
+  const profile = [
+    [-half, .195], [-half, .214], [half, .214], [half, .203],
+    [half-.008, .196], [half-.015, .15], [dish, .14], [dish, .052],
+    [hub, .043], [hub, .033], [hub+.012, .032], [hub+.012, .012],
+  ];
+  const segments = 16;
+  const alloy = revolve(profile, segments);
+  const color = new THREE.Color(), tint = [];
+  // revolve gives each strip two rings, even at a hard edge.
+  const bands = [0x161920, 0x161920, 0x464b56, 0x161920, 0x24262a,
+    0x24262a, 0x0c0d10, 0x3a3d43, 0x3a3d43, 0xb8c2ce, 0xb8c2ce];
+  for (const hex of bands) {
+    color.setHex(hex);
+    for (let i = 0; i < 2 * (segments+1); i++) tint.push(color.r, color.g, color.b);
+  }
+  alloy.setAttribute("color", new THREE.Float32BufferAttribute(tint, 3));
+  return { alloy, tire: buildSlickTireGeometry(segments, widthScale) };
+}
+
 const _sharedWheelGeos = new Map();
 /** Shared by all wheels of one kind. Rivals (`far`) leave out what a few pixels cannot show. */
 function getWheelGeometries(isRear = false, far = false) {
@@ -2959,6 +2985,7 @@ function getWheelGeometries(isRear = false, far = false) {
   alloy.setAttribute("color", new THREE.BufferAttribute(tint, 3));
   const rim = buildMergedGeometry([alloyParts[0][0], ...alloyParts.slice(3).map(([g]) => g)].map((g) => g.clone())); // the ghost's, in one colour
   const bundle = { tire, barrel: rim, spokes, spokeBlur: face.blur, rimStripe: face.stripe, centerNut, centerLockClip, alloy, widthScale };
+  if (far) bundle.distant = distantWheel(bHalf, isRear, widthScale);
   _sharedWheelGeos.set(kind, bundle);
   return bundle;
 }
@@ -3562,7 +3589,7 @@ export function buildWheel(opacity = 1, rimAccentHex = null, isRear = false, isR
 
   holder.add(tireMesh, alloyMesh, spokesMesh, spokeBlurMesh);
   // rival-wheels.js draws the wheels of the whole field together and reads this
-  if (isRival) holder.userData.fleetWheel = { tire: tireMesh, alloy: alloyMesh, spokes: spokesMesh, blur: spokeBlurMesh,
+  if (isRival) holder.userData.fleetWheel = { distant: geos.distant, tire: tireMesh, alloy: alloyMesh, spokes: spokesMesh, blur: spokeBlurMesh,
     state: { rear: () => rearStance, wet: () => isWetCompound, spinBlur, shutter, spinFast, tireTemp, tireDirt, tireMarbles, flatSpot, sidewallAccent, brakeHeat, brakeShare, spokeVis, blurAlpha } };
   if (clipMesh) holder.add(clipMesh);
   if (rimStripeMesh) holder.add(rimStripeMesh);
@@ -3872,7 +3899,7 @@ function shapeCar(group, id) {
   const toGroup = new THREE.Matrix4().copy(group.matrixWorld).invert();
   const seen = new Map(); // geometry -> the place it was bent at in this round
   group.traverse((m) => {
-    if (!m.isMesh || !m.geometry?.attributes?.position || m.userData.sharedCarcass) return;
+    if (!m.isMesh || !m.geometry?.attributes?.position || m.userData.sharedCarcass || m.userData.displayProxy) return;
     _toCar.multiplyMatrices(toGroup, m.matrixWorld);
     if (m.isInstancedMesh) return shapeInstances(m, bend);
     if (seen.get(m.geometry)?.equals(_toCar)) return; // two meshes in one place, such as the two layers of the ghost
@@ -12019,63 +12046,62 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
   };
 
   /** Drive cockpit steering wheel, live OLED dash, 15 shift LEDs, active DRS, paddle shift, helmet tilt, rear lamps & exhaust. */
-  group.userData.updateTelemetry = ({
-    steerAngle = 0, wheelSteer,
-    rimAngle = 0,
-    rackKick = 0,
-    rimHum = 0, // m, upwards: how far the road makes the wheel tremble in the driver's view
-    virtualWheel = true,
-    rpm = 1200,
-    brake = 0,
-    throttle = 0,
-    speed = 0,
-    gear = 1,
-    wetness = 0,
-    wet = false,
-    darkness = 0,
-    timeSec = 0,
-    unit = "km/h",
-    cameraMode = "chase",
-    sim, wheels, wheelState, tireLoads, partFlags, renderer, scene, mirrorCamera = null,
-    backfire = 0,
-    delta = null,
-    lapTimeMs = null,
-    tireTemps = null,
-    tireCoreC = null,
-    tireGrip = null,
-    flatSpots = null,
-    drs, wingPosition,
-    tcActive = false,
-    absActive = false,
-    latG,
-    lonG,
-    offTrack = false,
-    yellowFlag = false,
-    brakeBias = 57.5,
-    draftLevel = 0,
-    otsActive = false, boostHeld = false, // the battery pushes; its button is down
-    brakeTempC = null,
-    rainLightPhase = null,
-    shiftCueRpm = 7200,
-    pitLimiter = false,
-    launchMode = false,
-    launchOk = false,
-    racePos = null,
-    raceGapAhead = null,
-    raceGapBehind = null,
-    damageZones = null,
-    mfdPage = 0,
-    ersSoc = null,
-    ersMode = null,
-    // What the further pages of the display show, and the settings the dials of the wheel stand at
-    tireWear = null, ersFlow = null, harvestedJ = null, lap = null, laps = null, lastMs = null, bestMs = null, aheadCode = "", behindCode = "", gapUnit = "s",
-    wheelSettings = null,
-    proxLeft = 0,
-    proxRight = 0,
-    compound = null,
-    raceWear = null,
-    virtualMirror = false,
-  } = {}) => {
+  group.userData.updateTelemetry = (signal = {}) => {
+    const {
+      steerAngle = 0, wheelSteer,
+      rimAngle = 0,
+      rackKick = 0,
+      rimHum = 0, // m, upwards: how far the road makes the wheel tremble in the driver's view
+      virtualWheel = true,
+      rpm = 1200,
+      brake = 0,
+      throttle = 0,
+      speed = 0,
+      gear = 1,
+      wetness = 0,
+      wet = false,
+      darkness = 0,
+      timeSec = 0,
+      unit = "km/h",
+      cameraMode = "chase",
+      sim, wheels, wheelState, tireLoads, partFlags, renderer, scene, mirrorCamera = null,
+      delta = null,
+      lapTimeMs = null,
+      tireTemps = null,
+      tireCoreC = null,
+      tireGrip = null,
+      flatSpots = null,
+      drs, wingPosition,
+      tcActive = false,
+      absActive = false,
+      latG,
+      lonG,
+      offTrack = false,
+      yellowFlag = false,
+      brakeBias = 57.5,
+      draftLevel = 0,
+      otsActive = false, boostHeld = false, // the battery pushes; its button is down
+      brakeTempC = null,
+      shiftCueRpm = 7200,
+      pitLimiter = false,
+      launchMode = false,
+      launchOk = false,
+      racePos = null,
+      raceGapAhead = null,
+      raceGapBehind = null,
+      damageZones = null,
+      mfdPage = 0,
+      ersSoc = null,
+      ersMode = null,
+      // What the further pages of the display show, and the settings the dials of the wheel stand at
+      tireWear = null, ersFlow = null, harvestedJ = null, lap = null, laps = null, lastMs = null, bestMs = null, aheadCode = "", behindCode = "", gapUnit = "s",
+      wheelSettings = null,
+      proxLeft = 0,
+      proxRight = 0,
+      compound = null,
+      raceWear = null,
+      virtualMirror = false,
+    } = signal;
     if (group.userData.staticReference) return;
     lastTelSpeed = Number.isFinite(speed) ? speed : 0;
     const rawDt = lastTelTime === null ? 0 : timeSec - lastTelTime;
@@ -12709,13 +12735,26 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
       );
     }
 
-    // Rear brake arrays, night running lights, 4 Hz rain/pit/ERS-harvest strobe, diffuser bounce & asymmetric tarmac wash
-    const nightAmt = THREE.MathUtils.clamp(Math.max(headLevel, darkness), 0, 1);
-    const runningBase = nightAmt > 0.3 ? (headLevel > 0.3 ? 0.95 : 0.95 + 0.65 * nightAmt) : 0.095;
+    updateRear(signal);
+  };
+
+  // Mirrors and long TV lenses can see a car whose cockpit is not being
+  // animated. Its rear lamps and exhaust still follow its own clock.
+  let lastRearTime = null;
+  if (isRival) group.userData.updateRear = updateRear;
+  function updateRear({
+    brake = 0, throttle = 0, wetness = 0, darkness = 0, timeSec = 0, rpm = 1200,
+    rainLightPhase = null, ersMode = null, pitLimiter = false, backfire = 0,
+  }, lights = headLevel) {
+    const rawDt = lastRearTime === null ? 0 : timeSec - lastRearTime;
+    const telDt = Math.max(0, Math.min(rawDt, .1));
+    lastRearTime = timeSec;
+    const nightAmt = THREE.MathUtils.clamp(Math.max(lights, darkness), 0, 1);
+    const runningBase = nightAmt > 0.3 ? (lights > 0.3 ? 0.95 : 0.95 + 0.65 * nightAmt) : 0.095;
     const brakeGlow = runningBase + brake * 5.8;
     const strobePhase = Number.isFinite(rainLightPhase) ? rainLightPhase : defaultRainPhase;
     const ersHarvesting = typeof ersMode === "string" && ersMode.toUpperCase() === "HARV";
-    const strobeActive = wetness > 0.35 || pitLim || ersHarvesting;
+    const strobeActive = wetness > 0.35 || pitLimiter || ersHarvesting;
     // Authentic 4 Hz rain / pit-limiter / MGU-K harvest cadence (sin(2*pi*4*t) = sin(8*pi*t); at t=0.075s sin=0.951 > 0!)
     const strobeHigh = strobeActive && Math.sin(timeSec * Math.PI * 8 + strobePhase) > 0;
     const rainPulse = strobeActive ? (strobeHigh ? 4.6 : Math.max(0.55, runningBase)) : 0.0;
@@ -12783,7 +12822,7 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
 
     // Legacy spinning cylinder cones permanently disabled — volumetric Mach-diamond plumes are owned solely by effects._flameGroup!
     if (flameGroup.visible) flameGroup.visible = false;
-  };
+  }
 
   /** The rear running lights at night. The beam ahead is made by the scene: the car has no lamps in its nose. */
   group.userData.setHeadlights = (intensity = 0) => {
@@ -13318,6 +13357,22 @@ export function buildCar(colorOrLivery = SCARLET, opacity = 1, withWheels = fals
     return shapeCar(group, team);
   };
   if (!translucent) group.userData.setShape(activeTeam.id);
+  if (isRival && useHeroBody && movingHubs) {
+    // Only these fixed parts may travel together. Keep the painted panel,
+    // the hinged rear wing, helmet and working suspension on their own.
+    const trim = new Set([carbonSatin, carbonGloss, obsidianMat, heatBlueMat, titaniumMat,
+      radiatorMat, lining, tcamMat, mirrorGlass, brakeLightMat, rainStrobeMat, exhaustInnerMat,
+      suitMatRef, ..._rivalVcMatCache.values()]);
+    const parts = [];
+    group.traverseVisible(part => {
+      if (part.isMesh && !part.isInstancedMesh && (part.parent === group || part.parent === driverGroup)
+        && trim.has(part.material) && !part.material.transparent) parts.push(part);
+    });
+    group.userData.fleetTrim = {
+      parts, lamps: [brakeLightMat, rainStrobeMat, exhaustInnerMat], bounce: rearTaillightBounce,
+      gloss: carbonGloss, satin: carbonSatin, obsidian: obsidianMat,
+    };
+  }
   if (withWheels && translucent) {
     bakeReference(group, opacity, paintSolid, accentMat, brakeLightMat, rainStrobeMat);
   }
