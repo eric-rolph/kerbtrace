@@ -113,6 +113,15 @@ export class ChaseDrone {
     return row;
   }
 
+  /** For a replay, which cuts to it when it is already there: behind rows[k], as fast as he is, and it stays until the next cut. */
+  begin(rows, k) {
+    const c = rows[k]; this.state = "chase"; this.t = 4.5; this.subject = k; this.far = Infinity; this.flown = 0; this.last = c.total; this.style = 0; this.shown = true;
+    this.back = 6.5 + 2.5 * this._u(); this.high = 2.9 + 0.9 * this._u(); this.sway = this._u() * 6.28; this.hand = this._u() < 0.5 ? -1 : 1;
+    const r = this._aim(c.s, -this.back, c.lateral * 0.6, this.high);
+    this.p.copy(this.goal); this.was.copy(this.goal); this.v.set(r.tx, 0, r.tz).multiplyScalar(c.speed); this.pace.copy(this.v); this.a.set(0, 0, 0); this.thrust.set(0, G, 0); this.look.set(r.tx, -0.15, r.tz).normalize();
+    this.under = r.y + FLOOR; this.gap = this.p.distanceTo(c.at);
+  }
+
   /** Settled behind its car: television may take its picture. */
   get onAir() { return this.state === "chase" && this.t > 4.4 && (this.shown = this.gap < (this.shown ? 34 : 19)); }
 

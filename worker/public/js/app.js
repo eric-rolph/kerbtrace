@@ -98,6 +98,8 @@ import { beginCrowd, buildScenery } from "./ambience.js";
 import { modelsAhead } from "./models-ahead.js";
 import { DroneCamera, courseDrones } from "./broadcast-drone.js";
 import { ChaseDrone } from "./chase-drone.js";
+import { PLAYER_ID } from "./race-story.js";
+import { Cutter, cutRace, lensPlaces, moments, readRace } from "./replay-director.js";
 import { PitExitTraffic } from "./pit-traffic.js";
 import { PitLaneManager, PIT_SERVICE_DURATION_SEC, pitRepairs } from "./pit-lane.js";
 import { WheelWork, wheelImpulse } from "./pit-work-timing.js";
@@ -2350,7 +2352,7 @@ const _tvFocusPlayerSnap = {
 const _tvFocusOpts = { manualFocusIdx: null, trackLength: 0, atStationBoundary: false, seek: false };
 
 // Multi-car AI Race Replay recorder + playback state
-const raceReplayRec = new LocalRaceRecorder();
+const raceReplayRec = new LocalRaceRecorder(matchMedia("(pointer: coarse)").matches || navigator.deviceMemory < 8 ? 7200 : LocalRaceRecorder.LONGEST); // the start belongs in the replay, not only the last two minutes
 raceReplayRec.roadPicture = track.trackEvoTex?.image.data ?? null;
 const raceReport = new RaceReport();
 const _raceReplaySamplePool = RaceReplayRecorder.createSamplePool(9);
@@ -9655,6 +9657,20 @@ function incidentView(focus, speed, station, driver, seconds) {
   return Math.abs(across) > (track.width[station] * .5 + 1) * Math.hypot(t[0], t[2]);
 }
 
+/** The car nearest to this one, close enough to be in the picture with it, or null. */
+function nearestOnTrack(focus, rivals) {
+  let near = null, bestSq = 18 * 18;
+  if (rivals) for (let i = -1; i < rivals.length; i++) {
+    if (i === tvFocusIdx) continue;
+    const other = i < 0 ? _tvFocusPlayerSnap : rivals[i];
+    if (!tvVisible(other) || Math.abs(other.speed ?? other.v) < 1) continue;
+    const body = i < 0 ? car : other.mesh;
+    if (!body || Math.abs(body.position.y - focus.position.y) > 3) continue;
+    const d2 = body.position.distanceToSquared(focus.position);
+    if (d2 < bestSq) { bestSq = d2; near = body; }
+  }
+  return near;
+}
 function filmDriver(focus, code, station, dt, rivals, inserts, seconds) {
   if (snapCamera || camera.userData.tvFocusObj !== focus) resetBroadcastDirector();
   camera.userData.tvFocusObj = focus;
@@ -9671,16 +9687,7 @@ function filmDriver(focus, code, station, dt, rivals, inserts, seconds) {
     if (_tvOnboardOpts.didCut) snapLens = true;
     return applyBroadcastOnboardCamera(camera, focus, insert.mode, _tvTel, _tvOnboardOpts);
   }
-  let near = null, bestSq = 18 * 18;
-  if (rivals) for (let i = -1; i < rivals.length; i++) {
-    if (i === tvFocusIdx) continue;
-    const other = i < 0 ? _tvFocusPlayerSnap : rivals[i];
-    if (!tvVisible(other) || Math.abs(other.speed ?? other.v) < 1) continue;
-    const body = i < 0 ? car : other.mesh;
-    if (!body || Math.abs(body.position.y - focus.position.y) > 3) continue;
-    const d2 = body.position.distanceToSquared(focus.position);
-    if (d2 < bestSq) { bestSq = d2; near = body; }
-  }
+  const near = nearestOnTrack(focus, rivals);
   // Only replace a blocked tripod. Keep seat selection, onboard inserts,
   // shot hysteresis and two-car framing with the broadcast director.
   const view = rescue?.medical?.incident;
@@ -10822,11 +10829,65 @@ const _replayRim = [0, 0, -1], _handRim = [0, 0, -1];
 function steadyReplayRim(t, timeSec) {
   if (t && Number.isFinite(t.rimAngle)) t.rimAngle = steadyRim(_replayRim, t.rimAngle, timeSec);
 }
+let _lensPlaces = null, _cutDrone = null;
+const _cutRows = [{ total: 0, speed: 0, s: 0, lateral: 0, out: false, player: false }], _cutCalm = { on: true, calm: true }, _cutAir = { archetype: "helicopter", pos: new THREE.Vector3(), camTag: "Helicopter" };
+/** The planned cuts of a race that was driven here. Made once, when the replay opens; not for a clip of one incident, which has its own subject. */
+function raceCutter(rv) {
+  if (rv.incident || rv.review || cameraMode !== "tv" || !tvDirectorMode || tvManualFocusIdx !== null) return null;
+  if (rv.cutter === undefined) {
+    rv.cutter = null;
+    try {
+      _lensPlaces ??= lensPlaces(track, { colliders: ambience.userData.worldColliders, trees: ambience.userData.forest?.planted, ground: ambience.userData.sampleGroundHeight });
+      const order = [null, ...aiRace.cars], seat = (id) => id === PLAYER_ID ? 0 : aiRace.cars.findIndex((c) => c.profile?.id === id) + 1;
+      const home = order.map((c, i) => ({ car: i, ms: c ? c.finished && c.finishTimeMs : aiRace.playerFinishTimeMs })).filter((q) => q.ms > 0).sort((a, b) => a.ms - b.ms);
+      const notes = home.filter((q, i) => !i || !q.car).map((q) => ({ kind: "finish", t: q.ms / 1000, car: q.car, weight: q === home[0] ? 96 : 90 }));
+      for (const e of aiRace.story.events) if (e.type === "pass") notes.push({ kind: "pass", t: e.t, car: seat(e.who), other: seat(e.other), place: e.place });
+      const race = readRace(rv.recording, track, _raceReplaySamplePool);
+      rv.cutter = new Cutter(cutRace(race, moments(race, notes), _lensPlaces, { calm: lighting.wetness < 0.55 }));
+      rv.race = race;
+    } catch (e) { console.warn("[replay] the director stays at home:", e); }
+  }
+  return rv.cutter;
+}
+/** One picture of a planned shot: from a place beside the road, from the air, from a car or from the racing drone. */
+function filmCut(cut, focus, code, station, rv, dt) {
+  const u = camera.userData, fresh = snapCamera || rv.cutShown !== cut, step = rv.playing ? dt * rv.pace : 0;
+  if (fresh) { rv.cutShown = cut; resetBroadcastDirector(); snapLens = true; }
+  u.tvFocusObj = focus; u.tvFocusCode = code; u.tvStation = station;
+  const corner = coverage.shots[coverage.stations[station]]?.cornerTag ?? "";
+  let angle;
+  if (cut.cam === "drone") {
+    _cutDrone ??= new ChaseDrone(track, 7);
+    const row = _cutRows[0], k = Math.min(rv.race.n - 1, Math.max(0, (rv.timeSec - rv.race.t0) * 5)), lo = Math.floor(k), s = rv.race.cars[cut.car].s;
+    row.total = s[lo] + (s[Math.min(rv.race.n - 1, lo + 1)] - s[lo]) * (k - lo); row.speed = _tvTel.speed;
+    _cutDrone.place(row, aiRace.geom.cumS[station], focus.position);
+    if (fresh) _cutDrone.begin(_cutRows, 0); else _cutDrone.update(step, _cutRows, _cutCalm);
+    angle = _cutDrone.film(camera, focus, station, fresh);
+  } else if (cut.cam === "tcam" || cut.cam === "rear") {
+    _tvOnboardOpts.cornerTag = corner; _tvOnboardOpts.didCut = fresh; _tvOnboardOpts.reverse = cut.cam === "rear"; u.tvShot = null;
+    angle = applyBroadcastOnboardCamera(camera, focus, cut.cam === "rear" ? "rearwing" : "tcam", _tvTel, _tvOnboardOpts);
+  } else {
+    let shot = cut.shot;
+    if (!shot) { shot = _cutAir; if (fresh) { const t = track.tangent[station], l = Math.hypot(t[0], t[2]) || 1, d = station % 2 ? 1 : -1; shot.side = [t[2] / l * d, 0, -t[0] / l * d]; shot.lane = d; shot.heliHeight = ambience.userData.city ? 34 : 26; shot.heliSide = 17; } }
+    shot.loose = cut.wide ?? 1; shot.cornerTag = corner;
+    angle = filmPass(camera, focus, shot, dt, nearestOnTrack(focus, _rrRivalFocusView), _tvTel);
+    u.tvDidCut ||= fresh;
+  }
+  if (cut.again) u.tvLabel = "Replay";
+  return angle;
+}
 function drawRaceReplayFrame(now, dtMs) {
   const rv = raceReplayViewer;
   if (!rv) return;
   const dtSec = dtMs * 0.001;
-  if (rv.playing) {
+  const cutter = raceCutter(rv);
+  rv.pace = rv.rate * (cutter?.now?.rate ?? 1); // a repeat runs slowly
+  if (cutter) {
+    rv.timeSec = cutter.step(rv.timeSec, rv.playing ? dtSec : 0, rv.rate);
+    rv.pace = rv.rate * (cutter.now?.rate ?? 1);
+    if (cutter.cut) snapCamera = snapLens = true;
+    if (rv.timeSec >= rv.endTime) { rv.timeSec = rv.endTime; rv.playing = false; }
+  } else if (rv.playing) {
     rv.timeSec += dtSec * rv.rate;
     if (rv.timeSec >= rv.endTime) {
       rv.timeSec = rv.endTime;
@@ -10926,10 +10987,10 @@ function drawRaceReplayFrame(now, dtMs) {
   if (!rv.review && replayTick < _raceTape.time) rewindRaceWorld();
   _raceTape.time = replayTick;
   _raceTape.playing = rv.playing;
-  _raceTape.rate = rv.rate;
-  ambience.userData.breakageRate = rv.playing ? rv.rate : 0;
+  _raceTape.rate = rv.pace;
+  ambience.userData.breakageRate = rv.playing ? rv.pace : 0;
   crumple.setSpeed?.(p.speed);
-  crumple.update(rv.playing ? dtSec * rv.rate : 0);
+  crumple.update(rv.playing ? dtSec * rv.pace : 0);
   if (!rv.review) {
     showReplayWorld(_raceTape, dtSec);
     showRaceDents(_raceTape.time);
@@ -10942,8 +11003,8 @@ function drawRaceReplayFrame(now, dtMs) {
   else _rrFwd.set(0, 0, p.speed).applyQuaternion(car.quaternion);
   _rrFwd.toArray(_rrFxState.linVel);
   _rrFx.frozen = playerGone || !rv.playing; // rain, spray, smoke, sparks and exhaust play live in race replays
-  _rrFx.dtSec = _rrFx.frozen ? dtSec : dtSec * rv.rate;
-  _rrFx.worldDtSec = rv.playing ? dtSec * rv.rate : 0;
+  _rrFx.dtSec = _rrFx.frozen ? dtSec : dtSec * rv.pace;
+  _rrFx.worldDtSec = rv.playing ? dtSec * rv.pace : 0;
   _rrFx.wetness = lighting.wetness;
   _rrFx.rain = lighting.rain;
   _rrFx.rainWind = lighting.wind;
@@ -11027,7 +11088,9 @@ function drawRaceReplayFrame(now, dtMs) {
   _tvFocusPlayerSnap.pitState = (p.flags & 1) ? "in_pit_lane" : "track";
   _tvFocusPlayerSnap.trackLength = totalLen;
 
-  chooseTvDriver(_rrRivalFocusView, rv.playing ? dtSec * rv.rate : 0);
+  const cut = cutter?.now;
+  if (cut && tvVisible(cut.car ? _rrRivalFocusView[cut.car - 1] : _tvFocusPlayerSnap)) { tvFocusIdx = cut.car - 1; tvFocusHoldSec = 0; }
+  else chooseTvDriver(_rrRivalFocusView, rv.playing ? dtSec * rv.pace : 0);
 
   rv.inspector?.update(tvFocusIdx);
   const focusSlot = (tvFocusIdx >= 0 && tvFocusIdx < nRivals) ? _raceReplaySamplePool[tvFocusIdx + 1] : p;
@@ -11065,12 +11128,13 @@ function drawRaceReplayFrame(now, dtMs) {
     _tvTel.brake = focusBrake;
     _tvTel.lonG = (focusSlot.flags & 2) ? -2.2 : 0.4;
     _tvTel.steer = focusMotion?.steer ?? focusSlot.steer;
-    tvTargetFov = filmDriver(focusObj, focusCode, station, dtSec, _rrRivalFocusView, true, rv.timeSec);
+    tvTargetFov = cut && tvFocusIdx === cut.car - 1 ? filmCut(cut, focusObj, focusCode, station, rv, dtSec)
+      : filmDriver(focusObj, focusCode, station, dtSec, _rrRivalFocusView, true, rv.timeSec);
     fov = tvLens(camera, tvTargetFov, fov, dtSec, snapLens);
   } else if (cameraMode === "drone") {
     const at = (_rrRivalFocusView[tvFocusIdx] ?? _tvFocusPlayerSnap).station;
     camera.userData.tvFocusCode = focusCode;
-    fov = aerial.film(camera, focusObj, at, focusSlot.speed, rv.playing ? dtSec * rv.rate : 0,
+    fov = aerial.film(camera, focusObj, at, focusSlot.speed, rv.playing ? dtSec * rv.pace : 0,
       snapCamera, cameraLockEl.checked, rescue?.medical);
   } else if (localEye) {
     rv.localSeat.isHelmet = cameraMode === "helmet";
@@ -11217,7 +11281,7 @@ function drawRaceReplayFrame(now, dtMs) {
     // Measure camera velocity in recording seconds. A cut or a seek
     // changes the listener, without a high-speed trip between the two.
     const heardDt = rv.timeSec - rv.micTime;
-    const continuous = heardDt > .0005 && heardDt < .25 && Math.abs(heardDt - dtSec * rv.rate) < .01;
+    const continuous = heardDt > .0005 && heardDt < .25 && Math.abs(heardDt - dtSec * rv.pace) < .01;
     if (continuous) _rrMicVel.subVectors(camera.position, _rrMicPrev).multiplyScalar(1 / heardDt);
     if (wasSnapFrame || camera.userData.tvDidCut || !continuous || _rrMicVel.lengthSq() > 150 * 150) {
       _rrMicVel.set(0, 0, 0);
@@ -11239,7 +11303,7 @@ function drawRaceReplayFrame(now, dtMs) {
     _rrAudioExtras.contactTime = rv.review ? undefined : replayTick / TICK_RATE;
     audio.update(
       _rrAudioState, focusThr, focusMotion?.wheels ? _reviewAudioSim : _rrAudioSim, dtMs, false, false, focusBrake,
-      audioCamMode, lighting.wetness, camera.position, rv.rate, null, 0, null, _rrAudioExtras,
+      audioCamMode, lighting.wetness, camera.position, rv.pace, null, 0, null, _rrAudioExtras,
     );
 
     const focusPoolIdx = (tvFocusIdx >= 0 && tvFocusIdx < nRivals) ? (tvFocusIdx + 1) : 0;
@@ -11277,7 +11341,7 @@ function drawRaceReplayFrame(now, dtMs) {
       slot.dist = dist;
       slot.pan = pan;
       slot.doppler = doppler;
-      slot.rate = rv.rate;
+      slot.rate = rv.pace;
       slot.rpm = sRpm;
       slot.throttle = rivalMotion?.throttle ?? (sBrake > 0.2 ? 0.08 : Math.max(0.12, Math.min(1, (sRpm - 1600) / 5200)));
       slot.brake = sBrake;
@@ -15158,6 +15222,8 @@ const sttrHandle = {
   toggleRelativeBox: (force) => toggleRelativeBox(force),
   setVirtualMirror: (on) => setVirtualMirror(on, false),
   raceReplay: raceReplayRec,
+  /** The cuts of the race replay that is open, the one that is on and the clock. */
+  get replayCut() { const v = raceReplayViewer; return v?.cutter ? { cuts: v.cutter.cuts, now: v.cutter.k, time: v.timeSec, start: v.startTime, end: v.endTime } : null; },
   get replayTape() { return viewer?.recording.tape ?? null; },
   circuitDrsZones,
   scene,
