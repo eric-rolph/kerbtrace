@@ -10,6 +10,7 @@
  */
 
 import { Breeze, roadBounce, cycleHz } from "./sound-math.js";
+import { carOf } from "./car-classes.js";
 import { soundRpm } from "./sound-rpm.js";
 export { cycleHz };
 
@@ -24,12 +25,13 @@ export const LOOP_RATE = 48000;
 // crank at their own rate, using the top loop for its tone.
 export const LOOP_RPM = Object.freeze([900, 1900, 2900, 3900, 4700, 5400, 6000, 6600, 7000, 7400].map(soundRpm));
 const LOOP_REDLINE = soundRpm(7500);
-export const MAX_CARS = 10;
+export const MAX_CARS = 21;
+const SINGLE_SEATER_LIMIT = 10;
 const LOOP_SEC = 0.9;
 const LOADS = Object.freeze([1, 0]);
 
 const FIELDS = Object.freeze(["on", "rpm", "pitch", "load", "gain", "cut", "near", "az", "air", "airHz", "screech",
-  "screechHz", "spray", "tilt", "shift", "pop", "popLevel", "start", "bounce"]);
+  "screechHz", "spray", "tilt", "shift", "pop", "popLevel", "start", "bounce", "carModel"]);
 const NF = FIELDS.length;
 const F = Object.freeze(Object.fromEntries(FIELDS.map((k, i) => [k, i])));
 export const CAR_FIELDS = F;
@@ -70,6 +72,19 @@ const engineModel = () => import(new URL("./engine-voice.js", import.meta.url).h
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Rendering the loops (worker, or the page in small slices when there is no worker)
+
+async function loopJob(model) {
+  if (!carOf(model).engine) return renderRivalLoops(await engineModel());
+  const { renderClassLoops } = await import(new URL("./class-voice.js", import.meta.url).href);
+  return renderClassLoops(model);
+}
+
+function buffers(bank) {
+  const out = [];
+  for (const entry of [bank, ...Object.values(bank.models ?? {})])
+    for (const take of [...entry.power, ...entry.coast]) out.push(take.buffer);
+  return out;
+}
 
 /**
  * Renders all loops with one engine, stepping through the engine speeds. A generator: every `next()` is well under a
@@ -297,15 +312,17 @@ export class RivalSynth {
       if (want[F.pop] !== v.popSeq) { v.popSeq = want[F.pop]; v.popEnv = Math.max(v.popEnv, want[F.popLevel]); v.popHz = 420 + 380 * (0.5 + 0.5 * this.noise()); }
 
       // Two neighbouring engine speeds, two loads
-      const list = bank.rpm;
+      const engine = bank.models?.[want[F.carModel]] ?? bank;
+      const list = engine.rpm;
       const rpm1 = now[F.rpm];
       let j = 0;
       while (j < list.length - 2 && rpm1 >= list[j + 1]) j++;
       const mix0 = clamp((rpm0 - list[j]) / (list[j + 1] - list[j])), mix1 = clamp((rpm1 - list[j]) / (list[j + 1] - list[j]));
-      const pa = bank.power[j], ca = bank.coast[j], pb = bank.power[j + 1], cb = bank.coast[j + 1];
-      const na = pa.length, nb = pb.length, za = 1 / bank.cycles[j], zb = 1 / bank.cycles[j + 1];
+      const pa = engine.power[j], ca = engine.coast[j], pb = engine.power[j + 1], cb = engine.coast[j + 1];
+      const na = pa.length, nb = pb.length, za = 1 / engine.cycles[j], zb = 1 / engine.cycles[j + 1];
       const inc0 = cycleHz(rpm0) * pitch0 / rate, inc1 = cycleHz(rpm1) * now[F.pitch] / rate;
-      const lev = (r, l) => (0.55 + 0.45 * clamp((r - LOOP_RPM[0]) / (LOOP_REDLINE - LOOP_RPM[0]))) * (0.40 + 0.60 * l);
+      const floor = list[0], span = (engine.limit ?? LOOP_REDLINE) - floor;
+      const lev = (r, l) => (0.55 + 0.45 * clamp((r - floor) / span)) * (0.40 + 0.60 * l);
       const lev0 = lev(rpm0, load0), lev1 = lev(rpm1, now[F.load]);
       const kCut = 1 - Math.exp(-2 * Math.PI * Math.min(now[F.cut], rate * 0.42) / rate), kTilt = 1 - Math.exp(-2 * Math.PI * 1400 / rate);
       const tilt = Math.pow(10, (5.5 + now[F.tilt] * 2) / 20) - 1; // a car seen from outside is brighter than its exhaust alone
@@ -418,11 +435,13 @@ const OPEN = Object.freeze([1, 1]);
 
 /** Follows the cars around the listener and tells the worklet about them once a frame. */
 export class RivalField {
-  constructor() {
+  constructor(model = 0) {
+    this.car = carOf(model);
+    const limit = this.car.engine ? MAX_CARS : SINGLE_SEATER_LIMIT;
     this.node = null;
     this.ready = false;
-    this.slots = Array.from({ length: MAX_CARS }, (_, i) => ({ id: null, serial: 0, seen: -1, gear: null, rpm: 0, load: 0, shift: 0, pop: 0, popAfter: 0, near: 1, voice: null, wind: new Breeze(i + 11) }));
-    this.data = new Float32Array(MAX_CARS * NF + 2);
+    this.slots = Array.from({ length: limit }, (_, i) => ({ id: null, serial: 0, seen: -1, gear: null, rpm: 0, load: 0, shift: 0, pop: 0, popAfter: 0, near: 1, voice: null, wind: new Breeze(i + 11) }));
+    this.data = new Float32Array(limit * NF + 2);
     this.serial = 0;
     this.quiet = true;
     this.lastHeard = -10;
@@ -448,7 +467,7 @@ export class RivalField {
       node.connect(this.out);
       const bank = await this._bank(own);
       if (!bank || ctx.state === "closed") return false;
-      node.port.postMessage({ loops: bank }, [...bank.power, ...bank.coast].map((a) => a.buffer));
+      node.port.postMessage({ loops: bank }, buffers(bank));
       this.node = node; this.ready = true;
       return true;
     })().catch(() => false));
@@ -462,11 +481,11 @@ export class RivalField {
           const end = (f, v) => { w.terminate(); f(v); };
           w.onmessage = (e) => end(res, e.data);
           w.onerror = (e) => { e.preventDefault?.(); end(rej, new Error("no worker")); };
-          w.postMessage("render");
+          w.postMessage(this.car.engine ? { render: this.car.model } : "render");
         });
       } catch { /* render here instead */ }
     }
-    const job = renderRivalLoops(await engineModel());
+    const job = await loopJob(this.car.model);
     for (;;) {
       const until = performance.now() + 5;
       do { const s = job.next(); if (s.done) return s.value; } while (performance.now() < until);
@@ -493,7 +512,12 @@ export class RivalField {
     const d = this.data, count = list ? list.length : 0;
     let nearest = Infinity, any = false;
     if (count) {
-      const [level, tone] = CAMERA[camera] || OPEN, tv = camera === "tv";
+      let [level, tone] = CAMERA[camera] || OPEN;
+      const tv = camera === "tv";
+      if (this.car.engine && (camera === "cockpit" || camera === "helmet")) {
+        level *= this.car.jacks ? .74 : 1.17;
+        tone *= this.car.jacks ? .66 : 1.32;
+      }
       for (let i = 0; i < count; i++) {
         const r = list[i];
         if (!r || !Number.isFinite(r.dist) || r.dist >= RIVAL_HEAR_M) continue;
@@ -526,9 +550,12 @@ export class RivalField {
         // Rushing air of a car going past, and tyres of one that locks up beside you
         const close = clamp(1 - (dist - 3) / 30);
         s.rush = Math.max(clamp(Math.abs(doppler - 1) / 0.12), s.rush - clamp(t - s.at, 0, 0.1) * 1.5); s.at = t;
-        const lock = Math.max(clamp(finite(r.lockup)), brake > 0.62 && speed > 18 ? 0.3 * fade(brake, 0.62, 0.96) : 0);
+        const lock = Math.max(clamp(finite(r.lockup)), !this.car.engine && brake > 0.62 && speed > 18 ? 0.3 * fade(brake, 0.62, 0.96) : 0);
         d[o + F.on] = s.serial;
-        d[o + F.rpm] = soundRpm(rpm);
+        const spec = carOf(r.carModel);
+        const source = spec.class === this.car.class ? spec : this.car;
+        d[o + F.carModel] = source.model;
+        d[o + F.rpm] = source.engine ? clamp(rpm, source.idle, source.limit + 350) : soundRpm(rpm);
         d[o + F.pitch] = doppler * clamp(finite(r.rate, 1), .2, 2.5);
         d[o + F.load] = load;
         d[o + F.gain] = gain * (field ? field.rivals.motorLevel(r.id) : 1);
@@ -554,7 +581,7 @@ export class RivalField {
         d[o + F.az] = tv && Number.isFinite(r.pan) ? Math.asin(clamp(r.pan, -.98, .98)) : Math.atan2(side, ahead);
       }
     }
-    for (let k = 0; k < MAX_CARS; k++) { const s = this.slots[k]; if (s.id !== null && s.seen !== t) { d[k * NF + 2 + F.on] = 0; if (t - s.seen > 1) s.id = null; } }
+    for (let k = 0; k < this.slots.length; k++) { const s = this.slots[k]; if (s.id !== null && s.seen !== t) { d[k * NF + 2 + F.on] = 0; if (t - s.seen > 1) s.id = null; } }
     if (any) this.lastHeard = t;
     if (!this.node) return nearest;
     if (!any && this.quiet) return nearest;
@@ -600,10 +627,10 @@ if (typeof registerProcessor === "function" && typeof AudioWorkletProcessor === 
   });
 } else if (typeof WorkerGlobalScope !== "undefined" && typeof document === "undefined" && self instanceof WorkerGlobalScope) {
   self.onmessage = async (e) => {
-    if (e.data !== "render") return;
-    const job = renderRivalLoops(await engineModel());
+    if (e.data !== "render" && !carOf(e.data?.render).engine) return;
+    const job = await loopJob(e.data?.render);
     let s = job.next();
     while (!s.done) s = job.next();
-    self.postMessage(s.value, [...s.value.power, ...s.value.coast].map((a) => a.buffer));
+    self.postMessage(s.value, buffers(s.value));
   };
 }

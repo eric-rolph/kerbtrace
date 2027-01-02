@@ -5,8 +5,8 @@ export const states = ["cold","window","hot","graining","blistered","worn","slig
 export const sky = ["dry","drizzle","steady","heavy","cloudburst","drying"];
 export const modes = ["road","power","stands","radio","controls","replay","night","stress"];
 const ramp = n => Math.max(0,Math.min(1,n));
-export async function init({mask = false} = {}) {
-  const a = new EngineAudio();
+export async function init({mask = false, carModel = 0} = {}) {
+  const a = new EngineAudio({}, carModel);
   a.start();
   await Promise.all([a.ready,a.detailReady]);
   if (!a.detail) throw Error("Detail module failed");
@@ -53,8 +53,10 @@ export async function init({mask = false} = {}) {
       if (rotors?.omega && state.tick!==rotors.tick) throw Error("stale rotors at "+state.tick);
       if (o.lookForward && !o.listener) a.setListenerPose(state.pos[0],state.pos[1]+.95,state.pos[2],0,0,1);
       if (o.listener) a.setListenerPose(...o.listener.ear,...o.listener.forward);
-      a.update(state,gas,sim,dt*1000,!!o.countdown,false,brake,cabin,1,null,1,null,frame.wallProx ?? 0,null,{
+      a.update(state,gas,sim,dt*1000,!!o.countdown,false,brake,cabin,carModel && o.dry ? 0 : 1,null,1,null,frame.wallProx ?? 0,null,{
         allowRevOnGrid:!!o.countdown,gridRpm:o.countdown?rpm:undefined,pitAsphalt:!!o.pitAsphalt,
+        carModel:frame.carModel, tcCut:frame.tcCut, absEnabled:frame.absEnabled, absActive:frame.absRelief>.035,
+        absRelief:frame.absRelief, absStroke:frame.absStroke, absAxle:frame.absAxle,
         draftLevel:frame.draftLevel,draftPan:frame.draftPan,
         rotors,partFlags:frame.partFlags,redlineRpm:o.redline,physicalRpm:o.redline>=10000,wheelSurfaces:surface,
         weather:o.dry ? {rain:0,waterDepth:0,wind:2,direction:.5,spray:0} : {rain:.72,waterDepth:1,wind:8,direction:.5,spray:.72}
@@ -115,10 +117,18 @@ export async function init({mask = false} = {}) {
       weather:{rain,waterDepth,wind:rain*17,direction:Math.sin(t)*1.4,spray:.72,
         flash:rain===1 ? o.flash ?? 1 : null,stormDistance:380,stands:.8}};
     let shaft = o.redline ? rpm*o.redline/12000 : rpm;
+    if (carModel) {
+      const entry = a.entry;
+      shaft = panel ? entry.idle : power ? entry.idle + (entry.limit - entry.idle) *
+        ramp((rpm - 1500) / 10500) : Math.min(entry.limit, Math.max(entry.idle, speed /
+          entry.wheelRadius * entry.ratios[gear-1] * 30 / Math.PI));
+      extras.carModel = carModel;
+      extras.absEnabled = entry.abs;
+    }
     if (bend || stop || coast) {
       // Couple the crank to the selected gear. A stopped front wheel is
       // independent of the two driven wheels and their differential.
-      const omega = wheels.map(w=>speed/.33*Math.max(0,1+w.slipRatio));
+      const omega = wheels.map(w=>speed/a.entry.wheelRadius*Math.max(0,1+w.slipRatio));
       extras.rotors={tick:state.tick,omega,pressure:brake};
       shaft = (omega[2]+omega[3])*.5*a._ratios[gear]*60/(2*Math.PI);
     }

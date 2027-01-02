@@ -545,7 +545,7 @@ export class Detail {
     const motor = unit((a.revTarget / rate - 1200)/10800), load = unit(a.loadTarget);
     const throttleOff = (1-load)**2, rolling = unit((speed-4)/16);
     const balance = (a._radioDuckActive ? .35 : 1) * (tv ? .6 : 1);
-    this.field.motor(t,load,rate,cockpit,tv,balance,dt);
+    if (!a.entry?.engine) this.field.motor(t,load,rate,cockpit,tv,balance,dt);
     if (motorOnly) { this.field.finish(t); return; }
     if (!light) {
       this.field.crowd(t,this.sky,cockpit,tv);
@@ -554,10 +554,11 @@ export class Detail {
     // With the recorded motor awake, let the broad coasting loop
     // enter behind the pitched overrun instead of arriving all at once.
     const coast = cockpit && this.field.buffers.contact ? .39*(1-.78*this.field.charge) : cockpit ? 1.25 : .82;
-    this.motion.layer("coast",0,t,rolling * motor * throttleOff * balance * coast,
+    if (!a.entry?.engine) this.motion.layer("coast",0,t,rolling * motor * throttleOff * balance * coast,
       rpmRate,0,a.channels.exhaust);
     const shock = this.field.unload(t);
-    this.motion.layer("gear",1,t,rolling * (.13 + .13*throttleOff + .095*load) * balance *
+    const caseTrim = !a.entry?.engine ? 1 : a.entry.jacks ? .70 : .31;
+    this.motion.layer("gear",1,t,caseTrim * rolling * (.13 + .13*throttleOff + .095*load) * balance *
       (cockpit ? 1.8-.66*throttleOff : .42)*(1-.92*shock), (.65+speed/116)*rate,cockpit ? -.13 : 0,a.channels.gears);
     if (cockpit) {
       this.controls.inside = true;
@@ -795,7 +796,8 @@ class Sky {
       // reaches both ears, but the wake buffets one side first.
       const rush = unit((v-7)/84), tow = unit(input.draftLevel);
       const cross = .31*s.wind*s.pan + .38*tow*Math.max(-1,Math.min(1,input.draftPan || 0));
-      const level = mix*rush*(1.39-.65*rush)*(1-.43*tow)*(1-.28*s.rain);
+      const glass = a.entry?.engine ? a.entry.jacks ? .44 : 1.28 : 1;
+      const level = glass*mix*rush*(1.39-.65*rush)*(1-.43*tow)*(1-.28*s.rain);
       const pitch = rate*(.72+.67*rush);
       this.field.loop("windL","windL",t,level*(1-cross),pitch,-.83,a.channels.road,.085);
       this.field.loop("windR","windR",t,level*(1+cross),pitch,.83,a.channels.road,.085);

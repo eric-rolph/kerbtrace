@@ -5,20 +5,21 @@ import {chromium} from "playwright";
 import {writeFile,mkdir,readFile,readdir} from "node:fs/promises";
 import {resolve} from "node:path";
 import assert from "node:assert/strict";
+const classes = process.argv[3] === "--classes";
 const grip = process.argv[3] === "--grip";
 const wet = process.argv[3] === "--wet-strike";
 const cockpit = process.argv[3] === "--cockpit";
 const laps = process.argv[3] === "--laps";
 // The stereo option repeats a lap with no metering connections.
 const stereo = laps && process.argv[5] === "--stereo";
-const balance = cockpit || wet || (laps && !stereo) || process.argv[3] === "--balance";
+const balance = classes || cockpit || wet || (laps && !stereo) || process.argv[3] === "--balance";
 const onboard = laps || balance || process.argv[3] === "--onboard";
 const out = resolve(process.argv[2] || "audition");
 await mkdir(out,{recursive:true});
-const root = resolve(process.env.APEX_SOUND_ROOT || (!laps && onboard && process.argv[4]) ||
+const root = resolve(process.env.APEX_SOUND_ROOT || (!laps && !classes && onboard && process.argv[4]) ||
   fileURLToPath(new URL("../worker/public/",import.meta.url)));
 const hashes={};
-for (const name of ["audio.js","engine-voice.js","sound-field.js","sound-detail.js","tires-road.js","brakes.js","acoustics.js"]) {
+for (const name of ["audio.js","engine-voice.js",...(classes ? ["class-voice.js","car-classes.js","rival-loops.js"] : []),"sound-field.js","sound-detail.js","tires-road.js","brakes.js","acoustics.js"]) {
   const source = await readFile(resolve(root,"js",name), "utf8");
   hashes[name] = createHash("sha256").update(source.replaceAll("\r\n","\n")).digest("hex");
 }
@@ -47,7 +48,22 @@ try {
       cameras:[{camera:"cockpit"},{camera:"chase"},{mode:"replay"}],
       night:[{mode:"night"}], onset:[{probe:true,corner:0},{probe:true,corner:3,sky:"heavy"}]};
   });
-  if (laps) {
+  if (classes) {
+    const { CARS } = await import("../worker/public/js/car-classes.js");
+    const { practiceRun } = await import("./sound-impact-drive.mjs");
+    const asked = process.argv.slice(4);
+    for (const key of Object.keys(scenes)) delete scenes[key];
+    for (const spec of CARS) {
+      if (!spec.engine || (asked.length && !asked.includes(spec.engine))) continue;
+      const trace = await practiceRun(false, spec.model);
+      const item = {mode:"launch",carModel:spec.model,dry:true,redline:spec.limit,trace};
+      scenes[spec.engine] = [item];
+      scenes[spec.engine+"-outside"] = [{...item,camera:"chase"}];
+      await writeFile(resolve(out,spec.engine+"-clock.json"),JSON.stringify(trace.map(row=>
+        [row.state.tick,row.state.speed,row.rpm,row.gear,row.gas,row.brake,row.tcCut])));
+    }
+    assert(Object.keys(scenes).length,"No matching engine id");
+  } else if (laps) {
     // Diagnostic input from sound-lap-replay.py. Only controls enter the graph.
     for (const key of Object.keys(scenes)) delete scenes[key];
     const folder = resolve(process.argv[4]);
@@ -93,7 +109,7 @@ try {
   for (const [name,items] of Object.entries(scenes)) {
     if (!grip && !onboard && process.argv[3] && !process.argv.slice(3).includes(name)) continue;
     await p.reload();
-    const seconds = laps ? 10 : grip ? 3.5 : ({launch:12,surfaces:1.15,rubber:1.5,rain:3,crowd:8,terrace:8,switches:8,cameras:2,onset:2.5})[name] || 6;
+    const seconds = classes ? 12 : laps ? 10 : grip ? 3.5 : ({launch:12,surfaces:1.15,rubber:1.5,rain:3,crowd:8,terrace:8,switches:8,cameras:2,onset:2.5})[name] || 6;
     const hz = 48000;
     const {peak,rms,blocks,levels} = await p.evaluate(async({hz,items,seconds,balance})=>{
       // Pair the session seed and transient source offsets across builds.
@@ -106,7 +122,9 @@ try {
       let now=0;
       Object.defineProperties(ctx,{currentTime:{get:()=>now},state:{value:"running"}});
       window.AudioContext=function(){return ctx};
-      const {a,step}=await init({mask:items[0].abs!=null});
+      const {a,step}=await init({mask:items[0].abs!=null,carModel:items[0].carModel});
+      if (items[0].carModel && a.engine?.parameters.get("carModel")?.value!==items[0].carModel)
+        throw Error("The selected engine did not load");
       if (Object.keys(a.detail.field.buffers).length !== 4 || !a.engine || !a.detail.controls.buffer || !a.detail.motion.buffer) throw Error("Missing bank or engine");
       clearInterval(a._timer);
       if (!a._voice || !a.tiresRoadWorklet || !a.brakeWorklet) throw Error("Audition requires the engine, road and brake worklets");

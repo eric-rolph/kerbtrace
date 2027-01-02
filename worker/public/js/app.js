@@ -1146,7 +1146,7 @@ autoReconnectHid().then((n) => {
 const minimap = new Minimap($("minimap"), track);
 minimap.setPitLane?.(ambience.userData.pitLane);
 let telemetry = new TelemetryHUD($("telemetryCanvas"));
-const audio = new EngineAudio();
+const audio = new EngineAudio({}, carModel);
 audio.setSurroundings(track, ambience.userData.worldColliders, {
   gravelMask: ambience.userData.gravelMask,
   runoff: {
@@ -4681,6 +4681,7 @@ function drawFinishFilm(now, dtMs) {
   if (!audio.muted && t.rpm) {
     _rrAudioRpm = t.rpm;
     _rrAudioGear = t.gear;
+    _rrAudioExtras.carModel = carModel;
     _rrAudioExtras.weather = weatherSound(lighting, _camRightVec, _soundWeather);
     _rrAudioExtras.pitLimiter = t.pitLimiter ? .8 : 0;
     _rrAudioExtras.pitAsphalt = !!t.pitLimiter;
@@ -7518,6 +7519,7 @@ function openRaceReplay(review = null, incident = null) {
   const duration = Math.max(0.1, endTime - startTime);
   const rivalMeta = review ? fleet(aiRace, review.log.cars, review.log.seat, review.practice) : aiRace.cars.map((c, i) => ({
     i: i + 1,
+    carModel: c.carModel ?? carModel,
     id: c.profile?.id || "",
     code: c.profile?.code || "AI",
     hexCss: c.hexCss || "#fff",
@@ -9626,6 +9628,11 @@ const _rrAudioState = {
 };
 let _rrAudioRpm = 900;
 let _rrAudioGear = 1;
+function estimatedRpm(sample, model, base) {
+  if (!model) return base + sample.speed * 185;
+  const spec = carOf(model), pair = spec.ratios[Math.max(0, sample.gear - 1)] ?? spec.ratios[0];
+  return Math.min(spec.limit, Math.max(spec.idle, sample.speed * pair * 30 / (Math.PI * spec.wheelRadius)));
+}
 const _rrAudioSim = {
   rpm: () => _rrAudioRpm,
   gear: () => _rrAudioGear,
@@ -11666,7 +11673,9 @@ function drawRaceReplayFrame(now, dtMs) {
   if (rv.playing && !audio.muted) {
     audio.setStill(false);
     const focusInPit = (focusSlot.flags & 1) !== 0;
-    const focusRpm = focusSlot.rpm > 800 ? focusSlot.rpm : (950 + focusSlot.speed * 185);
+    _rrAudioExtras.carModel = tvFocusIdx >= 0 && tvFocusIdx < nRivals
+      ? rv.rivalMeta[tvFocusIdx]?.carModel ?? focusSpec.model : carModel;
+    const focusRpm = focusSlot.rpm > 800 ? focusSlot.rpm : estimatedRpm(focusSlot, _rrAudioExtras.carModel, 950);
     const focusGear = focusSlot.gear ?? 1;
     const focusThr = focusMotion?.throttle ?? (focusBrake > 0.2 ? 0 : Math.max(0.08, Math.min(1, (focusRpm - 1800) / 5200)));
     _rrAudioRpm = focusRpm;
@@ -11755,7 +11764,8 @@ function drawRaceReplayFrame(now, dtMs) {
       const pan = Math.max(-0.92, Math.min(0.92, (dx * rx + dy * ry + dz * rz) / Math.max(3.0, dist)));
       if (s.rpm < 500 && s.speed < 0.5) continue; // a wreck: its engine is off, or the car is gone
       const sBrake = rivalMotion?.brake ?? ((s.flags & 2) ? 0.85 : 0);
-      const sRpm = s.rpm > 800 ? s.rpm : (1100 + s.speed * 185);
+      slot.carModel = i ? rv.rivalMeta[i - 1]?.carModel ?? carModel : carModel;
+      const sRpm = s.rpm > 800 ? s.rpm : estimatedRpm(s, slot.carModel, 1100);
       slot.id = i === 0 ? "__player__" : (rv.rivalMeta[i - 1]?.id || rv.rivalMeta[i - 1]?.code || `rr_${i}`);
       slot.dist = dist;
       slot.pan = pan;
@@ -13723,6 +13733,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
     _audioExtras.absStroke = gtCuts?.stroke ?? pedals.stroke;
     _audioExtras.absRelief = gtCuts?.absCut ?? pedals.relief;
     _audioExtras.absAxle = gtCuts?.axle ?? pedals.axle;
+    _audioExtras.carModel = carModel;
     _audioExtras.tcCut = gtCuts?.tcCut ?? 0;
     _audioExtras.handbrake = lastHandbrake;
     _audioExtras.draftLevel = draftLevelNow;

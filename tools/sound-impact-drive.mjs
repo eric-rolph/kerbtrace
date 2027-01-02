@@ -2,13 +2,16 @@
 // car for both sides of a comparison. Only the audio implementation changes.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { carOf } from "../worker/public/js/car-classes.js";
+import { GTInterventions } from "../worker/public/js/gt-controls.js";
 import { TestDriver } from "./car_table.mjs";
 import { RotorTelemetry } from "../worker/public/js/rotor-telemetry.js";
 import { COLLIDER_KIND, COLLIDER_MAT, TICK_RATE } from "../worker/public/js/sim.js";
 
-export async function practiceRun(wet = true) {
+export async function practiceRun(wet = true, model = 0) {
+  const spec = carOf(model), valves = spec.abs ? new GTInterventions() : null;
   const bytes = await readFile(new URL("../assets/practice/ar01.wasm", import.meta.url));
-  const driver = await TestDriver.create(await WebAssembly.compile(bytes), {wet});
+  const driver = await TestDriver.create(await WebAssembly.compile(bytes), {wet,model});
   const sim = driver.sim, target = 30;
   if (wet) {
     assert(driver.reach(target), "Could not reach the wet approach speed");
@@ -39,6 +42,7 @@ export async function practiceRun(wet = true) {
         brake = s < 3.9 ? .5 : 0;
       }
       const state = driver.step(0,gas,brake);
+      valves?.observe(sim, state.tick);
       discs.observe(state,sim,{throttle:Math.round(gas*65535),brake:Math.round(brake*65535)},1/TICK_RATE,1);
       for (const ev of sim.impacts()) {
         if (ev.colliderKind !== COLLIDER_KIND.CONCRETE_WALL) continue;
@@ -51,16 +55,18 @@ export async function practiceRun(wet = true) {
       state:structuredClone(driver.s),gas,brake,rpm:sim.rpm(),gear:sim.gear(),partFlags:sim.partFlags(),
       load:read("tireLoad"),util:read("tireUtilization"),surface:read("tireSurface"),temp:read("tireTemp"),
       rotors:{tick:discs.tick,omega:Array.from(discs.omega),loaded:Array.from(discs.loaded),pressure:discs.pressure},
+      ...(model ? {carModel:model, tcCut:valves?.tcCut ?? 0, absEnabled:spec.abs,
+        absStroke:valves?.stroke ?? 0, absRelief:valves?.absCut ?? 0, absAxle:valves?.axle ?? 0} : {}),
       hits,
     });
   }
   if (!wet) {
-    assert(rows[200].state.speed < .5 && rows[200].rpm < 1500, "Missing idle");
-    assert(rows[635].gear >= 3 && rows[635].gas === 1 && !rows.at(-1).gas, "Missing loaded shifts or lift");
+    assert(rows[200].state.speed < .5 && rows[200].rpm < spec.idle + 600, "Missing idle");
+    assert(rows[635].gear >= (model ? 2 : 3) && rows[635].gas === 1 && !rows.at(-1).gas, "Missing loaded shifts or lift");
     return rows;
   }
   const hit = rows.find(row=>row.hits.length)?.hits[0];
   assert(hit && hit.ev.approachSpeed>15 && hit.ev.localPos[0]<0, "Missing right-front wet wall strike");
-  assert(rows.at(-1).state.speed<1 && rows.at(-1).rpm<1500, "Car did not stop and return to idle");
+  assert(rows.at(-1).state.speed<1 && rows.at(-1).rpm < spec.idle + 600, "Car did not stop and return to idle");
   return rows;
 }

@@ -228,7 +228,7 @@ export class TracksideRecordings {
       if (elapsed < .6) return;
     } else this.soloSince = undefined;
     if (racing && a.scene === "grid" && crowd && this.spoken && this.hasPA) this.warm("launch", 9);
-    if (a.mix.rivals && (list?.length || racing && a.scene === "grid")) {
+    if (!a.entry?.engine && a.mix.rivals && (list?.length || racing && a.scene === "grid")) {
       this.warm("power", 7);
       this.warm(wet > .35 ? "spray" : "rush", 5);
     }
@@ -542,7 +542,7 @@ export class TracksideRecordings {
     }
     if (this.audio.mix.rivals) {
       if (list && this.walls?.length) this.barriers ??= new SoundBarriers(this.walls);
-      this.rivals.update(this, list, camera, t, wet);
+      if (!this.audio.entry?.engine) this.rivals.update(this, list, camera, t, wet);
     }
     if (this.audio.mix.crowd) this.crowd(t);
     this.duck(this.audio._radioDuckActive || !!this.audio._activeRadioVoiceSrc);

@@ -18,6 +18,7 @@ p{color:#aabfc3;line-height:1.5}section{border-top:1px solid #38434b;padding-top
 <section><b>STEERING WHEEL</b><p id="clicks"></p></section>
 <script type="module">
 import {init,materials,controls,states,sky,modes} from "/drive.js";
+import { CARS } from "/js/car-classes.js";
 const $=id=>document.getElementById(id);
 let frame,session,start,prev,phase,version=0;
 for(const [id,title,list] of [["mode","Scene",modes],["camera","Microphone",["cockpit","helmet","chase","tv"]],["material","Surface",materials],["tyre","Tyres",["neutral",...states]],["sky","Weather",sky],["corner","Slip at",["All","Front left","Front right","Rear left","Rear right"]]]){
@@ -26,6 +27,11 @@ for(const [id,title,list] of [["mode","Scene",modes],["camera","Microphone",["co
   list.forEach(s=>select.add(new Option(s.replace(/[A-Z]/g,m=>" "+m).replace(/^./,m=>m.toUpperCase()),s)));
   label.append(select);$("choices").append(label);
 }
+const car=document.createElement("select"), carLabel=document.createElement("label");
+car.id="car"; carLabel.textContent="Vehicle";
+for (const entry of CARS) car.add(new Option(entry.name+(entry.engine?" · "+entry.engine:""),entry.model));
+carLabel.append(car); $("choices").prepend(carLabel);
+car.onchange=()=>{if(session)play()};
 $("speed").oninput=()=> $("value").value=$("speed").value+" km/h";
 $("previous").onclick=()=>cycle(-1);$("next").onclick=()=>cycle(1);
 function cycle(n){const m=$("material");m.selectedIndex=(m.selectedIndex+n+materials.length)%materials.length}
@@ -37,7 +43,7 @@ function stop(){
 async function play(){
   stop();const id=version;$("play").disabled=true;
   try{
-    const s=await init();
+    const s=await init({carModel:Number(car.value)});
     if(id!==version){await s.a.sleep();s.a.ctx.close();return}
     session=s;start=prev=s.a.ctx.currentTime;
     function update(){
