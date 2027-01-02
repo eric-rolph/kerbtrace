@@ -988,8 +988,17 @@ export class Casualties {
         return;
       }
       h.room = room; if (room > 0.5) h.held = 0;
-      const there = this._walk(F, dt);
-      const bend = this._swing(h, f, w0, L, dt);
+      const from = f.yaw, there = this._walk(F, dt);
+      let bend = this._swing(h, f, w0, L, dt);
+      if (h.post && h.leg === 2) {
+        // Line up over the entire last approach. Turning the bed only at
+        // the sill would send the back carrier running to catch the poles.
+        const turn = clamp(wrap(h.post.yaw - w0), -.42 * dt, .42 * dt);
+        const angle = w0 + turn, x = f.x - Math.sin(angle) * L, z = f.z - Math.cos(angle) * L;
+        if (this._roomAt(h, f, angle, L) >= Math.min(.36, room) &&
+            this.space.thing(x, z, .45) > .33 && !this.solids.hit(x, z, .30))
+          bend = turn;
+      }
       if (h.confined) {
         // The back pole magnifies small corrections at the front. Make
         // room with short lateral steps, never a full-speed direction flip.
@@ -997,6 +1006,12 @@ export class Casualties {
         h.swing += clamp(rate - h.swing, -3 * dt, 3 * dt);
       }
       const w1 = w0 + (h.confined ? h.swing * dt : bend), dx = Math.sin(w1), dz = Math.cos(w1), ux = dx, uz = dz, nx = f.x - ux * L, nz = f.z - uz * L, moved = Math.hypot(nx - r.x, nz - r.z) / Math.max(dt, 1e-4);
+      if (h.post) {
+        // The leader can side-step. Keep both shoulders within reach
+        // even when the next waypoint is off to one side of the bed.
+        const pose = w1 + clamp(wrap(f.yaw - w1), -.36, .36);
+        f.yaw = wrap(from + clamp(wrap(pose - from), -4.6 * dt, 4.6 * dt));
+      }
       r.x = nx; r.z = nz; r.y = this.crowd._floor(r, nx, nz); r.moving = moved > 0.12; r.speed = Math.max(0.3, moved); r.yaw = wrap(r.yaw + wrap(Math.atan2(dx, dz) - r.yaw) * (1 - Math.exp(-6 * dt)));
       if (h.t > h.asked) { h.asked = h.t + 0.4; this._stepAside(f, ux, uz); }
       this.space.body(R.id, nx, nz, 0.3, "stand"); this.space.rank(B.id, 7); this.space.rank(M.id, 7);
@@ -1024,6 +1039,7 @@ export class Casualties {
         const G = h.back ? M : B; G.n = 0; G.lost = false; G.tries = 0; G.gx = h.ex; G.gz = h.ez; G.gyaw = NaN; G.v = B.v; return;
       }
       if (there && h.leg === 2) {
+        if (h.post && Math.abs(wrap(h.post.yaw - w1)) > .09) return;
         const D = h.who[MEDIC]; h.phase = SLIDE; h.t = 0; h.fx = h.px; h.fz = h.pz; h.fyaw = h.yaw;
         if (h.post) startBoarding(h);
         h.asked = D && (D.a.x - h.px) * uz - (D.a.z - h.pz) * ux < 0 ? -1 : 1; return;

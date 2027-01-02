@@ -126,6 +126,26 @@ function mark(D, v) {
   return true;
 }
 
+// The inner privacy blinds stay with each door. One small instanced
+// mesh keeps the treatment area screened even from a high TV camera.
+function blinds(T, parent) {
+  const fabric = new T.PlaneGeometry(.624, .542, 1, 32);
+  const pos = fabric.getAttribute("position"), colour = new Float32Array(pos.count * 3);
+  for (let j = 0; j < pos.count; j++) {
+    const rib = (j >> 1) & 1;
+    const shade = .75 + pos.getY(j) * .38 + rib * .11;
+    pos.setZ(j, rib * .003);
+    colour.set([.23 * shade, .31 * shade, .35 * shade], 3 * j);
+  }
+  fabric.setAttribute("color", new T.BufferAttribute(colour, 3));
+  const cloth = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const pair = new T.InstancedMesh(fabric, cloth, 2);
+  pair.name = "Rear window privacy blinds";
+  pair.frustumCulled = false; pair.receiveShadow = true;
+  parent.add(pair);
+  return pair;
+}
+
 function skin(C, v, geometry, atmo) {
   const T = C._T;
   const mat = createVehicleMaterial(atmo, { axles: S });
@@ -143,7 +163,7 @@ function skin(C, v, geometry, atmo) {
   mesh.renderOrder = -1;
   C._root.add(mesh);
   return {
-    mesh, bones, pins: vehicleBones(KIND), u: mat.userData,
+    mesh, bones, privacy: blinds(T, mesh), pins: vehicleBones(KIND), u: mat.userData,
     origin: new T.Matrix4(), joint: new T.Matrix4(), rotation: new T.Euler(),
   };
 }
@@ -162,6 +182,12 @@ function pose(v) {
     m.multiply(j < 5 ? joint.makeRotationX(v.spin) : joint.makeRotationY((j & 1 ? -1 : 1) * 2.45 * ease(v.doors[j - 5])));
     m.multiply(joint.makeTranslation(-p[0], -p[1], -p[2]));
   }
+  for (let i = 0; i < 2; i++) {
+    joint.makeTranslation(i ? -.42 : .42, 1.72, -2.914);
+    joint.premultiply(bones[7 + i].matrixWorld);
+    v.skin.privacy.setMatrixAt(i, joint);
+  }
+  v.skin.privacy.instanceMatrix.needsUpdate = true;
   const stopped = v.speed === 0;
   u.uLamps.value.set(stopped ? .30 : .75, v.blocked ? 1 : .3, 0, v.door);
   u.uBeacon.value.set(v.phase === "holding" ? .12 : .92, stopped ? 1 : 0, .213 + v.slot * .273, 0);
@@ -204,7 +230,8 @@ export class EnclosurePosts {
     for (const v of this.bays) {
       this._off(v);
       if (!v.skin) continue;
-      const m = v.skin.mesh;
+      const m = v.skin.mesh, p = v.skin.privacy;
+      p.geometry.dispose(); p.material.dispose(); p.dispose();
       m.removeFromParent(); m.skeleton.dispose(); m.material.dispose();
       v.skin = null;
     }

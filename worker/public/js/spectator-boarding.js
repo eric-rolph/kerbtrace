@@ -126,7 +126,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
 
   // The lead changes one hand at a time to a side grip. The rear
   // carrier stays on both handles until the table bears the weight.
-  const step = ease(t / .81), away = ease((t - 5.85) / 1.72);
+  const step = ease((t + .075) / .54), away = ease((t - 5.85) / 1.72);
   const clear = ease((t - 4.00) / .68);
   // Go round the end of the board before turning in beside it.
   const sideZ = -half - .85 + (h.back ? .09 : .32) * (1 - ease((t - .43) / .7)) + .28 * clear;
@@ -136,7 +136,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const atBed = x + Math.sin(h.yaw - v.yaw) * flip * 1.20 * k;
   const guide = atBed + near * (.27 * k + (.248 + .225 * clear) * front.a.scale);
   place(d, front, v, guide + near * away * .36, sideZ - away * 1.24,
-    v.yaw - near * (Math.PI / 2 * step - .7 * away), .85, dt);
+    v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((t - .53) / .52))) * step - .7 * away), .85, dt);
   place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),
     h.yaw + (h.back ? Math.PI : 0), 1.55, dt);
   if (doctor?.on) {
@@ -151,11 +151,11 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
     const weight = 1 - ease(first ? (t - 3.90) / .48 : (t - 5.62) / .48);
     w.P.set(carrying);
     w.P[HP] = .16 + .22 * (1 - away);
-    w.P[SB] = first ? .24 * weight : .06 + .28 * ease((t - 4.92) / .75) * weight;
+    w.P[SB] = first ? .24 * weight : .06 + .41 * ease((t - 4.63) / .95) * weight;
     for (let side = 1; side >= -1; side -= 2) {
       if (first) {
         const regrip = side === near ? step : ease((t - .15) / .84);
-        const along = Math.min(1.21 * k, sideZ - z + side * near * .155);
+        const along = Math.min(1.255 * k, sideZ - z + side * near * .155);
         const lat = side + (near - side) * regrip;
         const hold = side === near ? weight : weight * ease((t - .40) / .60);
         rail(w, h, side, flip * (1.2 * k + (along - 1.2 * k) * regrip), flip * lat, hold);
