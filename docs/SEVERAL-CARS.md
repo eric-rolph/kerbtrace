@@ -67,7 +67,7 @@ Adding cars may grow the kernel's memory: take views of it (`roadState()`, `wate
 
 ## Last result
 
-1 January 2027, kernel `89b0bc14`, circuit rot-970009 with every feature, `tools/cars-check.mjs` in node on a desktop computer with nothing else in its job queue:
+1 January 2027, hashes with kernel `0ccdef4c`, memory and times with `89b0bc14` (the same but for one line in the reset), circuit rot-970009 with every feature, `tools/cars-check.mjs` in node on a desktop computer with nothing else in its job queue:
 
 | | |
 |---|---|

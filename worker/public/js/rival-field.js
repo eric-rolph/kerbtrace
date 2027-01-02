@@ -28,7 +28,8 @@ export class RivalField {
     this.road = new Road(race.track, race.geom);
     this.life = !!((sim.features?.() ?? 0) & 64);
     this.helped = 0;          // how often marshals had to
-    sim.carsMarkRoad(true);
+    // The page reports where they drive, as it does for rivals on the old movement (road-state.js): a replay needs that list
+    sim.carsMarkRoad(false);
     this.seats = race.cars.map((c, i) => ({
       c, car: cars[i], on: false, standing: false,
       driver: new RivalDriver(this.road, c.profile, race.settings.seed + 7919 * (c.idx + 1)),
@@ -186,6 +187,9 @@ export class RivalField {
     if (a) { this.strike(a, h, 1, j, hit); a.c.hitAt = this.race.raceElapsedMs; }
     if (b) { this.strike(b, h, -1, i, hit); b.c.hitAt = this.race.raceElapsedMs; }
   }
+
+  /** A procession before the start goes along the road: nobody needs his kernel car until it ends. */
+  rest() { for (const k of this.seats) if (k.on) this.leave(k); }
 
   /** The field stands on the grid, for the first time or again after a red flag. */
   lineUp() { for (const k of this.seats) if (!k.c.retired) this.stand(k); }

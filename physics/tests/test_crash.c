@@ -705,6 +705,117 @@ static void test_leaning_on_things( void )
 	CHECK( at_van < 0.5f, "a van needs a real hit" );
 }
 
+// ---------------------------------------------------------------------------
+// sim_set_damage: the same hit with all, a quarter and none of its damage
+// ---------------------------------------------------------------------------
+typedef struct Hit
+{
+	float vel[6];  // after the tick of the first contact: linear, angular
+	float impulse; // of its event
+	float all;	   // sum of every reading of damage at the end
+	float overall, zones, wheels, engine;
+	uint32_t parts;
+	uint64_t hash;
+} Hit;
+
+static Hit hit_wall( float speed, float across )
+{
+	Hit h = { 0 };
+	const SimStateV1* s = sim_state();
+	sim_register_colliders( 0, 0u );
+	sim_reset();
+	launch( speed );
+	SimWorldCollider w = wall( SIM_COLLIDER_CONCRETE_WALL );
+	w.half[2] = 3.0f;
+	w.pos[0] += s->pos[0] + 2.7f + speed * 0.02f;
+	w.pos[2] += s->pos[2] + across;
+	sim_register_colliders( (sim_ptr_t)&w, 1u );
+	int met = 0;
+	for ( int t = 0; t < 800; ++t )
+	{
+		sim_step( 0, 0u, 0u, 0u );
+		if ( !met && sim_impact_count() > 0u )
+		{
+			met = 1;
+			memcpy( h.vel, s->lin_vel, 12 );
+			memcpy( h.vel + 3, s->ang_vel, 12 );
+			h.impulse = ( (const SimImpactEvent*)(uintptr_t)sim_impact_ptr() )->impulse;
+		}
+	}
+	h.overall = sim_damage( 0u );
+	h.engine = sim_engine_damage();
+	h.parts = sim_part_flags();
+	for ( uint32_t z = 0; z < SIM_ZONE_COUNT; ++z )
+	{
+		h.zones += sim_zone_damage( z );
+	}
+	for ( uint32_t i = 0; i < SIM_WHEEL_COUNT; ++i )
+	{
+		h.wheels += sim_wheel_damage( i );
+		h.all += fabsf( sim_wheel_toe( i ) ) + fabsf( sim_wheel_camber( i ) );
+	}
+	h.all += h.overall + h.engine + h.zones + h.wheels + sim_damage( 1u ) + sim_damage( 2u ) + sim_damage( 3u ) + (float)h.parts +
+			 sim_scrape_intensity();
+	h.hash = state_hash();
+	return h;
+}
+
+static void test_damage_scale( const uint8_t* blob, size_t blob_len )
+{
+	// Head on, and with the left front corner.
+	const float speeds[4] = { 15.0f, 25.0f, 50.0f, 70.0f }, across[2] = { 0.0f, 3.5f };
+	for ( int a = 0; a < 2; ++a )
+	{
+		for ( int v = 0; v < 4; ++v )
+		{
+			sim_load_track( (sim_ptr_t)blob, (uint32_t)blob_len );
+			Hit plain = hit_wall( speeds[v], across[a] );
+			sim_set_damage( 1.0f );
+			Hit full = hit_wall( speeds[v], across[a] );
+			sim_set_damage( 0.25f );
+			Hit light = hit_wall( speeds[v], across[a] );
+			sim_set_damage( 0.0f );
+			Hit none = hit_wall( speeds[v], across[a] );
+			printf( "%s %2.0f m/s: overall %.2f %.2f %.2f, zones %.2f %.2f, wheels %.2f %.2f, engine %.2f %.2f, parts %03x %03x\n",
+					a ? "corner " : "head on", (double)speeds[v], (double)full.overall, (double)light.overall, (double)none.overall,
+					(double)full.zones, (double)light.zones, (double)full.wheels, (double)light.wheels, (double)full.engine,
+					(double)light.engine, full.parts, light.parts );
+			CHECK( full.hash == plain.hash && full.all == plain.all, "1 is what a loaded track has" );
+			CHECK( memcmp( full.vel, light.vel, sizeof( full.vel ) ) == 0 && memcmp( full.vel, none.vel, sizeof( full.vel ) ) == 0 &&
+					   full.impulse == light.impulse && full.impulse == none.impulse && full.impulse > 0.0f,
+				   "the first contact pushes the same, to the bit" );
+			CHECK( full.overall > light.overall && light.overall > 0.0f && full.zones > light.zones && light.zones > 0.0f &&
+					   full.wheels >= light.wheels && full.engine >= light.engine,
+				   "damage in order" );
+			CHECK( ( light.parts & ~full.parts ) == 0u && ( speeds[v] > 20.0f || light.parts == 0u ), "nothing comes off that would stay on" );
+			CHECK( none.all == 0.0f, "0 leaves nothing behind" );
+			if ( speeds[v] == 50.0f && a == 0 )
+			{
+				CHECK( full.parts != 0u && light.parts != 0u, "at 180 km/h into concrete parts come off with light damage too" );
+			}
+		}
+	}
+
+	// Kept by a reset and by the new world after a loose object was hit, gone with the track.
+	SimWorldCollider box1 = movable( 7u, SIM_MAT_WOOD, 0.4f, 0.4f, 0.4f, 120.0f, 2.0f, 0.1f );
+	(void)crash( 30.0f, &box1, 1u, 200 );
+	CHECK( sim_moved_count() == 1u && sim_damage( 0u ) == 0.0f, "a box flies, the car keeps whole" );
+	sim_reset();
+	const float nan = strtof( "nan", NULL );
+	sim_set_damage( nan );
+	CHECK( hit_wall( 30.0f, 0.0f ).all == 0.0f, "kept by a reset, and NaN changes nothing" );
+	// A hit of another car, and for the selected car alone.
+	CHECK( sim_cars_create( 2u ) == 2, "a second car" );
+	for ( uint32_t i = 0; i < 2u; ++i )
+	{
+		const float* p = sim_select_car( i ) == 1 ? sim_state()->pos : NULL;
+		sim_apply_car_contact( p[0], p[1], p[2], 1.0f, 0.0f, 0.0f, 15.0f, 9000.0f, 1u - i );
+		CHECK( ( sim_damage( 0u ) > 0.0f ) == ( i == 1u ), i ? "the new car takes all of it" : "the first car still none" );
+	}
+	sim_load_track( (sim_ptr_t)blob, (uint32_t)blob_len );
+	CHECK( hit_wall( 30.0f, 0.0f ).overall > 0.0f, "back to 1 with a new track" );
+}
+
 int main( void )
 {
 	size_t blob_len = 0;
@@ -723,6 +834,7 @@ int main( void )
 	test_grid_pose_restores();
 	test_rejoin_stint();
 	test_airborne_hits();
+	test_damage_scale( blob, blob_len );
 	free( blob );
 	if ( g_failures != 0 )
 	{

@@ -65,7 +65,7 @@ import { OnlineWorld } from "./online-world.js";
 import { OnlineRollback, OnlineMultiRollback } from "./online-rollback.js";
 import { GRID_COLOURS } from "./online-field.js";
 import { STEER_SOFT, STEER_FULL } from "./online-pedals.js";
-import { RaceTiming, timingProgress } from "./race-timing.js";
+import { RaceTiming, timingProgress, newRaceGate } from "./race-timing.js";
 import { drawRival } from "./online-motion.js";
 import { fleet, hideFleet, OnlineField, gridLabel } from "./online-field.js";
 import { replayReview } from "./online-review.js";
@@ -84,8 +84,10 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { entryState, outText } from "./entries.js";
+import { distanceNotice, entryState, exitBadge, outText } from "./entries.js";
 import { roundTable, WeekendPage } from "./weekend-page.js";
+import { Championship } from "./championship-page.js";
+import { applyBook, syncRulebook, wireRulebook, withBook } from "./rulebook-page.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
@@ -107,6 +109,7 @@ import { DutyRadio, firstChoice, fromShelf, laneWords, showDuty, showOwed, showS
 import { endHere, lineUp, placeCar } from "./race-restart.js";
 import { RestartPage, restartTyres } from "./race-restart-view.js";
 import { readSet, writeSet } from "./tyre-sets.js";
+import { launchCue, RaceStartView } from "./race-start-view.js";
 import { syncRaceSetup, wireRaceSetup } from "./race-setup-page.js";
 import { Lighting, WORLD_ATMO, applyWorldAtmosphere, askForSkyMap } from "./lighting.js";
 import { SEASON_ROUNDS, SEASON_TRIES, Season, fastestFinisher, periodOf } from "./season.js";
@@ -366,7 +369,10 @@ await loading("car", "Preparing the AR-01…");
 setStaticWheelLoad(CAR.weightN / 4); // the tyres sit on the road as deep as in the kernel
 let carPaint = cleanPaint(null); // the player's own paint: "team" three times is the paint of the team
 try { carPaint = cleanPaint(JSON.parse(storageGet("sttr-paint") || "null")); } catch {}
-let activeTeamLivery = paintTeam(resolveTeamLivery(storageGet("sttr-team-livery") || DEFAULT_TEAM_ID), carPaint);
+const deviceStore = (() => { try { return localStorage; } catch { return null; } })();
+const championship = new Championship({ storage: deviceStore, circuits: archive.championship(), here: trackHashHex, asked });
+if (championship.race) carPaint = cleanPaint(null); // the car of the team he has signed for
+let activeTeamLivery = paintTeam(resolveTeamLivery(championship.race ? championship.teamId : storageGet("sttr-team-livery") || DEFAULT_TEAM_ID), carPaint);
 // The steering wheel is built once for the picture level the game starts with
 const wheelDetail = ["low", "medium", "high"].includes(storageGet("sttr-picture")) ? storageGet("sttr-picture") : firstLevel();
 const car = buildCar(activeTeamLivery, 1, false, true, heroAssets, { wheelDetail }); // deformable body for crash denting
@@ -430,7 +436,7 @@ let _infoBoardLastRawName = null;
 let _infoBoardCachedCode = "YOU";
 const _infoBoardState = {
   mode: "grid",
-  venue: ambience.userData.venue || "APEX CIRCUIT",
+  venue: ambience.userData.venue || "KERBTRACE",
   lap: 1,
   totalLaps: 1,
   flagMode: 0,
@@ -1696,11 +1702,22 @@ function stepRescue(dt, c) {
 
 const isFireSound = (e) => e.active && e.kind === "fire";
 
+/** In the championship the player's car can fail as well (campaign.js draws it from the wear of its parts): no drive, and the crew fetches it. */
+let carFailed = false;
+function watchOwnCar() {
+  const f = championship.failure;
+  if (!f || carFailed || carGivenUp || !isLiveAiRace() || aiRace.phase !== "racing" || aiRace.playerLap - 1 + curr.lapProgress < f.share * aiRace.totalLaps) return;
+  carFailed = true;
+  const what = `${f.why[0].toUpperCase()}${f.why.slice(1)} failure`;
+  setStatus(`${what}. Roll off the racing line and stop.`, "bad");
+  engineer.emitExternal?.(`${what}. Get off the line and stop the car.`, "race-control", ENGINEER_PRIORITY.CRITICAL, performance.now() * 0.001, { code: "failure" });
+}
 /** Follow the player's car after a crash and call, step up or stand down the help it needs. */
 function stepWreckWatch(dt) {
+  watchOwnCar();
   if (viewer || drill || (pitMgr.state ?? "track") !== "track") return;
   const upY = 1 - 2 * (curr.quat[0] * curr.quat[0] + curr.quat[2] * curr.quat[2]);
-  const crippled = (((sim.partFlags?.() ?? 0) >>> 10) & 0xf) !== 0 || (sim.damage(0) ?? 0) >= 0.7; // a wheel gone, or as good as destroyed
+  const crippled = (((sim.partFlags?.() ?? 0) >>> 10) & 0xf) !== 0 || (sim.damage(0) ?? 0) >= 0.7 || carFailed; // a wheel gone, as good as destroyed, or without drive
   const what = wreckWatch.update(dt, curr.speed || 0, upY, crippled, Boolean(effects.isEngineFireActive?.()), lastThrottle > 0.1);
   if (rescue && !carGivenUp && wreckWatch.stuck > giveUpAfter(wreckWatch.overturned, wreckWatch.fire)) giveUpCar(!isLiveAiRace());
   if (!what) return;
@@ -2427,7 +2444,7 @@ let lightsOutTick = 0;
 let launchArmed = false;
 let launchReactionMs = null;
 let gridTrigger = null;
-let gridHeldBrakeDuringBuild = false;
+let startView = null, placingField = false;
 let aiJumpStartFlagged = false;
 let aiPitSpeedingCount = 0;
 let lapTopSpeedMps = 0;
@@ -2487,21 +2504,26 @@ const _engTel = {
 };
 const _tvOnboardOpts = { cornerTag: "", didCut: false, reverse: false };
 const _tvInsertOpts = { allowOnboard: true, dynamicBrakingInsert: true };
+/** The rivals of a local race drive the full physics themselves (rival-field.js). ?rivals=real or plain, for comparison. */
+const realRivals = asked.get("rivals") === "real";
 let qualifyingForRace = false;
 let lastQualifyingLapMs = null;
-const weekend = new WeekendPage({ storage: (() => { try { return localStorage; } catch { return null; } })(), circuit: trackHashHex });
+const championshipTouches = {}; // contacts of the player in this race: { driver: how many }
+// A weekend of the championship is kept apart from a single one, and belongs to its round
+const weekend = new WeekendPage({ storage: deviceStore, circuit: trackHashHex, event: championship.race?.key ?? "" });
 const isWeekend = () => raceSettings.raceFormat === "weekend";
 let raceSettings = (() => {
   try {
     const saved = JSON.parse(storageGet("sttr-race-settings") || "null");
-    if (saved && typeof saved === "object") return { ...DEFAULT_RACE_SETTINGS, ...saved };
+    if (saved && typeof saved === "object") return withBook({ ...DEFAULT_RACE_SETTINGS, ...saved });
   } catch {}
-  return { ...DEFAULT_RACE_SETTINGS };
+  return withBook({ ...DEFAULT_RACE_SETTINGS, minutes: 5, book: { style: "sport" } });
 })();
 // A weather link returns to the selected grid even if browser storage is unavailable.
 const returnPage = weatherPage(asked);
 if (returnPage) raceSettings.sessionMode = returnPage === "race" ? "ai_race" : "trial";
-const saveRaceSettings = () => storageSet("sttr-race-settings", JSON.stringify(raceSettings));
+if (championship.race) Object.assign(raceSettings, championship.settings); // the calendar decides, not the choices for a single race
+const saveRaceSettings = () => { if (!championship.race) storageSet("sttr-race-settings", JSON.stringify(raceSettings)); };
 
 // The pause selector also works with the controller's normal menu navigation.
 function nameOrderView() {
@@ -2892,6 +2914,8 @@ const aiRace = new AIRaceManager(track, {
       raceReplayRec.contact(aiRace.raceElapsedMs * 0.001, aiRace.playerLap, ev.rival?.code || "rival", ev.approachSpeed);
       _touchedAt[ev.index] = aiRace.raceElapsedMs;
       _touchedBy = ev.index;
+      const other = aiRace.cars[ev.index]?.id;
+      if (other) championshipTouches[other] = (championshipTouches[other] ?? 0) + 1;
     }
     _contactPos.set(ev.worldPos[0], ev.worldPos[1], ev.worldPos[2]);
     _contactNrm.set(ev.normal[0], ev.normal[1], ev.normal[2]);
@@ -3033,9 +3057,9 @@ async function askForRestart(ev) {
   sectorTicks = [];
   prevCpMask = 0;
   renderSectors([]);
-  launchArmed = gridHeldBrakeDuringBuild = aiJumpStartFlagged = gantryFadedForLap = false;
+  launchArmed = aiJumpStartFlagged = gantryFadedForLap = false;
   countdownLitN = 0;
-  countdownMs = countdownTotalMs = 3950 + Math.round(Math.random() * 1450);
+  countdownMs = countdownTotalMs = aiRace.start.lightsMs;
   snapCamera = true;
   raceReport.resume(at.lap);
   engineer.goOn();
@@ -3307,6 +3331,8 @@ function renderRaceTower(force = false) {
   raceTowerEl.classList.toggle("many", aiRace.cars.length > 13);
   const pName = sanitizeClientDriverName($("name").value) || "YOU";
   const rows = aiRace.getStandings(pName);
+  const forming = aiRace.phase === "formation";
+  const onGrid = aiRace.phase === "grid_lights";
   let myRow = rows[0];
   for (let i = 0; i < rows.length; i++) {
     if (rows[i].isPlayer) { myRow = rows[i]; break; }
@@ -3314,7 +3340,7 @@ function renderRaceTower(force = false) {
   if (rtPosBigEl && myRow) setText(rtPosBigEl, `P${myRow.pos}`);
   if (rtLapEl) {
     setText(rtLapEl, showQuali
-      ? "Qualifying"
+      ? "Qualifying" : forming ? "Formation" : onGrid ? "Grid"
       : `Lap ${Math.min(aiRace.playerLap, aiRace.totalLaps)} / ${aiRace.totalLaps}`);
   }
   if (rtAiTagEl && !rtAiTagEl.hidden) rtAiTagEl.hidden = true;
@@ -3345,7 +3371,7 @@ function renderRaceTower(force = false) {
   const activeFocusId = (followsField(cameraMode) && showRace && tvFocusIdx >= 0 && aiRace.cars[tvFocusIdx])
     ? aiRace.cars[tvFocusIdx].profile?.id
     : (followsField(cameraMode) && showRace && tvFocusIdx === -1 && tvManualFocusIdx === -1 ? "__player__" : null);
-  const startGridSlot = (aiRace.playerGridSlot ?? 0) + 1;
+  const startGridSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
   let orderChanged = rtListEl.children.length !== rows.length;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -3372,7 +3398,7 @@ function renderRaceTower(force = false) {
       orderChanged = true;
     }
     // A restart can draw the new grid while the previous race's rows still exist.
-    if (aiRace.phase === "grid_lights") entry.flashUntil = 0;
+    if (forming || onGrid) entry.flashUntil = 0;
     else if (r.pos !== entry.prevPos) entry.flashUntil = !force && r.pos < entry.prevPos ? now + 350 : 0;
     entry.prevPos = r.pos;
     entry.li.classList.toggle("you", !!r.isPlayer);
@@ -3398,11 +3424,12 @@ function renderRaceTower(force = false) {
       entry.tyreEl.className = `rtTyre ${comp}`;
     }
 
-    const inPit = r.isPlayer ? pitMgr.onPitAsphalt : Boolean(r.inPit), isOut = r.retired || (r.isPlayer && carGivenUp);
-    if (isOut) {
+    const inPit = r.isPlayer ? pitMgr.onPitAsphalt : Boolean(r.inPit);
+    const exit = exitBadge(r, carGivenUp);
+    if (exit) {
       entry.badgeEl.hidden = false;
-      entry.badgeEl.className = "rtBadge out";
-      entry.badgeEl.textContent = "OUT";
+      entry.badgeEl.className = "rtBadge retired";
+      setText(entry.badgeEl, exit);
     } else if (inPit) {
       entry.badgeEl.hidden = false;
       entry.badgeEl.className = "rtBadge pit";
@@ -3419,7 +3446,11 @@ function renderRaceTower(force = false) {
       entry.badgeEl.hidden = true;
     }
 
-    if (showQuali) {
+    if (forming || onGrid) {
+      setText(entry.gapEl, i === 0 && !exit ? "POLE" : "");
+      setText(entry.deltaSpan, "");
+      entry.deltaSpan.className = "rtDelta";
+    } else if (showQuali) {
       if (r.bestLapMs > 0) {
         setText(entry.gapEl, i === 0 ? fmtMs(r.bestLapMs) : `+${r.gapSec.toFixed(3)}`);
       } else {
@@ -3430,7 +3461,11 @@ function renderRaceTower(force = false) {
     } else {
       const prevGap = i > 0 ? rows[i - 1].gapSec : 0;
       const valSec = rtGapMode === "int" ? Math.max(0, r.gapSec - prevGap) : r.gapSec;
-      setText(entry.gapEl, isOut ? "\u2014" : i === 0 ? "LEAD" : `+${valSec.toFixed(1)}s`);
+      // A flying-lap estimate is meaningless while still on the grid.
+      // Wait for this car to cross the line. Mark estimates on the run
+      // to the first corner, when everyone is still accelerating.
+      const interval = r.totalDist < 0 ? "" : (r.lapsDone === 0 && !r.sectorStates[0] ? "≈" : "+") + valSec.toFixed(1) + "s";
+      setText(entry.gapEl, exit ? "\u2014" : i === 0 ? "LEAD" : interval);
 
       const gridPos = r.isPlayer ? startGridSlot : (r.gridSlot != null ? r.gridSlot + 1 : null);
       const gain = gridPos != null && !r.retired ? gridPos - r.pos : 0;
@@ -4486,11 +4521,12 @@ function onRaceFlag({ place, lapsDown, lapMs, lap, standings }) {
   const quiet = score.observe(after, rescue?.medical) || carGivenUp;
   const row = standings.find(r => r.isPlayer);
   const pending = place === 1 && row?.penaltySec > 0;
-  engineer.takeFlag(quiet || !row || row.retired || row.disqualified || row.penaltySec > 0 ? 0 : place, performance.now() * .001);
+  const short = (championship.race || weekend.racing) && distanceNotice(row, standings[0]?.lapsDone);
+  engineer.takeFlag(quiet || short || !row || row.retired || row.disqualified || row.penaltySec > 0 ? 0 : place, performance.now() * .001);
   if (!quiet) {
     if (!_crowdReact.flag) audio.trackside.event("flag", car.position);
     if (pending) audio.triggerCrowdCheer?.("finish", .72, 0, car.position);
-    else greetFinisher(place);
+    else if (!short) greetFinisher(place);
   }
   _crowdReact.flag = true;
   _crowdReact.stands.flag(aiRace.raceElapsedMs * .001);
@@ -4499,7 +4535,7 @@ function onRaceFlag({ place, lapsDown, lapMs, lap, standings }) {
   if (lapMs > 0) recordLastRaceSector(lapMs);
   flagShown = true;
   _stoodTicks = 0;
-  const banner = leftAtPlayerFlag ? "Not finished" : row?.disqualified ? "Disqualified" : pending ? "First across the line" : place === 1 && !quiet ? "You win" : `Finished P${place}`;
+  const banner = leftAtPlayerFlag ? "Not finished" : row?.disqualified ? "Disqualified" : pending ? "First across the line" : short ? "Not classified" : place === 1 && !quiet ? "You win" : `Finished P${place}`;
   showOverlay(banner, { color: victory ? "#ffd038" : "#ffffff", hideAfterMs: victory ? 5400 : 3500, inTiming: true });
   if (victory) {
     const hint = document.createElement("span");
@@ -4533,24 +4569,32 @@ function onAIRaceFinished(standings, red = false) {
   const rows = raceResultRows(standings ?? aiRace.getStandings(pName), carGivenUp, leftAtPlayerFlag);
   // The time penalties of the stewards and of the pit rules are in the classification already.
   const myRow = rows.find((r) => r.isPlayer);
+  const winnerLaps = rows[0]?.lapsDone ?? 0;
+  const classifying = !red && !!(championship.race || weekend.racing);
+  const shortfall = classifying ? distanceNotice(myRow, winnerLaps) : "";
   const penSec = myRow?.penaltySec ?? 0;
   const myPos = myRow?.pos ?? 1, out = Boolean(myRow?.retired);
   const solemn = score.observe(after, rescue?.medical) || red;
   if (myRow && !solemn) score.finish(myRow.pos === 1, out);
   if (out) setStatus("");
-  if (!solemn && !out && myRow && (!flagShown || (penSec > 0 && myPos === 1))) greetFinisher(myPos);
+  if (!solemn && !out && !shortfall && myRow && (!flagShown || (penSec > 0 && myPos === 1))) greetFinisher(myPos);
 
   // The page keeps its loaded circuit even if the rotation changes during a race.
   const seasonResult = !ranked ? null
     : season.record({ playerTeamId: aiRace.playerTeam?.id, rows, contacts: aiRace.totalContacts,
       fights: aiRace.story.playerFights(), livePeriod: liveSeasonPeriod() });
 
-  weekend.end(rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, rows[0]?.lapsDone ?? 0) })));
+  const ended = rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, winnerLaps), pos: r.pos, why: r.isPlayer && carFailed ? championship.failure.why : r.why || (r.retired && !r.disqualified ? "accident" : ""), bestLapMs: r.bestLapMs || null, hurt: r.hurt ?? 0 }));
+  weekend.end(ended);
+  const counted = championship.finish({ rows: [...ended, ...aiRace.absent.map(({ who, why, state }) => ({ id: who.id, state, pos: null, why, bestLapMs: null }))], events: [
+    ...Object.entries(championshipTouches).map(([id, n]) => ({ type: "contact", with: id, n })),
+    ...(myRow?.penaltySec > 0 ? [{ type: "penalty", with: null, n: myRow.penaltySec }] : []),
+  ] });
   const fastest = fastestFinisher(rows);
 
   const thrownOut = Boolean(myRow?.disqualified);
   const ruling = (myRow?.ruling ?? "").replace(/^Disqualified: ./, (s) => s.at(-1).toUpperCase()); // the headline says it
-  const headline = thrownOut ? "Disqualified" : out ? "Not finished" : myPos === 1 ? "You win" : `Finished P${myPos}`;
+  const headline = thrownOut ? "Disqualified" : out ? "Not finished" : shortfall ? "Not classified" : myPos === 1 ? "You win" : `Finished P${myPos}`;
   const bannerText = solemn ? "Race stopped" : headline;
 
   const report = raceReport.finish(aiRace, rows, eventKey, red, seasonResult);
@@ -4564,10 +4608,19 @@ function onAIRaceFinished(standings, red = false) {
       cdEl.classList.remove("checkered", "launch", "go");
       cdEl.style.display = "none";
     }
-    showMenu(solemn ? "Race stopped" : !out && myPos > 1 && myPos <= 3 ? `On the podium, P${myPos}` : headline,
+    const startSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
+    // A vacancy leaves the painted box empty. The starting rank counts
+    // only cars that took the start, including for places gained.
+    const box = aiRace.playerGridSlot + 1;
+    const gridNote = aiRace.absent.length && box > startSlot ? `You started P${startSlot} from box ${box}.` : "";
+    showMenu(solemn ? "Race stopped" : !out && !shortfall && myPos > 1 && myPos <= 3 ? `On the podium, P${myPos}` : headline,
       thrownOut ? ruling : out ? "Your car did not reach the flag." : red ? `The race was stopped. This is the order at that moment${ruling ? ", with the time added" : ""}. ${ruling}`.trim()
-        : [ruling || (penSec && !myRow.served ? `With ${penSec} seconds of penalties.` : ""), myRow?.served].filter(Boolean).join(" "));
-    if (launchRaceBtnEl) launchRaceBtnEl.hidden = true;
+        : [shortfall, ruling || (penSec && !myRow.served ? `The penalty added ${penSec} s.` : ""), myRow?.served, gridNote].filter(Boolean).join(" "));
+    if (launchRaceBtnEl) {
+      launchRaceBtnEl.hidden = !counted;
+      if (counted) launchRaceBtnEl.textContent = "Back to the championship";
+    }
+    $("again").hidden = counted; // the result stands
     if (watchRaceReplayEl) {
       watchRaceReplayEl.hidden = raceReplayRec.getFrameCount() < 10;
       watchRaceReplayEl.textContent = raceReplayRec.getStartTime() > 1
@@ -4575,14 +4628,18 @@ function onAIRaceFinished(standings, red = false) {
     }
     $("again").textContent = "Race again";
 
-    const startSlot = (aiRace.playerGridSlot ?? 0) + 1;
-    screens.race(careerRaceResult(myRow, startSlot), { quiet: solemn });
+    // The driver reached the flag. Keep that finish and the distance
+    // driven, without granting a podium or places gained in the order.
+    const result = careerRaceResult(myRow, startSlot);
+    if (shortfall) result.position = result.grid = null;
+    screens.race(result, { quiet: solemn });
     // Top-3 Broadcast Podium Cards (team stripe + grid delta + FL pip)
     const podiumWrap = document.createElement("div");
     podiumWrap.className = "podiumCards";
-    const top3 = rows.slice(0, 3);
-    for (let i = 0; i < top3.length; i++) {
-      const r = top3[i];
+    const notClassified = i => classifying && ended[i].state === "not classified";
+    for (let i = 0; i < Math.min(3, rows.length); i++) {
+      const r = rows[i];
+      if (notClassified(i) || r.disqualified || r.notStarted) continue;
       const card = document.createElement("div");
       card.className = `podiumCard p${i + 1}${r.isPlayer ? " you" : ""}`;
       card.style.setProperty("--team", r.hexCss || "#59e1d6");
@@ -4591,7 +4648,7 @@ function onAIRaceFinished(standings, red = false) {
       const dCls = gDelta > 0 ? "up" : gDelta < 0 ? "dn" : "";
       const dTxt = gDelta > 0 ? `▲${gDelta}` : gDelta < 0 ? `▼${-gDelta}` : "—";
       const isFl = r === fastest;
-      const gTxt = r.disqualified ? "Disqualified" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      const gTxt = r.disqualified ? "Disqualified" : r.notStarted ? "DNS" : r.retired ? "Out" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
       card.innerHTML = `<div class="pcTop"><span class="pcPos">P${r.pos}</span><span class="pcDelta ${dCls}">${dTxt}</span>${isFl ? '<span class="pcFl">Fastest lap</span>' : ""}</div><span class="pcName">${sanitizeName(r.name)}</span><span class="pcGap">${gTxt}</span>`;
       podiumWrap.appendChild(card);
     }
@@ -4612,8 +4669,9 @@ function onAIRaceFinished(standings, red = false) {
       const isFl = r === fastest;
       const bestTxt = r.bestLapMs ? fmtMs(r.bestLapMs) : "—";
       const penTag = r.penaltySec > 0 ? `<span class="penTag">+${r.penaltySec} s</span>` : "";
-      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
-      tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>P${r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
+      const nc = notClassified(i);
+      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : nc ? "Not classified" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>${nc ? "NC" : "P" + r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${nc || r.retired || r.disqualified ? "" : dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
     }
     for (const { who, why } of aiRace.absent) { // entered, but not on the grid
       tbody += `<tr><td>—</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#${(who.colorHex >>> 0).toString(16).padStart(6, "0")};margin-right:6px"></span>${sanitizeName(who.name)}</td><td>—</td><td>—</td><td style="text-align:right">Not started, ${why}</td></tr>`;
@@ -4622,8 +4680,9 @@ function onAIRaceFinished(standings, red = false) {
     tbl.innerHTML = tbody;
 
     const playerGridDelta = startSlot - myPos;
-    const gdStr = out ? "—" : playerGridDelta > 0 ? `+${playerGridDelta}` : String(playerGridDelta);
-    const gdCls = out ? "" : playerGridDelta > 0 ? "up" : playerGridDelta < 0 ? "dn" : "";
+    const showGain = !out && !thrownOut && !shortfall;
+    const gdStr = !showGain ? "—" : playerGridDelta > 0 ? `+${playerGridDelta}` : String(playerGridDelta);
+    const gdCls = !showGain ? "" : playerGridDelta > 0 ? "up" : playerGridDelta < 0 ? "dn" : "";
     const strip = document.createElement("div");
     strip.className = "raceSummaryStrip";
     const rtVal = aiJumpStartFlagged
@@ -4949,6 +5008,7 @@ function showOverlay(text, { color = "", fontSize = "", hideAfterMs = 0, head = 
   el.style.display = inTiming ? "flex" : "block";
   if (hideAfterMs) countdownHideTimer = setTimeout(() => {
     el.style.display = "none";
+    el.classList.remove("launch", "go");
     if (inTiming) startGantryWrapEl.append(el);
   }, hideAfterMs);
 }
@@ -5114,7 +5174,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   launchArmed = false;
   launchReactionMs = null;
   gridTrigger = null;
-  gridHeldBrakeDuringBuild = false;
+  startView?.show(null);
   aiJumpStartFlagged = false;
   aiPitSpeedingCount = 0;
   lapTopSpeedMps = 0;
@@ -5210,6 +5270,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   if (!drill?.mark) {
     sim.setCompound?.(1); // ranked laps: medium tyres that do not wear; real tyre life on a circuit that has it
     sim.setWear?.(rankedWear(sim));
+    sim.setDamage?.(1);
   }
   if (!drill) {
     const waterLeft = changing.active && changing.practice && freeRun && !keepAiRace ? sim.water()?.slice() : null, gone = changing.shift + ticks.length * DT_MS * 0.001;
@@ -5454,7 +5515,7 @@ function safeReset(opts) {
 const menu = $("menu"), config = $("config"), gridPause = $("gridPause");
 const lightNames = { today: "Today's light", golden: "Golden hour", midday: "Midday", hazy: "Hazy", overcast: "Overcast", wet: "Rain", night: "Night", auto: "Local time" };
 const turnsDialog = $("turnsDialog");
-const gridBlocked = () => online?.open || turnsDialog.open || $("circuits").open || config.open || menu.open || $("keysDialog").open || $("driverDialog").open || !$("practicePage").hidden || !$("board").hidden || document.activeElement === $("name");
+const gridBlocked = () => online?.open || turnsDialog.open || $("circuits").open || $("championship").open || config.open || menu.open || $("keysDialog").open || $("driverDialog").open || !$("practicePage").hidden || !$("board").hidden || document.activeElement === $("name");
 let padReady = false;
 let runId = 0;
 let replayId = 0;
@@ -5483,6 +5544,14 @@ function syncOptions() {
   const isAiTab = raceSettings.sessionMode === "ai_race" && $("board").hidden;
   document.body.classList.toggle("ai-race-mode", isAiTab && $("board").hidden);
   if ($("raceConfig")) $("raceConfig").hidden = !isAiTab;
+  const series = $("series");
+  if (isAiTab && series.textContent === "Practice") {
+    series.textContent = "Race";
+    series.dataset.localRace = "";
+  } else if (!isAiTab && series.dataset.localRace != null) {
+    if (series.textContent === "Race") series.textContent = "Practice";
+    delete series.dataset.localRace;
+  }
   const choice = weatherChoice({ wet, changing: changing.on, canChange: changeable, race: isAiTab, rankSelected, board: !$("board").hidden });
   $("surfaceTag").textContent = choice.label;
   $("btnSurface").title = choice.title;
@@ -5492,7 +5561,7 @@ function syncOptions() {
     $("btnRanked").hidden = !ranked || rotation.changed || isAiTab;
     $("drive").childNodes[0].nodeValue = !isAiTab
       ? rankSelected ? "Drive ranked" : $("board").hidden ? "Drive" : "Drive this circuit"
-      : isWeekend() ? weekend.label : (raceSettings.raceFormat === "qualify_race" ? "Start qualifying" : "Start race");
+      : isWeekend() ? weekend.label : (raceSettings.raceFormat === "qualify_race" ? "Qualify" : "Start race");
   }
   $("gridBest").textContent = bestMs == null ? "—" : fmtMs(bestMs);
   $("pbLine").classList.toggle("none", bestMs == null);
@@ -5533,15 +5602,12 @@ function syncRaceConfigUI() {
       b.setAttribute("aria-pressed", String(b.dataset.val === String(val)));
     }
   };
-  setPills("rcFormat", raceSettings.raceFormat);
-  setPills("rcPlacement", raceSettings.placementMode);
+  const lapM = aiRace.geom.totalLen, lapMs = aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet);
+  if (!championship.race) applyBook(raceSettings, { lapMs, lapM });
   setPills("rcSkill", raceSettings.skillMode);
   setPills("rcAggression", raceSettings.aggressionPreset);
   setPills("rcGridSize", raceSettings.gridSize);
-  syncRaceSetup(raceSettings, { lapM: aiRace.geom.totalLen, lapMs: aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet), wet });
-  setPills("rcOrder", raceSettings.gridOrder);
-  setPills("rcStewards", raceSettings.stewards ?? "auto");
-  const slotRow = $("rcPlacementRow");
+  syncRulebook(raceSettings, { laps: syncRaceSetup(raceSettings, { lapM, lapMs, wet }), wet });
   const isStraight = raceSettings.raceFormat === "straight";
   const weekendLine = $("rcWeekend");
   if (weekendLine) {
@@ -5549,7 +5615,6 @@ function syncRaceConfigUI() {
     $("rcWeekendNote").textContent = !weekend.now ? "Knock-out qualifying, then the race. You can stop after every session." : weekend.ready ? "Qualifying is over. The race is next." : `${weekend.label} is next.`;
     $("rcWeekendNew").hidden = !weekend.now;
   }
-  if (slotRow) slotRow.hidden = !isStraight;
   const slotPickRow = $("rcSlotRow");
   const slotPills = $("rcSlotPills");
   const maxS = Number(raceSettings.gridSize) || 6;
@@ -5563,16 +5628,6 @@ function syncRaceConfigUI() {
       btn.setAttribute("aria-pressed", String(n === Number(raceSettings.chosenSlot)));
     }
   }
-  const moreSummaryEl = $("rcMoreSummary");
-  if (moreSummaryEl) {
-    const startLbl = !isStraight
-      ? "Qualify"
-      : raceSettings.placementMode === "choose"
-        ? `P${raceSettings.chosenSlot}`
-        : "Random";
-    const styleLbl = { realistic: "Mixed", clean: "Clean", balanced: "Balanced", aggressive: "Hard" }[raceSettings.aggressionPreset] || "Mixed";
-    moreSummaryEl.textContent = `${startLbl} · ${styleLbl}`;
-  }
   syncOptions();
 }
 /** The settings of the next race, without the rivals who are still hurt. Qualifying and race need the same field. */
@@ -5581,9 +5636,9 @@ function startAIQualifying() {
   if (!qualifyingForRace) return;
   if (isWeekend() && weekend.ready) { qualifyingForRace = false; return; } // nothing left to qualify for
   if (isWeekend() && !weekend.now) { // a new one: these people, this weekend
-    const settings = { ...raceSetup(), seed: Math.floor(Math.random() * 2 ** 32), qualiFormat: "one" };
+    const settings = { ...raceSetup(), seed: championship.race?.seed ?? Math.floor(Math.random() * 2 ** 32), qualiFormat: "one" };
     aiRace.startQualifying(null, settings, { wet, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs });
-    weekend.begin({ field: aiRace._qualiField.rivals, basePace: aiRace._qualiField.basePace, settings, seed: settings.seed, bestMs: wet ? null : bestMs });
+    weekend.begin({ field: aiRace._qualiField.rivals, basePace: aiRace._qualiField.basePace, settings, seed: settings.seed, bestMs: wet ? null : bestMs, penalties: championship.race?.penalties });
   }
   aiRace.startQualifying?.(null, isWeekend() ? weekend.now.settings : raceSetup(), { wet, playerTeamId: activeTeamLivery.id, round: isWeekend() ? weekend.round : null });
   const notice = syncGoals(aiRace.cars);
@@ -5612,7 +5667,7 @@ async function keepPausedRace() {
   if (menu.open && !frozen && !$("response").textContent) $("response").textContent = "Your race is saved. You can close this page and go on later.";
 }
 const keptWay = async (kept) => {
-  const here = { key: eventKey, today: globalThis.apexCircuit?.trackHash ?? (pastCircuit ? "" : trackHashHex), past: await archive.index(), own: await ownCircuits.list() };
+  const here = { key: eventKey, today: globalThis.apexCircuit?.trackHash ?? (pastCircuit ? "" : trackHashHex), past: [...await archive.index(), ...await archive.championship()], own: await ownCircuits.list() };
   const turned = /-changing$/, plain = (key) => key.replace(turned, "");
   if (kept.page.key === eventKey) return wayOn(kept, here);
   if (!turned.test(kept.page.key)) {
@@ -5664,6 +5719,7 @@ function putRaceBack(kept) {
   if (!wet) for (const wheel of wheelMeshes) wheel.userData.setCompound?.(TYRE_LOOK[page.compound] ?? "soft");
   pitMgr.setNextCompound(page.next);
   countdownMs = 0;
+  aiRace.start.restart("racing");
   ambience.userData.setStartLights?.(0, false);
   syncStartGantry(0, true, true);
   fadeStartGantryForLap();
@@ -5672,10 +5728,50 @@ function putRaceBack(kept) {
   showMenu("Race restored", `Lap ${aiRace.playerLap} of ${aiRace.totalLaps}. Choose Resume to drive on.`);
 }
 
+function endFormation(m, skip = false) {
+  // A quick skip can interrupt the call to follow the safety car.
+  // Stop that instruction before the grid lights or green take over.
+  engineer.cancelSpeech();
+  hideRaceRadio();
+  startView.show(null);
+  if (skip) {
+    m.lights(sim, true);
+    startCarSetup();
+    prev = curr = gridState(sim);
+    snapCamera = true;
+  }
+  acc = 0;
+  lapWatch.reset();
+  lastOffTrack = lapLimits = false;
+  gantryFadedForLap = false;
+  if (m.stage === "lights") {
+    countdownMs = countdownTotalMs = m.lightsMs;
+    countdownLitN = 0;
+    // The spoken call can run over the lights. Its duplicate subtitle
+    // would cover the live WAIT signal on narrow screens.
+    aiRace.onRadio?.("Watch the lights.", "engineer");
+    hideRaceRadio();
+    return;
+  }
+  // Keep the moving car, tyres and controls. Only the race clock starts.
+  audio.playStartLight?.(5, true);
+  audio.trackside.event("start", car.position);
+  ambience.userData.setStartLights?.(0, false);
+  crowdLife?.notify?.("lights_out");
+  aiRace.onRadio?.("Green. Stay off the inside until the line.", "engineer");
+  // Fade on the same simulation clock as a standing start. A wall
+  // timer alone can run after the first frame that displays the gap.
+  showOverlay("Green", { color: "var(--good)" });
+  $("countdown").classList.add("launch", "go");
+  gantryFadedForLap = false;
+  countdownHideTimer = setTimeout(fadeStartGantryForLap, 1150);
+  goLightUntil = performance.now() + 1150;
+}
+
 async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = false } = {}) {
-  const event = weekendRace || (weekend.racing && !kept) ? weekend.start() : null; // the grid of a weekend, also when it is started again
-  if (!event) weekend.racing = null;
-  if (graphicsLost || config.open || stagingGrid || balanceTest) return;
+  if (graphicsLost || config.open || stagingGrid || placingField || balanceTest) return;
+  const weekendGrid = weekendRace || (weekend.racing && !kept) ? weekend.start() : null; // the grid of a weekend, also when it is started again
+  if (!weekendGrid) weekend.racing = null;
   if (menu.open) menu.close();
   audio.start();
   setStatus("The cars are lining up…");
@@ -5697,7 +5793,7 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
     },
   };
   // Opponents are always available, even if the referee is at its daily limit.
-  const gridResp = event ? { rivals: event.rivals } : kept ? { rivals: kept.grid.rivals } : buildLocalFallbackGrid(aiGridReq);
+  const gridResp = weekendGrid ? { rivals: weekendGrid.rivals } : kept ? { rivals: kept.grid.rivals } : buildLocalFallbackGrid(aiGridReq);
   // Whoever is faster than the start screen waits for the cars that are still missing
   stagingGrid = true;
   try {
@@ -5715,9 +5811,16 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
       await new Promise((r) => setTimeout(r, 0));
     }
   } finally { stagingGrid = false; }
-  // Authentic 5-pod sequence (700 ms/pod = 3500 ms) + unpredictable 450–1900 ms lights-out hold!
-  const raceStartMs = kept ? 600_000 : 3500 + 450 + Math.round(Math.random() * 1450);
-  await resetRun({ countdownMs: raceStartMs, grid: false, keepAiRace: true });
+  // Wait for staging before starting either clock. A short rolling start
+  // also needs a few seconds of actual tyre, brake and drivetrain history.
+  placingField = true;
+  try {
+    await placeField(gridResp, kept, qualifyingLapMs, weekendGrid);
+  } finally { placingField = false; }
+}
+
+async function placeField(gridResp, kept, qualifyingLapMs, weekendGrid) {
+  await resetRun({ countdownMs: 600_000, grid: false, keepAiRace: true });
   ghost = null;
   ghostCurr = null;
   ghostPrev = null;
@@ -5736,7 +5839,9 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
   aiRace.setWet?.(wet || changing.startsWet);
   _touchedAt.fill(-1e9);
   _touchedBy = -1;
-  const setup = aiRace.setupRace(gridResp, event?.settings ?? kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: event?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
+  for (const id of Object.keys(championshipTouches)) delete championshipTouches[id];
+  carFailed = false;
+  const setup = aiRace.setupRace(gridResp, { ...(weekendGrid?.settings ?? kept?.settings ?? raceSetup()), realRivals: realRivals && !kept }, { wet: wet || changing.startsWet, grid: weekendGrid?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) , sim });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
   const firstSet = changing.startsWet ? "W" : aiRace.playerCompound;
@@ -5747,15 +5852,31 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
     pitMgr.setNextCompound(firstChoice(aiRace));
   }
   if (changing.on) startChanging(aiRace.totalLaps * (changing.startsWet ? aiRace.geom.refWetSec : aiRace.geom.refDrySec));
-  sim.setWear?.(aiRace.tyreWearRate);
-  // Place player cleanly in their staggered starting grid slot (ABI 1.7!)
-  sim.setGridPose?.(setup.playerPose.pos[0], setup.playerPose.pos[1], setup.playerPose.pos[2], setup.playerPose.yaw);
+  const m = aiRace.start;
+  const place = (kept ? null : m.begin()) ?? setup.playerPose;
+  m.follow = aiRace.settings.followStart ?? input.level === "easy";
+  sim.setGridPose?.(...place.pos, place.yaw);
+  sim.setWear?.(m.moving ? Math.min(.25, aiRace.tyreWearRate) : aiRace.tyreWearRate);
+  sim.setDamage?.(aiRace.damageShare);
   startCarSetup();
   prev = curr = gridState(sim);
+  if (m.moving) {
+    startView ??= new RaceStartView(scene, input, (start) => {
+      if (start === aiRace.start && isLiveAiRace() && running() && !placingField) endFormation(start, true);
+    });
+    $("countdown").style.display = "none";
+    syncStartGantry(0);
+    ambience.userData.setStartLights?.(0, false);
+    while (m.joining) {
+      prev = curr = m.runUp(sim, curr, 800);
+      if (m.joining) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    snapCamera = true;
+  }
   // Register AI car meshes into live PaintProbe before compile -> rich reflections & zero mid-drive WebGL hitches!
   // Compile with postFx._sceneRT + NoToneMapping (never bare ACESFilmic srgb compile which doubles shader count!)
   for (const m of aiRace._meshPool.values()) lighting.registerProbeReceivers?.(m);
-  if (aiRace.totalLaps >= SAFETY_CAR_LAPS) safetyCarView ??= new SafetyCarView(scene, { applyWorldAtmosphere });
+  if (aiRace.totalLaps >= SAFETY_CAR_LAPS || m.rolling) safetyCarView ??= new SafetyCarView(scene, { applyWorldAtmosphere });
   await buildShaders([...aiRace._meshPool.values(), ...(safetyCarView ? [safetyCarView.mesh] : [])], undefined, "rest"); // what only a parked car shows is for photo mode
   $("lapLabel").textContent = "Race";
   $("again").textContent = "Restart race";
@@ -5770,6 +5891,13 @@ async function startAIRace({ qualifyingLapMs = null, kept = null, weekendRace = 
   syncTimingBottom?.();
   renderRaceTower(true);
   if (kept) return putRaceBack(kept);
+  countdownMs = countdownTotalMs = m.moving ? 0 : m.lightsMs;
+  if (m.moving) {
+    aiRace.onRadio?.(m.rolling ? "Hold your row. No passing before green." :
+      "Formation lap. Hold position and return to your box.", "engineer");
+    setStatus(goalNotice || "", goalNotice ? "bad" : "ok");
+    return;
+  }
   const briefing = gridBriefing(setup.playerGridPos);
   const gridCallout = briefing?.text || aiRace.getGridRadioCallout?.(setup.playerGridPos)
     || `Alright, starting P${setup.playerGridPos} on the grid — keep your eye on the lights and get a clean launch.`;
@@ -5886,7 +6014,7 @@ function syncSoundScene(scene = soundScene(), isFinish = false) {
   let cue = score.cue(scene, after, rescue?.medical, carGivenUp, countingDown, isFinish, cinema);
   if (!started && (cue === "menu" || cue === "pause")) {
     if (turnsDialog.open) cue = "briefing";
-    else if ($("circuits").open) cue = "circuits";
+    else if ($("circuits").open || $("championship").open) cue = "circuits";
     else if (config.open) cue = "setup";
     else cue = "menu";
   }
@@ -5915,7 +6043,7 @@ function holdSession() {
 function releaseSession() {
   // A dialog's close event can arrive after the next dialog has opened.
   // Never re-arm steering torque or advance the car underneath a pause.
-  if (config.open || menu.open || restartPage.open || gridPause.open || turnsDialog.open || $("circuits").open || $("fault").open) return;
+  if (config.open || menu.open || restartPage.open || gridPause.open || turnsDialog.open || $("circuits").open || $("championship").open || $("fault").open) return;
   if (online?.race?.practice) online.race.resume();
   hold = false;
   last = performance.now();
@@ -6042,24 +6170,6 @@ $("boardTab").onclick = () => { boardView(true); void refreshBoard(); };
 $("trialTab").onclick = () => selectSessionMode("trial");
 $("raceTab")?.addEventListener("click", () => selectSessionMode("ai_race"));
 $("rcWeekendNew")?.addEventListener("click", () => { weekend.drop(); syncRaceConfigUI(); syncOptions(); });
-if ($("rcFormat")) {
-  $("rcFormat").addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings.raceFormat = btn.dataset.val;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
-if ($("rcPlacement")) {
-  $("rcPlacement").addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings.placementMode = btn.dataset.val;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
 if ($("rcSlotPills")) {
   $("rcSlotPills").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");
@@ -6075,15 +6185,6 @@ if ($("rcSkill")) {
     if (!btn) return;
     raceSettings.skillMode = btn.dataset.val;
     raceSettings.level = LEVELS.find((l) => l.id === btn.dataset.val)?.at ?? null;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
-for (const [id, key] of [["rcOrder", "gridOrder"], ["rcStewards", "stewards"]]) {
-  $(id)?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings[key] = btn.dataset.val === "auto" ? null : btn.dataset.val;
     saveRaceSettings();
     syncRaceConfigUI();
   });
@@ -6106,7 +6207,8 @@ if ($("rcGridSize")) {
     syncRaceConfigUI();
   });
 }
-wireRaceSetup(raceSettings, () => { saveRaceSettings(); syncRaceConfigUI(); });
+wireRaceSetup(raceSettings, () => { syncRaceConfigUI(); saveRaceSettings(); });
+wireRulebook(raceSettings, { changed: () => { syncRaceConfigUI(); saveRaceSettings(); }, career: () => void championship.open() });
 if ($("rcGearQuick")) {
   $("rcGearQuick").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");
@@ -6116,6 +6218,7 @@ if ($("rcGearQuick")) {
 }
 if (launchRaceBtnEl) {
   launchRaceBtnEl.addEventListener("click", () => {
+    if (championship.done) { if (menu.open) menu.close(); leaveTrack(); void championship.open(); return; }
     if (isWeekend() && weekend.qualifying) { // the next round
       if (menu.open) menu.close();
       qualifyingForRace = true;
@@ -6698,7 +6801,7 @@ $("resetSeatErgo")?.addEventListener("click", () => setSeatErgo({ seatY: 0, seat
 const seat = storageGet("sttr-seat");
 if (CAMERA_SEATS.includes(seat)) cameraMode = seat;
 document.body.dataset.cam = cameraMode;
-setLight(storageGet(LIGHT_KEPT()));
+setLight(championship.race ? championship.light : storageGet(LIGHT_KEPT()));
 function changeWeather(rain, page) {
   location.assign(weatherLink(location.href, page, rain));
 }
@@ -6722,7 +6825,7 @@ const guide = describeTrack(track, trackHash, practice);
 const sessionContext = [...$("trackName").children].map(node => node.textContent).join(" ") +
   "  ·  " + (wet ? "Wet" : turning ? "Changing" : "Dry") + "  ·  " + $("distance").textContent;
 const aids = guide.turns.length > 0;
-if (pastCircuit) $("series").textContent = pastCircuit.own ? "Your circuit, not ranked" : "Past circuit, not ranked";
+if (pastCircuit) $("series").textContent = championship.race ? `Championship, round ${championship.race.round}` : pastCircuit.own ? "Your circuit, not ranked" : pastCircuit.series ? "Championship circuit, not ranked" : "Past circuit, not ranked";
 else if (wet || turning) $("series").textContent = (wet ? "Rain" : "Changing weather") + " · unranked · no season points";
 if (wet || turning) $("practiceTag").textContent = (wet ? "Rain" : "Changing weather") + " · unranked";
 const cueAt = aids ? cornerPlan(track, guide, wet) : null;
@@ -6734,6 +6837,11 @@ $("cueSetting").hidden = !cueAt;
 $("drivingLine").checked = aids;
 sessionPreferences(input);
 boardView(!$("board").hidden);
+championship.attach($("championship"), { name: () => sanitizeClientDriverName($("name").value), onready: () => selectSessionMode("ai_race") });
+$("champTab").onclick = () => void championship.open();
+$("championship").addEventListener("close", releaseSession);
+if (championship.race) document.body.classList.add("championship");
+else if (asked.get("championship")) void championship.open(); // its race is over, or belongs elsewhere
 $("closeCircuits").onclick = () => $("circuits").close();
 $("circuits").addEventListener("close", releaseSession);
 /** A line for a circuit of the past or from a file: everything in it is set as text. */
@@ -9884,7 +9992,7 @@ function raceFlags(flags, raw) {
 }
 /** Step physics by dtMs of wall time. Apart from the frame, so that tests can step it when frames are throttled. */
 function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
-  if (graphicsLost || viewer || raceReplayViewer || preparing || !started || !running()) return;
+  if (placingField || graphicsLost || viewer || raceReplayViewer || preparing || !started || !running()) return;
   const match = online?.race;
   if (match && match.phase !== "lights" && match.phase !== "live") return;
   if (countdownMs > 0) {
@@ -9927,10 +10035,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       const dtS = Math.min(0.05, dtMs * 0.001);
       const revTarget = Math.min(7350, 950 + raw.throttle * 6810) + (raw.throttle > 0.72 ? Math.sin(performance.now() * 0.055) * 140 : 0);
       gridLaunchRpm += (revTarget - gridLaunchRpm) * Math.min(1, dtS * (revTarget > gridLaunchRpm ? 9.5 : 5.5));
-      // The game holds the clutch on the grid, so the gas alone only raises the revs: no offence. Who holds the car on the
-      // brake himself and lets go of it on the gas while the lights are on has jumped the start.
-      if (holdingClutch) gridHeldBrakeDuringBuild = true;
-      else if (lit >= 3 && gridHeldBrakeDuringBuild && raw.throttle > 0.35) aiJumpStartFlagged = true;
+      if (aiRace.start.brakeReleased(raw, lit)) aiJumpStartFlagged = true;
       aiRace.stepPhysics(dtS, sim, curr, false, lit);
     } else if (!drill) {
       lastThrottle = raw.throttle;
@@ -9954,7 +10059,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (countdownMs > 0) {
       currentCountdownLit = lit;
       cdEl.classList.remove("go");
-      cdEl.textContent = !isLiveAiRace() ? "Get ready" : lit < 5 ? "Wait" : "Ready";
+      setText(cdEl, isLiveAiRace() ? launchCue(input, raw, false) : "Get ready");
       ambience.userData.setStartLights?.(lit, false);
       syncStartGantry(lit, false, true);
       if (lit !== countdownLitN) {
@@ -9966,7 +10071,7 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     } else {
       currentCountdownLit = 0;
       cdEl.classList.add("go");
-      cdEl.textContent = isLiveAiRace() ? "Lights out" : "Go";
+      cdEl.textContent = isLiveAiRace() ? launchCue(input, raw, true) : "Go";
       const launchInWindow = gridLaunchRpm >= 4200 && gridLaunchRpm <= 5600;
       const launchQuality = !isLiveAiRace() && !holdingClutch ? 1.0
         : launchInWindow ? 1.25
@@ -9978,6 +10083,10 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         gridTrigger = launchTrigger(lastThrottle, lastBrake, lastHandbrake);
       }
       if (isLiveAiRace()) {
+        if (aiRace.start?.you) {
+          engineer.cancelSpeech();
+          hideRaceRadio();
+        }
         aiRace.goGreen();
         if (aiJumpStartFlagged) {
           aiRace.stewards.add(aiRace, { reason: "jump_start", what: "Jump start", seconds: 5 });
@@ -10168,7 +10277,8 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
   const ticksBefore = ticks.length;
   while (acc >= DT_MS) {
     acc -= DT_MS;
-    if (!match && !drill && ticks.length === 0) {
+    const forming = !match && isLiveAiRace() && aiRace.start?.moving;
+    if (!forming && !match && !drill && ticks.length === 0) {
       const activeSession = rankThisRun && !runChanged ? sessionMgr.snapshotForLap() : null;
       if (rankThisRun && !activeSession) {
         rankThisRun = false;
@@ -10192,36 +10302,47 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       raw = input.sample(DT_MS / 1000, curr, frameEndMs - acc);
     }
     if (drill?.mark) easeSteering(drill.mark, raw, ticks.length);
+    if (forming) {
+      const m = aiRace.start, driver = m.controls(DT_MS * .001, sim, curr, m.follow ? null : raw);
+      if (m.follow) { driver.source = raw.source; raw = driver; }
+    }
     lastPreLimThrottle = raw.throttle;
-    if (!match && !drill && pitMgr.pitLane) {
+    if (!forming && !match && !drill && pitMgr.pitLane) {
       pitMgr.setServiceEnabled(pitServiceAllowed());
       pitMgr.setLocalCarAhead(isLiveAiRace() ? aiRace.pitCarAhead() : null, sim.wet);
       pitMgr.filterInputs(raw, curr.speed);
     }
+    if (carFailed) raw.throttle = 0; // whatever has broken, nothing drives the wheels any more
     if (!match && (after.out.cut || carGivenUp)) letGo(raw); // recorded like any other input, so the referee sees the same lap
     lastThrottle = raw.throttle;
     lastBrake = raw.brake;
     lastHandbrake = !!raw.handbrake;
     lastInputSource = raw.source ?? "keyboard";
     const q = match ? match.world.inputs[match.seat] : quantize(raw,command);
-    if (isLiveAiRace()) q.flags = raceFlags(q.flags, raw);
+    if (forming) q.flags = aiRace.start.follow ? raw.flags : q.flags & 7;
+    else if (isLiveAiRace()) q.flags = raceFlags(q.flags, raw);
     _boostHeld = match ? (q.flags & FLAG.BOOST) !== 0 : Boolean(raw.boost);
     lastSteer = q.steer / 32767;
     const status = match ? match.world.status[match.seat] : sim.step(q.steer, q.throttle, q.brake, q.flags);
     const wasOff = lastOffTrack;
     lastOffTrack = (status & STATUS.OFF_TRACK) !== 0;
-    if (lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
-    if (status & STATUS.LIMITS && !drill) lapLimits = true; // the kernel counts excursions, and the referee counts with the same kernel
-    ticks.push(q);
-    if (!match && !drill) behavior.recordTick(raw.source ?? "keyboard", raw.padTs ?? 0, q.steer);
+    if (!forming && lastOffTrack && !wasOff && offTrackAt.length < 40) offTrackAt.push(curr.lapProgress);
+    if (!forming && status & STATUS.LIMITS && !drill) lapLimits = true; // the kernel counts excursions, and the referee counts with the same kernel
+    if (!forming) ticks.push(q);
+    if (!forming && !match && !drill) behavior.recordTick(raw.source ?? "keyboard", raw.padTs ?? 0, q.steer);
     prev = curr;
     curr = match ? match.world.states[match.seat] : sim.state();
     audioRotors.observe(curr, sim, q, DT_MS * .001, (sim.wet ?? wet) ? 1 : 0, runCar?.bias ?? 0);
-    const told = match || drill ? null : lapWatch.step(sim, status, curr);
+    const told = match || drill || forming ? null : lapWatch.step(sim, status, curr);
     if (told) tellLap(told);
-    if (curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
-    if (launchArmed && !drill) {
-      if (isLiveAiRace() && aiRace.phase === "racing") raceReport.start.step(sim, curr, q);
+    if (!forming && curr.speed > lapTopSpeedMps) lapTopSpeedMps = curr.speed;
+    if (!forming && launchArmed && !drill) {
+      if (isLiveAiRace() && aiRace.phase === "racing") {
+        raceReport.start.step(sim, curr, q);
+        if (!gantryFadedForLap && launchReactionMs == null && reacted(gridTrigger, raw)) {
+          setText($("countdown"), launchCue(input, raw, true));
+        }
+      }
       observeLaunch(raw, curr.speed);
     }
     // 400 Hz peak-captured kerb/slip/bumpstop subtick accumulation (kernel wheel order: 0=FR, 1=FL, 2=RR, 3=RL)
@@ -10256,12 +10377,16 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
         : 0;
       _ffbHints.frontLock = frontLock;
     }
-    if (!match && !drill && pitMgr.pitLane) {
+    if (!forming && !match && !drill && pitMgr.pitLane) {
       const fastLaneBlocked = isLiveAiRace() ? aiRace.isPitFastLaneBlocked(pitMgr.along) : false;
       pitMgr.step(DT_MS / 1000, curr, sim, fastLaneBlocked, plannedPitCompound());
     }
-    if (changing.active && !drill) changing.step(sim, curr.tick, { race: isLiveAiRace() && aiRace.phase === "racing" ? aiRace : null, fitted: _playerActiveCompound, canStop: pitMgr.state === "track", say: tellWeather });
-    if (isLiveAiRace()) {
+    if (changing.active && !drill) changing.step(sim, curr.tick, {
+      race: isLiveAiRace() && aiRace.phase === "racing" ? aiRace : null, fitted: _playerActiveCompound,
+      canStop: !forming && pitMgr.state === "track", say: forming ? null : tellWeather,
+    });
+    if (forming) aiRace.start.step(DT_MS * .001, sim, curr);
+    else if (isLiveAiRace()) {
       raceReplayRec.stepWheels(curr);
       aiRace.setPlayerDrs(sim.drsOpen() > .5);
       aiRace.stepPhysics(DT_MS / 1000, sim, curr, lastOffTrack, 0);
@@ -10307,6 +10432,11 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
       _ffbShiftDir = 0;
       ffb.livingRoad = livingRoad; ffb.ground(sim, roadSample.loads);
       ffb.sample(rackNm * fade * handover, DT_MS / 1000, _ffbHints);
+    }
+    if (forming) {
+      if (aiRace.start.moving) continue;
+      endFormation(aiRace.start);
+      break;
     }
     const isLapDone = (status & STATUS.LAP_COMPLETE) !== 0;
     const refPedal = (!drill && !isLiveAiRace() && ghost && ((ticks.length % 4 === 0) || isLapDone))
@@ -10372,7 +10502,8 @@ function advance(dtMs, frameEndMs = Infinity, betweenFrames = false) {
     if (isLiveAiRace()) {
       captureRaceWorld();
       // The cooldown is untimed. Keep recovery live without awarding new sectors.
-      if (aiRace.phase === "racing" && (curr.checkpoints & ~prevCpMask)) {
+      if (aiRace.phase === "racing" &&
+          newRaceGate(aiRace.playerTotalDist, curr.checkpoints, prevCpMask, sectorTicks.length)) {
         const relTick = Math.max(1, ticks.length - raceLapStartTicks);
         sectorTicks.push(relTick);
         prevCpMask = curr.checkpoints;
@@ -11288,7 +11419,8 @@ function renderFrame(now) {
 let justLooking = false; // a frame that only finds out what will be seen
 function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, lastSteer, lastOffTrack, started) {
   if (referenceLine) {
-    referenceLine.visible = !viewer && !_hurtShown && !carGivenUp && drivingLineEl.checked;
+    referenceLine.visible = !viewer && !_hurtShown && !carGivenUp && drivingLineEl.checked &&
+      !(isLiveAiRace() && aiRace.start?.moving);
     if (referenceLine.visible) referenceLine.userData.showAhead(curr.lapProgress);
   }
   const drivingPit = online?.race?.rollback?.world.pits?.[online.race.seat] ?? pitMgr;
@@ -12413,7 +12545,8 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       effects.emitEngineSmoke(_smokeAt.set(c.shown[0] - Math.sin(c.yaw) * 1.7, c.shown[1] + 0.6, c.shown[2] - Math.cos(c.yaw) * 1.7), c.v > 3 ? 1 : 0.25);
     }
   }
-  safetyCarView?.update(dtSec, aiFrame && !viewer ? aiRace.sc : null, aiRace.sc.on ? aiRace.safetyCarAt() : null, lighting.conditionKey === "night" ? 1 : 0);
+  startView?.show(aiFrame && !viewer && !placingField && !idle && !photo.active && running() ? aiRace.start : null);
+  safetyCarView?.update(dtSec, aiFrame && !viewer ? aiRace.sc : null, aiRace.sc.on || aiRace.sc.departing ? aiRace.safetyCarAt() : null, lighting.conditionKey === "night" ? 1 : 0);
   // Stamp exact world (x, y, z) coordinates onto AI audio snapshots for true 3D HRTF PannerNode positioning (zero GC)
   if (aiFrame?.nearestAudio?.length && aiRace.cars.length) {
     const na = aiFrame.nearestAudio;
@@ -12505,6 +12638,10 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
       for (let bi = 0; bi < boardEntries.length; bi++) {
         if (boardEntries[bi].pubkey === myKeyHex) { pRank = bi + 1; break; }
       }
+    }
+    // A time-trial record is not this driver's place on the starting grid.
+    if (isLiveAiRace() && !viewer && !netField) {
+      for (const row of _infoBoardState.standings) if (row.isPlayer) { pRank = row.pos; break; }
     }
     _infoBoardState.playerRank = pRank;
     _infoBoardState.timeSec = timeSec;
@@ -13754,7 +13891,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   if (!viewer && isLiveAiRace()) {
     let battleTxt = "";
     let battleCls = "";
-    const racing = started && !frozen && countdownMs <= 0 && aiRace.phase === "racing";
+    const racing = started && !frozen && countdownMs <= 0 && gantryFadedForLap && now > goLightUntil && aiRace.phase === "racing";
     const look = !racing || now - _lastGapMs >= 200; // five times a second: nobody reads faster
     if (racing && look) {
       _lastGapMs = now;

@@ -300,6 +300,61 @@ static uint64_t player( uint32_t others, uint32_t marks, int rain )
 	return state_hash();
 }
 
+// Four cars, the player last because its reset lays the road again.
+static void back( int grid )
+{
+	for ( uint32_t i = 4u; i-- > 0u; )
+	{
+		sim_select_car( i );
+		if ( grid )
+		{
+			place( i );
+		}
+		else
+		{
+			sim_reset();
+		}
+	}
+}
+
+static void ride( uint64_t first[4], uint64_t last[4] )
+{
+	for ( uint32_t t = 0; t < 2000u; ++t )
+	{
+		Input batch[3] = { g_in[1][t], g_in[2][t], g_in[3][t] };
+		sim_cars_step( (sim_ptr_t)batch, 3u );
+		step( &g_in[0][t] );
+		for ( uint32_t i = 4u; ( t == 0u || t == 1999u ) && i-- > 0u; )
+		{
+			sim_select_car( i );
+			( t == 0u ? first : last )[i] = i == 0u ? state_hash() : car_hash();
+		}
+	}
+}
+
+static void again( void )
+{
+	printf( "5. after a reset every car drives as after a load\n" );
+	for ( int rain = 0; rain < 2; ++rain )
+	{
+		for ( int grid = 0; grid < 2; ++grid )
+		{
+			uint64_t a[2][4], b[2][4];
+			session( ALL, rain );
+			CHECK( sim_cars_create( 4u ) == 4, "four cars" );
+			back( grid );
+			ride( a[0], a[1] );
+			back( grid );
+			ride( b[0], b[1] );
+			for ( uint32_t i = 0; i < 4u; ++i )
+			{
+				CHECK( a[0][i] == b[0][i] && a[1][i] == b[1][i], "car %u, %s, %s: %s tick", i, rain ? "rain" : "dry",
+					   grid ? "put on the grid" : "reset", a[0][i] != b[0][i] ? "from the first" : "by the last" );
+			}
+		}
+	}
+}
+
 static void one_at_a_time( void )
 {
 	printf( "4. a reset, a hit and a pit stop touch one car alone\n" );
@@ -377,6 +432,7 @@ int main( void )
 	}
 	together( ALL, 0, 1u ); // in the order of their numbers
 	one_at_a_time();
+	again();
 	printf( "%d checks, %d failed\n", g_checks, g_fail );
 	return g_fail != 0;
 }

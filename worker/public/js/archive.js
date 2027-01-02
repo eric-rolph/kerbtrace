@@ -6,7 +6,9 @@ import { unpacked } from "./packed.js";
 import { WORLD_LAYOUT_VERSION } from "./world-colliders.js";
 
 const FOLDER = "/archive/";
-let list = null;
+// The permanent circuits of the championship lie beside them and open the same way (tools/championship_circuits.mjs)
+const SERIES = "/championship/";
+let list = null, series = null;
 
 async function json(url, get) {
   const r = await get(url);
@@ -25,6 +27,12 @@ export const archive = {
     try { return await list; } catch { list = null; return []; }
   },
 
+  /** The circuits of the championship in the order of its calendar: { id, name, character, venue, lengthM, turns, outline, rainShare, drivable }. */
+  async championship({ get = (url) => fetch(url) } = {}) {
+    series ??= json(`${SERIES}index.json`, get).then((a) => (Array.isArray(a?.circuits) ? a.circuits : []));
+    try { return await series; } catch { series = null; return []; }
+  },
+
   /**
    * One circuit: { ...its line in the index, standings: [{ rank, ms, medal }], times, trackBuffer, ghosts, sameCar }.
    * `sim` is the kernel this page runs. With another one the old inputs drive elsewhere: no ghosts then, and the times
@@ -33,7 +41,7 @@ export const archive = {
    */
   async open(id, { sim = "", layout = WORLD_LAYOUT_VERSION, get = (url) => fetch(url) } = {}) {
     if (!/^[0-9a-f]{16}$/.test(id)) throw new Error("No such circuit");
-    const line = (await this.index({ get })).find((c) => c.id === id), base = `${FOLDER}${id}/`;
+    const old = (await this.index({ get })).find((c) => c.id === id), line = old ?? (await this.championship({ get })).find((c) => c.id === id), base = `${old ? FOLDER : SERIES}${id}/`;
     if (!line) throw new Error("This circuit is not in the archive");
     const meta = await json(`${base}meta.json`, get), sameCar = meta.sim === sim;
     const sameWorld = (meta.layout ?? 2) === layout; // nothing was written down about it until layout 3
@@ -59,5 +67,5 @@ export const archive = {
   },
 
   /** For tests. */
-  forget() { list = null; },
+  forget() { list = series = null; },
 };

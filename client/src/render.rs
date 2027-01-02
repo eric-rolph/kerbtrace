@@ -2480,12 +2480,12 @@ impl RaceApp {
                 };
                 let title = match self.lap_result {
                     Some(ticks) => format!(
-                        "sttr-client [APEX]{paused_tag} — LAP {:.3}s — {gear}{:.0} km/h — cam:{seat} (C) · {light} (L) · (R) restart",
+                        "sttr-client [Kerbtrace]{paused_tag} — LAP {:.3}s — {gear}{:.0} km/h — cam:{seat} (C) · {light} (L) · (R) restart",
                         ticks as f64 * crate::game_loop::DT,
                         kmh
                     ),
                     None => format!(
-                        "sttr-client [APEX]{paused_tag} — {gear}{:.0} km/h — lap {:.0}% — cam:{seat} (C) · {light} (L) · (R) restart",
+                        "sttr-client [Kerbtrace]{paused_tag} — {gear}{:.0} km/h — lap {:.0}% — cam:{seat} (C) · {light} (L) · (R) restart",
                         kmh,
                         pose.lap_progress * 100.0
                     ),
@@ -2572,7 +2572,7 @@ impl ApplicationHandler for RaceApp {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("sttr-client [APEX]")
+            .with_title("sttr-client [Kerbtrace]")
             .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),

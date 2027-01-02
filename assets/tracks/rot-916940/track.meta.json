@@ -1,0 +1,37 @@
+{
+  "track_hash": "28f89488c01a9e92",
+  "seed": 916940,
+  "bytes": 2300964,
+  "sample_count": 2081,
+  "length_m": 5203.885096,
+  "version": 3,
+  "features": [
+    "car2",
+    "controls",
+    "driveline",
+    "life",
+    "relief",
+    "road",
+    "surface",
+    "tyre2",
+    "water"
+  ],
+  "name": "Pista Dormenza",
+  "character": "power",
+  "biome": "alpine",
+  "variant": 5,
+  "quality": 99.114,
+  "remarkable": [
+    "blind corner",
+    "changing radius",
+    "compression",
+    "fast esses",
+    "flat or not",
+    "hairpin",
+    "long corner"
+  ],
+  "signature": [
+    "decider",
+    "falling"
+  ]
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breakdowns, ENTRY_STATES, entryState, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
+import { breakdowns, distanceNotice, ENTRY_STATES, entryState, exitBadge, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
 import { AIRaceManager, buildLocalFallbackGrid } from "../public/js/ai-race.js";
 import { pickCast } from "../public/js/rival-pace.js";
 import { parseTrack } from "../public/js/track.js";
@@ -39,6 +39,10 @@ describe("entries and results", () => {
     expect(row(45, { retired: true })).toBe("classified");
     expect(row(44, { retired: true })).toBe("retired");
     expect(row(30)).toBe("not classified");
+    const nonstarter = { retired: true, notStarted: true, why: "gearbox" };
+    expect(row(0, nonstarter)).toBe("not started");
+    expect(row(0, { ...nonstarter, disqualified: true })).toBe("disqualified");
+    expect(outText(nonstarter)).toBe("Did not start, gearbox");
     expect(row(50, { disqualified: true })).toBe("disqualified");
     for (const s of [row(50), row(44, { retired: true }), row(30), "not started"]) expect(ENTRY_STATES).toContain(s);
     expect(outText({ why: "gearbox" })).toBe("Out, gearbox");
@@ -87,4 +91,29 @@ describe("a race with a gap on its grid that is driven on later", () => {
       expect(on._breaks).toEqual(M._breaks);
     }
   });
+});
+
+it("keeps an out lap distinct from a retirement, a missing start and a disqualification", () => {
+  expect(exitBadge({ outLap: true })).toBe("");
+  expect(exitBadge({ retired: true, outLap: true })).toBe("RET");
+  expect(exitBadge({ notStarted: true, retired: true })).toBe("DNS");
+  expect(exitBadge({ disqualified: true, retired: true })).toBe("DSQ");
+  expect(exitBadge({ isPlayer: true }, true)).toBe("RET");
+  expect(exitBadge({ isPlayer: false }, true)).toBe("");
+});
+
+it("explains the lap shortfall with the same threshold as the saved championship", () => {
+  expect(distanceNotice({ pos: 19, lapsDone: 6, finished: true }, 8))
+    .toBe("You completed 6 laps. You needed 7 of 8 for classification.");
+  expect(distanceNotice({ lapsDone: 1 }, 3)).toBe("You completed 1 lap. You needed 2 of 3 for classification.");
+  for (const reason of ["retired", "notStarted", "disqualified"])
+    expect(distanceNotice({ lapsDone: 6, [reason]: true }, 8)).toBe("");
+  expect(distanceNotice({ lapsDone: 7 }, 8)).toBe("");
+  expect(distanceNotice({ lapsDone: 0 }, 0)).toBe("");
+  expect(distanceNotice(null, 8)).toBe("");
+  for (let winner = 1; winner <= 80; winner++) {
+    const needed = Math.max(1, Math.floor(.9 * winner));
+    expect(entryState({ lapsDone: needed }, winner)).toBe("classified");
+    expect(distanceNotice({ lapsDone: needed - 1 }, winner)).toContain(`needed ${needed} of ${winner}`);
+  }
 });

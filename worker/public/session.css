@@ -687,7 +687,7 @@ body.ai-race-mode h1 { font-size: min(5.8vw, 8.0vh); margin: .6vh 0 1.0vh -.02em
 @media (max-width: 700px) {
   #rcLaps { flex-wrap: wrap; }
   #rcLaps button { flex: 1 1 22%; }
-  #rcPitRules button { padding-inline: 4px; }
+  #rcRules [data-rule=pits] button { padding-inline: 4px; }
   .rcNote { margin-left: 0; }
 }
 
@@ -740,6 +740,7 @@ body.ai-race-mode h1 { font-size: min(5.8vw, 8.0vh); margin: .6vh 0 1.0vh -.02em
 #rtList .rtBadge { font: 700 12px/1 var(--mono); padding: 1px 3px; border-radius: 2px; letter-spacing: .03em; flex-shrink: 0; }
 #rtList .rtBadge.fl { background: rgba(192,132,255,.24); color: var(--delta-session); border: 1px solid rgba(192,132,255,.45); }
 #rtList .rtBadge.pit { background: rgba(255,208,56,.22); color: var(--delta-off); border: 1px solid rgba(255,208,56,.42); }
+#rtList .rtBadge.retired { color: var(--muted); border: 1px solid currentColor; }
 #rtList .rtBadge.out { background: rgba(89,225,214,.18); color: var(--accent); border: 1px solid rgba(89,225,214,.40); }
 #rtList .rtGap { margin-left: auto; font-size: 12px; color: #9eb0c6; white-space: nowrap; }
 #rtList li.you .rtGap { color: #fff; }
@@ -2710,7 +2711,7 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
   #liveryPicker, #raceConfig, .rcPills { min-width:0 }
   /* Let the Rivals label wrap before Adaptive and Extreme run into their neighbours. */
   #rcSkill { flex-basis:248px }
-  #rcSkill button, #rcAggression button, #rcStewards button { flex:1 1 auto; padding-inline:3px }
+  #rcSkill button, #rcAggression button, #rcTime button, #rcEvent button { flex:1 1 auto; padding-inline:3px }
   #rcSlotPills { display:grid; grid-template-columns:repeat(4,1fr) }
   #trackName, body.ai-race-mode h1 { font-size:clamp(34px,min(6.4vw,11vh),64px); margin:6px 0 10px; line-height:.9 }
   .eyeline, #stats { min-height:0; gap:8px } #series { display:inline }
@@ -3170,4 +3171,231 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 @media (max-width:759px) and (orientation:portrait) {
   body:has(#pitMfd:not([hidden])) #map { display:none }
   #pitMfd { z-index:30 }
+}
+
+/* Race start. The target sits in the centre of the speed band. */
+#rcRules [data-rule=start] .rcPills { flex-wrap:wrap }
+#rcRules [data-rule=start] button { padding-inline:5px }
+@media (max-width:740px) {
+  /* Keep the full labels visible on a narrow phone and leave each
+     choice wide enough to hit with a thumb. */
+  #rcRules [data-rule=start] button { flex:1 0 44%; padding-inline:3px }
+}
+#startGuide[hidden] { display:none!important }
+#startGuide {
+  position:relative; grid-area:4/1; margin-top:7px; z-index:9;
+  width:min(354px,54cqw); box-sizing:border-box; padding:8px 10px; pointer-events:auto;
+  background:rgba(7,15,24,.93); color:#f9fbff; border-left:3px solid var(--formation-ink);
+  border-radius:4px; font-weight:600; --formation-ink:#80e6ff;
+}
+#startGuide.caution { --formation-ink:#ffc66d }
+.formationOrder, .formationStats, .formationButtons { display:flex; align-items:center; gap:9px }
+.formationOrder { font-size:16px; line-height:1.18 }
+#startPlace { color:var(--formation-ink); font:bold 16px/1.2 var(--mono) }
+.formationStats { margin:7px 0 8px; font:600 12px/1.2 var(--mono); color:#d2e0ea; white-space:nowrap }
+.formationStats > i { position:relative; flex:1; height:5px; background:linear-gradient(90deg,#526475 35%,#12b48a 35% 65%,#526475 65%) }
+#startNeedle { position:absolute; top:-3px; width:3px; height:11px; background:#fff }
+#startGuide button { flex:1; background:#21303f; color:#e4eff8; font-size:13px; font-weight:600; line-height:1.2; padding:6px; border:1px solid #48607a; border-radius:3px }
+#startGuide button:hover, #startGuide button:focus-visible { border-color:white }
+#startGuide button[aria-pressed=true] { color:#c0ffff; background:#123e48; border-color:#51cdd9 }
+#startGuide button[aria-pressed=true]::before { content:"✓ "; }
+@container race (max-width:760px) {
+  #startGuide { width:min(330px,76cqw); padding:6px 8px }
+  .formationOrder { font-size:14px }
+  .formationStats { margin:5px 0; font-size:11px }
+}
+@media (max-height:580px) {
+  #startGuide { margin-top:2px; width:min(305px,55cqw) }
+  #startGuide button { padding-block:4px }
+  #dockTC:has(#startGuide:not([hidden])) :is(#virtualMirror, .rrTag, .rrWave) { display:none }
+  #dockTC:has(#startGuide:not([hidden])) #raceRadio { padding:3px 7px; font-size:13px; max-width:48cqw }
+}
+#dockTC:has(#startGuide:not([hidden])) #cornerCue { display:none }
+@container race (max-width:540px) {
+  #startGuide { width:min(310px,92cqw); margin-top:3px }
+}
+#circuitChoices { display:contents }
+#startPlace { white-space:nowrap }
+#startControl { margin-top:5px; color:#e1f0ff; text-align:center; font-size:14px; line-height:1.22 }
+#startGuide.following #startControl { color:var(--formation-ink) }
+/* Replace the lamps in the same space. Do not hang the release over
+   the cars ahead or display an interval in front of it. */
+body.ai-race-active #startGantry.go { display:none }
+body.ai-race-active #race #countdown.launch:not(.go) { visibility:visible }
+body.ai-race-active #startGantryWrap:has(#countdown.launch.go) #startGantry.is-hidden { display:none }
+body.ai-race-active #race:has(#startGantryWrap:not(.faded) #countdown.launch.go) #raceRadio {
+  top:62px;
+}
+body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden,.go)) #raceRadio:not(.urgent) {
+  display:none!important;
+}
+#startGuide button { white-space:nowrap }
+#skipStart { flex:1.25 }
+/* Keep the lights above the bridge and independent of the input tutorial. */
+@media (orientation:landscape) {
+  body.ai-race-active #startGantryWrap { top:max(12px,env(safe-area-inset-top)) }
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) .battle-pill {
+    display:none!important;
+  }
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) #raceRadio {
+    top:64px;
+  }
+}
+@media (pointer:coarse), (max-height:580px) {
+  body.ai-race-active #race:has(#startGantryWrap:not(.faded) #startGantry:not(.is-hidden)) #howDrive:not(.big) {
+    display:none!important;
+  }
+  #startGuide { width:min(342px,53cqw); margin-top:3px; padding:6px 8px }
+  .formationOrder { font-size:14px }
+  #startPlace { font-size:14px }
+  #startControl { margin-top:3px; font-size:13px }
+  body.ai-race-active #startGantry { gap:8px; padding:5px 10px }
+  body.ai-race-active .gantryPod { gap:4px; padding:4px }
+  body.ai-race-active .gantryPod i { width:19px; height:19px }
+  body.ai-race-active #startGantryWrap { gap:6px }
+  #startGuide button { min-height:36px; padding:4px; font-size:12px }
+  #startGuide #skipStart { flex:1.25 }
+  #startGuide .formationButtons { gap:6px }
+  #startGuide .formationStats { margin:5px 0 }
+}
+@media (max-height:480px) and (orientation:landscape) {
+  body.ai-race-active #dockTC:has(#startGuide:not([hidden])) {
+    grid-template-rows:auto auto auto auto;
+  }
+  #dockTC:has(#startGuide:not([hidden])) #raceRadio:not(.urgent) { display:none!important }
+  body.ai-race-active #map { background:#07111baf; border-radius:8px }
+  body.ai-race-mode #liverySwatches { scrollbar-width:thin; scrollbar-color:#9cb3cb #142033; scroll-snap-type:x proximity }
+  body.ai-race-mode #liverySwatches { gap:6px }
+  body.ai-race-mode #liverySwatches > button { flex:0 0 calc(25% - 4.5px); scroll-snap-align:start }
+  body.ai-race-mode #rcStartNote { margin-top:0; font-size:13px; line-height:1.18 }
+  #startGuide { display:grid; grid-template-columns:minmax(0,1fr) 108px; column-gap:10px; width:min(394px,55cqw) }
+  #startGuide .formationOrder { grid-column:1; align-self:center }
+  #startGuide .formationStats { grid-column:1; margin:4px 0; gap:6px }
+  #startControl { grid-row:1; grid-column:1; text-align:left; align-self:center; margin:0; font-size:14px; font-weight:700 }
+  #startGuide .formationButtons { grid-column:2; grid-row:1/4; flex-direction:column; gap:4px }
+  #startGuide .formationButtons button { white-space:normal; width:100%; min-height:34px; font-size:12px; padding:3px }
+  #startGuide #skipStart { flex:1 }
+  @container race (max-width:650px) {
+    #startGuide { width:min(376px,60cqw); grid-template-columns:minmax(0,1fr) 91px; column-gap:6px }
+    #startControl, .formationOrder { font-size:12px }
+    #startGuide .formationOrder { flex-wrap:wrap; gap:2px 6px }
+  }
+  /* Each half scrolls independently. Selecting the start must not scroll
+     the track title out of the frame behind the tab strip. */
+  body.ai-race-mode #event {
+    grid-template-rows:minmax(0,1fr); overflow:clip; padding-block:8px;
+  }
+  body.ai-race-mode #event #circuitChoices {
+    display:block; overflow-y:auto; min-height:0; overscroll-behavior:contain;
+    scrollbar-width:thin;
+  }
+  body.ai-race-mode #event #raceConfig {
+    grid-row:1; max-height:100%; min-height:0;
+    overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:4px;
+    scrollbar-width:thin; padding:5px 10px; gap:3px;
+  }
+  body.ai-race-mode #raceConfig > * { flex-shrink:0 }
+  body.ai-race-mode #raceConfig .rcPills button { min-height:36px }
+  body.ai-race-active #countdown.launch { font-size:19px; letter-spacing:.055em; padding:5px 13px }
+  /* When this is a single horizontal strip, a speed of 13 in first
+     otherwise reads as 113. Keep a fixed place for each digit. */
+  body:not(.reviewing) #hud #gear {
+    text-align:center; flex:none; width:1.12em; border:1px solid currentColor;
+    font-size:24px; line-height:1.06; border-radius:4px; padding-right:2px;
+  }
+  body:not(.reviewing) #hud #speed {
+    width:3ch; text-align:right; font-variant-numeric:tabular-nums;
+  }
+  body.ai-race-mode #trackName { font-size:clamp(22px,4.1vw,33px) }
+}
+
+/* Six tabs: a shorter word where there is less room */
+#champTab span + span { display:none }
+@media (max-width:1180px) { #champTab span:first-child { display:none } #champTab span + span { display:inline } }
+@media (max-width:359px), (max-width:640px) and (max-height:359px) { #grid header nav button { font-size:13px; padding-inline:1px; min-width:0 } }
+@media (max-width:640px) and (max-height:359px) { #grid header #name { width:62px } }
+
+/* ---- The championship: one page over the start page ---- */
+#championship { position:fixed; inset:0; width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border:0; padding:clamp(14px,2.6vh,34px) var(--edge) clamp(20px,4vh,48px); overflow:auto; overscroll-behavior:contain; color:var(--ink); background:linear-gradient(115deg,#0a1019fa 0%,#0b131ef2 50%,#0b131ed6 100%) }
+body:has(#championship[open]) #grid > * { visibility:hidden }
+#championship::backdrop { background:none }
+#championship > .panelTitle { border-bottom:var(--rule); padding-bottom:12px; margin-bottom:clamp(14px,2.4vh,26px) }
+#championship h2 { margin:0; font:italic 800 clamp(34px,4vw,58px)/1 Barlow,sans-serif; text-transform:uppercase }
+#championship h3 { margin:0 0 10px; font:italic 800 26px/1.05 Barlow,sans-serif; text-transform:uppercase }
+#championship p { margin:0; line-height:1.45 }
+#championship .rcPills button { min-height:40px }
+.csLead { font-size:clamp(17px,1.35vw,21px); max-width:60ch; color:var(--muted) }
+.csNote { color:var(--muted); font-size:15px }
+.csNote.bad { color:#ffb4a6 }
+.csActions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px }
+.csActions button { min-height:44px; padding:9px 18px; border:1px solid #ffffff3d; border-radius:4px }
+.csActions .primary { background:var(--red); border-color:var(--red); color:white; font:italic 800 21px/1 Barlow,sans-serif; text-transform:uppercase; letter-spacing:.02em }
+.csActions .primary:hover { filter:brightness(1.12) }
+.csOffers { display:grid; gap:clamp(10px,1.3vw,22px); grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); margin:22px 0 }
+.csOffers .csOffer { display:block; text-align:left; padding:20px; min-height:132px; border:1px solid #ffffff2b; border-left:8px solid var(--team); border-radius:4px; background:linear-gradient(100deg,color-mix(in srgb,var(--team) 24%,#131c29),#131c29 72%) }
+.csOffers .csOffer[aria-pressed=true] { outline:2px solid white; outline-offset:-2px }
+.csOffer b { display:block; font:italic 800 27px/1.05 Barlow,sans-serif; text-transform:uppercase; margin-bottom:8px }
+.csOffer span,.csOffer small { display:block; font-weight:400; line-height:1.4 }
+.csOffer small { margin-top:10px; color:var(--muted) }
+.csChoice { display:grid; grid-template-columns:90px minmax(0,460px); align-items:center; margin:10px 0 }
+#championship .csUnder { margin:-4px 0 12px 90px }
+.csHub { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,25vw); gap:clamp(18px,2.6vw,48px); align-items:start }
+.csMain { display:grid; gap:clamp(16px,2.4vh,28px) }
+.csNext { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px; align-items:center; padding:clamp(16px,1.8vw,30px); border-radius:6px; background:linear-gradient(105deg,#1b2a3ddb,#142031db) }
+.csNext > :not(.csNextHead,.csPlan) { grid-column:1/-1; margin-top:12px }
+.csNext small { font-weight:700; color:var(--muted) }
+#championship .csNext h3 { font-size:clamp(34px,4.1vw,64px); line-height:.95; margin:6px 0 12px; overflow-wrap:anywhere }
+.csNext p { font-size:18px }
+.csNext .csNote { font-size:15px }
+.csPlan path { fill:none; stroke:currentColor; stroke-width:3.4; stroke-linejoin:round }
+.csNext .csPlan { width:clamp(110px,15vw,230px); height:clamp(110px,15vw,230px); color:white; filter:drop-shadow(0 3px 5px #0009) }
+.csReview { display:block }
+.csMessage { padding:13px 0; border-top:var(--rule) }
+.csMessage .csFrom { display:flex; margin:0 0 4px; gap:12px; justify-content:space-between; align-items:baseline }
+.csMessage b { font-size:17px }
+.csMessage small { color:var(--faint); flex:none }
+.csMessage p { color:var(--muted); max-width:66ch }
+.csMessage.open { border-top:0; margin:0 0 12px; padding:15px 18px; border-radius:5px; background:#1d3145 }
+.csMessage.open p { color:var(--ink) }
+.csSide { display:grid; gap:22px }
+.csAffairs ul { list-style:none; margin:0; padding:0 }
+.csAffairs li { display:flex; justify-content:space-between; gap:14px; padding:5px 0; font-size:15px }
+.csAffairs li b { text-align:right }
+.csAffairs li span { color:var(--muted); flex:none }
+.csAffairs .bad b { color:#ffb4a6 }
+.csAffairs .teamDot { display:inline-block; width:12px; height:12px; margin-right:10px; border-radius:50% }
+.csTables .rcPills { margin-bottom:10px }
+.csTables table { width:100% }
+.csTables .teamDot { display:inline-block; width:8px; height:8px; margin-right:9px; border-radius:50% }
+.csTables td:first-child { width:2.4em; font-family:var(--mono) }
+.csTables td:last-child { text-align:right; font-family:var(--mono); font-weight:700 }
+.csCalendar { list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(118px,1fr)); gap:10px; margin:clamp(20px,3.4vh,38px) 0 0; padding:0 }
+.csCalendar li { padding:10px 12px; border-radius:4px; background:#131c29b8; border-bottom:3px solid transparent; min-width:0 }
+.csCalendar .csPlan { width:46px; height:46px; display:block; color:#a8b6c8 }
+.csCalendar b { display:block; font-size:14px; line-height:1.2; margin-top:6px; overflow-wrap:anywhere }
+.csCalendar small { color:var(--faint) }
+.csCalendar .done { opacity:.72 }
+.csCalendar .done small { color:white; font:700 14px var(--mono) }
+.csCalendar .now { background:#22344b; border-color:var(--red) }
+.csCalendar .now .csPlan { color:white }
+.csFoot { margin-top:26px; display:flex; justify-content:flex-end }
+.csFoot button { color:var(--faint); font-size:14px; text-decoration:underline }
+.csSure { padding:16px 20px; margin-bottom:18px; border-radius:5px; background:#3b2020; border:1px solid #ff8d7e73 }
+.csSure .csActions { margin-top:10px }
+/* On the grid of a championship race the calendar has decided what a single race lets you choose */
+body.championship :is(#liveryPicker,#pickCircuit,#rcMore,#rcGoalRow,#rcWeekendNew) { display:none }
+body.championship .rcRow:has(> #rcTime, > #rcEvent, > #rcStyle),body.championship .rcInline:has(> #rcGridSize) { display:none }
+.rcRow.changed .rcLbl { color:var(--accent) }
+#rcMore .rcLbl { white-space:nowrap; font-size:12px; letter-spacing:-.01em }
+#rcReset { margin-top:8px }
+@media(max-width:900px) {
+  .csHub { grid-template-columns:1fr }
+  .csChoice { grid-template-columns:70px minmax(0,1fr) }
+}
+@media(max-width:560px) {
+  #championship { padding-inline:16px }
+  .csNext { grid-template-columns:1fr }
+  .csNext .csPlan { grid-row:1; justify-self:end; width:84px; height:84px; margin-bottom:-60px; opacity:.55 }
+  .csCalendar { grid-template-columns:repeat(auto-fill,minmax(96px,1fr)) }
+  .csActions button { flex:1 1 auto }
 }

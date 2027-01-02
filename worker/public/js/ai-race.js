@@ -3,6 +3,7 @@
 // Rivals plan their line and pace in rival-pace.js, then steer and brake a
 // two-axle car in rival-dynamics.js at the player's 400 Hz physics rate.
 
+import { RaceStart, outOfStart } from "./race-start.js";
 import * as THREE from "../vendor/three.module.js";
 import { circuitGuide, smoothedCurvature } from "./track.js";
 import { buildCar } from "./car.js";
@@ -25,8 +26,11 @@ import {
   LIFE_WORN_THROUGH, tyreCondition, tyreLoad, tyresOf,
 } from "./rival-pace.js";
 import { CAR as SPEC } from "./car-data.js";
+import { DAMAGE_SHARE } from "./rulebook.js";
 import { raceLifeFactor } from "./tyre-life.js";
 import { mediumLaps } from "./surface-map.js";
+import { hasDriveline, startPedal } from "./rival-launch.js";
+import { HOLD_RPM } from "./driveline-data.js";
 import { PART_FLAG } from "./sim.js";
 import { CAR_HALF_W, CAR_HALF_L, driveRival, rivalGear, carContact, strikeRival, barrierIndex } from "./rival-dynamics.js";
 import { ERROR, RivalField } from "./rival-field.js";
@@ -330,12 +334,18 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   gridSize: 6,                // total cars, the player with them: 4 to 22 on the setup page
   laps: 3,                    // 3 | 5 | 10 | "sprint" | "quarter" | "half" | "full" (race-length.js)
   pitRules: null,             // "free" | "gp" | "1" | "2" | "3" stops; null: the usual one of the length (pit-rules.js)
+  start: null,                 // standing, formation, short or rolling. null follows race length
+  followStart: null,           // null follows the difficulty
   startTyre: "S",             // the player's first set in a long dry race: "S" | "M" | "H"
   skillMode: "adaptive",      // "adaptive" | "rookie" | "club" | "pro" | "alien"
   aggressionPreset: "realistic", // "realistic" | "clean" | "balanced" | "aggressive"
   level: null,                // 0..100; wins over skillMode unless that is "adaptive"
   gridOrder: "pace",          // "pace" | "reversed": the slowest car in front
   stewards: null,             // "off" | "warnings" | "full"; null picks warnings for easy fields and full for the others
+  tyreWear: "matched",        // "off" | "matched" to the distance | "real"
+  damage: "real",             // "off" | "light" | "real": what a hit leaves on the cars (rulebook.js, DAMAGE_SHARE)
+  failures: true,             // cars that break down or miss the start; a championship brings its own
+  caution: "all",             // "off" | "virtual": never the real safety car, no red flag | "all"
   qualiFormat: "one",         // "one": a single lap from standstill | "laps": out-lap and timed flying laps
   realRivals: false,          // the rivals drive the full physics, each with wheel and pedals (rival-field.js). Local races only; setupRace then needs the Sim
 });
@@ -522,7 +532,8 @@ const cautionScale = (preset, raw) =>
         : clamp(raw, 0.76, 0.96);
 
 /** Choose the available drivers, falling back to team names if nobody can start. */
-function castFor(count, playerTeamId, out) {
+function castFor(count, playerTeamId, out, entrants = null) {
+  if (entrants?.length) return entrants.slice(0, count); // a championship brings its own people
   const field = pickCast(count, playerTeamId, out);
   if (field.length) return field;
   return getRivalTeamLiveries(playerTeamId).slice(0, count).map((t, i) => ({
@@ -541,7 +552,7 @@ function basePaceFor({ settings, lapMs, referenceMs }) {
 /** The field without a server: the same drivers and the same paces as worker/src/ai-race.ts. */
 export function buildLocalFallbackGrid(req = {}) {
   const base = basePaceFor({ settings: req, lapMs: req.playerProfile?.bestLapMs, referenceMs: req.playerProfile?.referenceLapMs });
-  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out);
+  const field = castFor(Math.round(clamp((req.gridSize ?? 6) - 1, 1, GRID_MAX - 1)), resolveTeamLivery(req.playerTeamId ?? DEFAULT_TEAM_ID).id, req.out, req.entrants);
   const mean = field.reduce((a, d) => a + d.pace, 0) / Math.max(1, field.length), preset = req.aggressionPreset ?? "realistic";
   return {
     source: "local-offline-fallback",
@@ -615,11 +626,28 @@ function createRivalTagSprite(code, colorHex) {
 
   const hexCss = "#" + (colorHex >>> 0).toString(16).padStart(6, "0");
   let lastLabel = "";
-  const redraw = (pos, tagCode) => {
-    const key = `${pos}|${tagCode}`;
+  const redraw = (pos, tagCode, follow = false) => {
+    const key = `${pos}|${tagCode}|${follow}`;
     if (key === lastLabel) return;
     lastLabel = key;
     ctx.clearRect(0, 0, 256, 64);
+    if (follow) {
+      ctx.fillStyle = "#93e8ff";
+      ctx.beginPath();
+      ctx.roundRect(26, 0, 204, 50, 10);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(114, 49); ctx.lineTo(142, 49); ctx.lineTo(128, 64);
+      ctx.fill();
+      ctx.fillStyle = "#061a29";
+      ctx.font = "800 36px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pos + " " + tagCode, 128, 26, 188);
+      ctx.textAlign = "start";
+      tex.needsUpdate = true;
+      return;
+    }
     ctx.fillStyle = "rgba(8, 13, 22, 0.82)";
     ctx.beginPath();
     ctx.roundRect(12, 10, 232, 44, 8);
@@ -792,6 +820,8 @@ export class AIRaceManager {
     this.playerDrsOpen = false;
     this.playerGapAheadSec = Infinity;
     this.playerCompound = "S";
+    this.tyresWear = true;
+    this.damageShare = 1;
     this.tyreWearRate = 1;      // for sim.setWear(): how much faster than real life tyres wear in this race
     this.tyreLife = false;      // a circuit whose tyres have a life: the kernel's tyre of package 7
     this.tyres = CAR.compounds; // grip and wear per compound, as rivals, engineer and pit window count them
@@ -1168,7 +1198,8 @@ export class AIRaceManager {
     }
     if (grid) this.playerGridSlot = grid.slot; // a race that is driven on (race-save.js)
 
-    this._breaks = real ? breakdowns(starters, this.totalLaps, seed).map(({ index, share, why }) => ({ index, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
+    // A championship knows whose engine is worn and says who breaks down; otherwise it is drawn
+    this._breaks = real ? (this.settings.breaks ?? breakdowns(starters, this.totalLaps, seed)).map(({ index, id, share, why }) => ({ index, id, why, at: share * this.totalLaps * this.geom.totalLen })) : [];
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
@@ -1187,10 +1218,15 @@ export class AIRaceManager {
       : this.settings.stewards ?? (this.basePace < 1 / levelFactor(30) ? "warnings" : "full"));
 
     // With only a few laps to go nobody stops and everybody is on the same tyre
+    const driveline = hasDriveline(this.track.bytes);
+    const level = levelFromSettings(this.settings) ?? 45;
+    const cautionAtStart = clamp((80-level)/65, 0, 1);
     const DRY_COMPOUNDS = this.totalLaps >= 5 ? ["S", "M", "S", "M", "H", "S", "M"] : ["S"];
     // On a circuit whose tyres have a life the race matches it to its distance (tyre-life.js); "real" is the other choice.
-    this.tyreWearRate = tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
-      : raceWearRate(this.geom, this.totalLaps);
+    this.tyresWear = this.settings.tyreWear !== "off";
+    this.tyreWearRate = !this.tyresWear ? 0 : tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
+      : this.settings.tyreWear === "real" ? 1 : raceWearRate(this.geom, this.totalLaps);
+    this.damageShare = DAMAGE_SHARE[this.settings.damage] ?? 1; // for sim.setDamage() as well
     this.tyreLife = !!tyreLife;
     this.tyres = tyresOf(this.tyreLife, mediumLaps(this.track.bytes), this.geom); // how long a set lasts on this circuit
     this._playerWears = false;
@@ -1278,7 +1314,7 @@ export class AIRaceManager {
         incidentCaution: 0,
         spinTimer: 0,
         spinVelYaw: 0,
-        launchBite,
+        launchBite, driveline, cautionAtStart, launchAge: 0, wheelspin: 0,
         launchDelay: 0.12 + (1 - prof.optimism) * 0.16 + ((slot * 37) % 11) * 0.011 + this._rand() * 0.06,
         launchElapsed: 0,
         tactic: "hold",
@@ -1389,6 +1425,7 @@ export class AIRaceManager {
         racePos: slot + 1,
         gapSec: 0,
         retired: false,
+        notStarted: false,
         wreck: WRECK_NONE,
         wreckSide: 1,
         wreckExtra: 1.7,
@@ -1485,12 +1522,13 @@ export class AIRaceManager {
     this._resetSpotter();
     this.active = true;
     this.phase = "grid_lights";
+    this.start = new RaceStart(this, seed, computeGridSlot, sampleTrackAtS, projectWorldToTrack);
     // On the full physics, if asked for and the kernel can: on the road of the player's own simulation
     if (this.settings.realRivals && sim) this.field = RivalField.of(this, sim);
 
     return {
       playerPose,
-      playerGridPos: this.playerGridSlot + 1,
+      playerGridPos: (this.start.gridRanks[this.playerGridSlot] ?? this.playerGridSlot) + 1,
       totalCars,
       rivals: sortedRivals,
     };
@@ -1511,7 +1549,7 @@ export class AIRaceManager {
   _field(raw, lapMs, referenceMs) {
     raw = Array.isArray(raw) && raw.length ? raw.slice(0, GRID_MAX - 1) : [];
     if (referenceMs > 15_000) this.referenceMs = referenceMs;
-    const want = castFor(raw.length || 5, this.playerTeam.id, this.settings.out);
+    const want = castFor(raw.length || this.settings.entrants?.length || 5, this.playerTeam.id, this.settings.out, this.settings.entrants);
     const known = want.length === raw.length && raw.every((r) => want.some((d) => d.id === r?.id));
     const mean = raw.reduce((a, r) => a + (Number(r?.skill) || 0), 0) / Math.max(1, raw.length);
     const level = levelFromSettings(this.settings);
@@ -1692,7 +1730,7 @@ export class AIRaceManager {
   }
 
   /** The grid message of the engineer. */
-  getGridRadioCallout(gridPos = this.playerGridSlot + 1) {
+  getGridRadioCallout(gridPos = (this.start?.gridRanks[this.playerGridSlot] ?? this.playerGridSlot) + 1) {
     const p = Math.max(1, Math.round(gridPos || 1));
     if (p === 1) return this._line(LINE_GRID_POLE, GRID_POLE_LINES);
     const v = this._line(LINE_GRID, FOUR) & 1;
@@ -1768,6 +1806,7 @@ export class AIRaceManager {
   /** Release standing start brakes on Lights Out! */
   goGreen() {
     if (!this.active) return;
+    if (this.start) { this.start.moving = false; this.start.stage = "racing"; }
     if (this.resumed) { goAgain(this); return; }
     this.phase = "racing";
     this.raceElapsedMs = 0;
@@ -1783,7 +1822,7 @@ export class AIRaceManager {
     this.playerOutLapTimer = 0;
     this._lastPlayerPitLap = 0;
     this._lastPlayerPitMs = -Infinity;
-    this._resetVsc();
+    this._resetVsc(false, this.sc.departing);
     this.sessionSectorBestsMs.fill(Infinity);
     this.playerSectorStates.fill(0);
     for (let i = 0; i < this.cars.length; i++) {
@@ -1809,7 +1848,7 @@ export class AIRaceManager {
     this._resetSpotter();
   }
 
-  _resetVsc(keepRescue = false) {
+  _resetVsc(keepRescue = false, leaving = false) {
     this.vsc.active = false;
     this.vsc.remainingSec = 0;
     this.vsc.targetSpeedMps = 0;
@@ -1817,7 +1856,7 @@ export class AIRaceManager {
     this._vscCooldownSec = 0;
     this._vscEndingAnnounced = false;
     this._slipToldMs = this._stuckToldMs = -1e9;
-    this.sc.reset();
+    if (!leaving) this.sc.reset();
     this.story.reset();
     this._incidentTimes.fill(-999);
     this._incidentCars.fill(-99);
@@ -1969,6 +2008,10 @@ export class AIRaceManager {
   _retire(c, index, severity, nx = 0, nz = 0, lateralKick = 0, always = false) {
     if (!(always ? !c.retired && c.pitPhase === "track" : this._canRetire(c))) return false;
     c.retired = true;
+    // Keep the car for recovery and the physical station for the field.
+    // A red flag can put a starter back under the same lamps.
+    c.notStarted = this.phase === "formation" ||
+      (this.phase === "grid_lights" && !this.start?.restarts && !this.resumed);
     c.why = this._cause || "accident";
     c.yawRate = 0;
     c.wreck = WRECK_COASTING;
@@ -2137,7 +2180,7 @@ export class AIRaceManager {
 
   /** Trigger a Virtual Safety Car (VSC) period (15–18 s default) capping AI pace to ~62% and opening a cheap pit window. */
   triggerVsc(durationSec = 16.5) {
-    if (!this.active || this.phase !== "racing") return false;
+    if (!this.active || this.phase !== "racing" || this.settings.caution === "off") return false;
     const dur = clamp(Number.isFinite(durationSec) ? durationSec : 16.5, 5.0, 25.0);
     const refSec = this.wet ? this.geom.refWetSec : this.geom.refDrySec;
     const avgRaceV = this.geom.totalLen / Math.max(10, refSec);
@@ -2155,7 +2198,7 @@ export class AIRaceManager {
 
   /** The real safety car, in a race that is long enough for it. False: only the virtual one is possible. */
   callSafetyCar(leads = false) {
-    if (this.vsc.active || this._vscCooldownSec > 0 || !(leads ? this.sc.lead() : this.sc.call())) return false;
+    if (this.vsc.active || this._vscCooldownSec > 0 || this.settings.caution !== "all" || !(leads ? this.sc.lead() : this.sc.call())) return false;
     this.vsc.active = true;
     this.vsc.ending = false;
     this.vsc.remainingSec = 0;
@@ -2184,6 +2227,27 @@ export class AIRaceManager {
     at.tx = sm.tx; at.ty = sm.ty; at.tz = sm.tz; at.sx = sm.sx; at.sy = sm.sy; at.sz = sm.sz;
     at.lean = -sm.kappa * this.sc.v * this.sc.v;
     at.steer = -sm.kappa * 2.85;
+    const P = this._pitPath;
+    if (P && this.sc.inLane) {
+      // Continue down the measured entry, blending across the join instead
+      // of tracing the circuit through the dividing wall.
+      const wps = this.pitLane.waypoints, d = Math.min(P.len, Math.max(0, this.sc.pitAt - this.sc.v*(this._backSec ?? 0)));
+      let i = 0;
+      while (i + 2 < wps.length && P.cum[i+1] < d) ++i;
+      const t = (d - P.cum[i]) / Math.max(.001, P.cum[i+1] - P.cum[i]);
+      const a = wps[i], b = wps[i+1], weight = Math.min(1, d/12);
+      at.x += (a[0] + (b[0]-a[0])*t - at.x)*weight;
+      at.y += (a[1] + (b[1]-a[1])*t - at.y)*weight;
+      at.z += (a[2] + (b[2]-a[2])*t - at.z)*weight;
+      at.tx += (P.tx[i] + (P.tx[i+1]-P.tx[i])*t - at.tx)*weight;
+      at.tz += (P.tz[i] + (P.tz[i+1]-P.tz[i])*t - at.tz)*weight;
+      at.ty += ((b[1]-a[1])/Math.max(.001, P.cum[i+1]-P.cum[i]) - at.ty)*weight;
+      const norm = Math.hypot(at.tx, at.ty, at.tz) || 1;
+      at.tx /= norm; at.ty /= norm; at.tz /= norm;
+      at.sx = at.tz; at.sy = 0; at.sz = -at.tx;
+      at.lean *= 1-weight;
+      at.steer *= 1-weight;
+    }
     return at;
   }
 
@@ -2787,7 +2851,7 @@ export class AIRaceManager {
    * started again (race-restart.js); otherwise the order at this moment is the result. `holdSec` is how long the cars are still seen driving.
    */
   redFlag({ reason = "", holdSec = RED_HOLD_SEC } = {}) {
-    if (!this.active || (this.phase !== "racing" && this.phase !== "cooldown")) return false;
+    if (!this.active || this.settings.caution !== "all" || (this.phase !== "racing" && this.phase !== "cooldown")) return false;
     const story = this.story, kept = (this._halt = canGoOn(this) ? stopOrder(this) : null) && { ...story };
     this._redRows = this._stoppedRows();
     this.phase = "red";
@@ -3138,7 +3202,7 @@ export class AIRaceManager {
     this.playerHintIdx = pProj.idx;
     // Tyres that wear in this race wear for everybody: the rivals wait until the player's car shows it too
     if (!this._playerWears && this.tyreWearRate > 1 && mostWornTyre(playerSim) > 0) this._playerWears = true;
-    const wearRate = this._playerWears ? this.tyreWearRate : 1;
+    const wearRate = this._playerWears || !this.tyresWear ? this.tyreWearRate : 1;
     const pTan = this.track.tangent[pProj.idx];
     const pSx = this.geom.sideX[pProj.idx];
     const pSz = this.geom.sideZ[pProj.idx];
@@ -3220,6 +3284,7 @@ export class AIRaceManager {
 
       // Advance Virtual Safety Car (VSC) countdown & ending warnings
       if (this._vscCooldownSec > 0) this._vscCooldownSec = Math.max(0, this._vscCooldownSec - dt);
+      if (this.sc.departing) this.sc.enterPits(dt);
       if (this.sc.on) {
         this.sc.step(dt);
         if (this.sc.on) this.vsc.targetSpeedMps = Math.min(this.sc.limitAt(pProj.idx), this.sc.paceFor(null, pProj.s, pVLon, pProj.idx) + 1.5);
@@ -3264,6 +3329,7 @@ export class AIRaceManager {
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
       if (this.phase === "grid_lights") {
+        if (outOfStart(c)) continue;
         if (c.overrunPop > 0) c.overrunPop = Math.max(0, c.overrunPop - dt * 5.8);
         // Staged 5-light standing-grid launch choreography (backward-compatible when litLights === 0)
         if (lights >= 5) {
@@ -3306,7 +3372,7 @@ export class AIRaceManager {
 
       if (c.launchElapsed < c.launchDelay) {
         c.launchElapsed += dt;
-        c.rpm = 5400 + (c.launchBite - 1) * 2400;
+        c.rpm = c.driveline ? HOLD_RPM : 5400 + (c.launchBite - 1) * 2400;
         c.throttle = 0.72;
         c.brake = 0.35;
         c.ax = 0;
@@ -3340,7 +3406,7 @@ export class AIRaceManager {
         continue;
       }
       if (i === this._failCar && c.totalDist > this._failAt) this._breakDown(c, i);
-      for (const b of this._breaks) if (b.index === i && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
+      for (const b of this._breaks) if ((b.id ? b.id === c.id : b.index === i) && !c.retired && c.totalDist > b.at) this._breakDown(c, i, b.why);
 
       // 1. Spin / incident recovery dynamics
       if (c.spinTimer > 0) {
@@ -4036,7 +4102,8 @@ export class AIRaceManager {
 
       const drsZone = !this.wet && !neutral ? this._findActiveDrsZone(c.s) : null;
       c.drs = drsZone !== null && c.v > 38 && absKNow < 0.0065 && c.braking < 0.1 && targetV > c.v;
-      const launch = 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
+      const launch = c.driveline ? startPedal(c, dt)
+        : 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
       const motor = neutral ? 0 : c.boostOn ? 1 : c.deploy;
       const demand = (targetV - c.v) / CONTROL_SEC;
 
@@ -4182,6 +4249,7 @@ export class AIRaceManager {
       ctx.off = isOffTrack && !this._ghostPlayer;
       ctx.gone = this.playerCarLeft; // nobody sits in the player's car any more
       ctx.limits = playerSim?.limits?.(this._limits) ?? null;
+      if (this.start?.checkInside) this.start.beforeLine(pProj.lat);
       this.stewards.step(ctx);
     }
   }
@@ -4251,7 +4319,17 @@ export class AIRaceManager {
           + (oAx < -6 ? clamp((-oAx - 6) * 0.25, 0, isPlayer ? 4.5 : 2.4) * (0.7 + 0.45 * env.caution) : 0);
         const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet) * (1.06 - 0.22 * env.caution);
         // Closer than that already: hold the gap, behind the player open it again
-        const vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
+        let vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
+        // On a rolling green the rows are closer than the first-lap margin.
+        // Everyone sees the same signal. Spend only the spare gap for the
+        // next control interval, giving it back as the field stretches out.
+        if (this.raceElapsedMs < 3500 && this.start?.rolling && !this.start.restarts && this.phase === "racing" &&
+            !this.sc.on && !this.vsc.active && !obs.localYellow && oi >= 0 && !stuck && inLane &&
+            oV > 15 && oAx >= -.3 && ds > 5.6) {
+          const fade = Math.min(1, (3500 - this.raceElapsedMs) / 1000);
+          const gain = Math.min(20 * CONTROL_SEC, ds - 5.6); // close no faster than the spare metres per second
+          vSafe = Math.max(vSafe, oV + gain * fade);
+        }
         // Almost stopped behind something that will not move: creep round it. At a speed of nothing no wheel steers, and he
         // would stand there for the rest of the race
         const queues = oi >= 0 && !this.cars[oi].retired && this.cars[oi].stoodSec < 14; // he only waits himself and may want to come back a little: leave him the room
@@ -4645,10 +4723,10 @@ export class AIRaceManager {
     c.incidentCaution = Math.max(c.incidentCaution, 0.25);
     c.atkOn = false;
     if (approach < 4.6) return;
-    c.damage = clamp(c.damage + clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
+    c.damage = clamp(c.damage + this.damageShare * clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
     if (approach > 8.5) this._recordHeavyIncident(i, this.raceElapsedMs * 0.001);
     if (c.pitPhase !== "track" || c.retired) return;
-    if (approach >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
+    if (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
       this._retire(c, i, clamp(0.55 + approach * 0.024, 0.8, 1.25), nx, nz);
     }
     // A high yaw impulse can spin the car. A centred hit need not do so.
@@ -4657,6 +4735,33 @@ export class AIRaceManager {
       c.spinVelYaw = c.yawRate;
       c.yawRate = 0;
     }
+  }
+
+  // A formation lap is outside the timing loop. Still turn all four wheels,
+  // run contacts, and spend rubber at the same reduced rate as the player.
+  _formationStep(dt, sim, state) {
+    for (const c of this.cars) {
+      if (outOfStart(c)) {
+        // A real incident still coasts to a stop. The virtual station
+        // left behind it must never tow the damaged car back into line.
+        if (c.retired && c.wreck && c.wreck !== WRECK_REMOVED) {
+          const sample = sampleTrackAtS(this.track, this.geom, c.s, this._sampleBuf);
+          this._stepWreck(c, c.idx, sample, sample.width * .5, dt);
+        }
+        continue;
+      }
+      rollWheels(c, dt);
+      const k = Math.abs(this.geom.kappa[this.idxAt(c.s)]);
+      const tyre = this.tyres[c.compound] ?? this.tyres.M;
+      c.tireWear = Math.min(1, c.tireWear + .25 * tyre.wear * tyreLoad(c.v * dt, k));
+      const target = (this.wet ? 54 : 62) + Math.min(18, Math.abs(c.ay) + 24*c.brake);
+      c.tireTempC += (target - c.tireTempC) * .05 * dt;
+    }
+    for (let i = 0; i < this.contactCooldowns.length; i++)
+      this.contactCooldowns[i] = Math.max(0, this.contactCooldowns[i] - dt);
+    if (this._scHitSec > 0) this._scHitSec -= dt;
+    else if (this.sc.on && this.sc.touch(sim, state, this.safetyCarAt())) this._scHitSec = .14;
+    this._resolveCarCollisions(sim, state);
   }
 
   _resolveCarCollisions(playerSim, playerState) {
@@ -4716,6 +4821,10 @@ export class AIRaceManager {
       }
       for (let j = i + 1; j < this.cars.length; ++j) {
         const b = this.cars[j];
+        // In procession the rivals are in station order. Two lengths
+        // leave room for both members of the next pair, even in a bend.
+        // Once released, or if there is a wreck, the order can change.
+        if (this.phase === "formation" && !this.retiredCount && a.totalDist - b.totalDist > 14) break;
         if (b.wreck === WRECK_REMOVED || b.wreckPosed || !carContact(a, b, h)) continue;
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
         strikeRival(b, sampleTrackAtS(this.track, this.geom, b.s, this._sampleBuf), -h.jx, -h.jz, h.dwB);
@@ -4933,7 +5042,14 @@ export class AIRaceManager {
 
       const tagSprite = c.mesh?.userData?.tagSprite;
       if (tagSprite?.material) {
-        tagSprite.material.opacity = c.wreck || this.playerCarLeft || dist < 4.5 ? 0.0 : dist < 9.0 ? ((dist - 4.5) / 4.5) * 0.85 : dist > 75 ? 0.0 : 0.85;
+        // The driver needs to pick one car from two overlapping rows.
+        const forming = this.start?.moving, mark = forming && this.start.marker === c;
+        const width = mark ? clamp(dist * .145, 1.9, 4.5) : 1.18;
+        tagSprite.scale.set(width, mark ? width * .25 : .30, 1);
+        // Point at the rear wing, not the gap above the next pair.
+        tagSprite.position.set(0, mark ? 1.07 + width * .125 : 1.42, mark ? -1.96 : 0);
+        tagSprite.material.opacity = forming && !mark ? 0 : mark && dist < 80 && !c.wreck && !this.playerCarLeft ? 1 :
+          c.wreck || this.playerCarLeft || dist < 4.5 ? 0.0 : dist < 9.0 ? ((dist - 4.5) / 4.5) * 0.85 : dist > 75 ? 0.0 : 0.85;
       }
 
       const silent = c.retired && c.rpm < 500; // its engine is off
@@ -5016,6 +5132,14 @@ export class AIRaceManager {
     c.shownCurvature = sample.kappa;
   }
 
+  _identifyCar(c, mesh) {
+    if (this.start?.moving && this.start.marker === c) {
+      mesh.userData.tagSprite?.userData?.redraw?.(c.profile.number, c.profile.code, true);
+    } else {
+      mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+    }
+  }
+
   _syncCarVisual(c, dtSec, timeSec = 0, headlightIntensity = 0, dist = 0, behindCam = false, road = null) {
     const mesh = c.mesh;
     if (!mesh || c.wreckPosed || c.wreck === WRECK_REMOVED) return;
@@ -5027,7 +5151,7 @@ export class AIRaceManager {
     // Distance/Frustum Telemetry LOD: skip expensive cockpit IK, steering wheel & interior LEDs > 35 m away or behind camera!
     const nearFull = dist <= 35 && !behindCam;
     if (behindCam && dist > 18) {
-      mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+      this._identifyCar(c, mesh);
       return;
     }
 
@@ -5073,7 +5197,7 @@ export class AIRaceManager {
       mesh.userData.updateTelemetry?.(tel);
       mesh.userData.setHeadlights?.(headlightIntensity);
     }
-    mesh.userData.tagSprite?.userData?.redraw?.(c.racePos, c.profile.code);
+    this._identifyCar(c, mesh);
   }
 
   /**
@@ -5319,7 +5443,7 @@ export class AIRaceManager {
     pRow.damage = 0;
     pRow.pos = 1;
     pRow.gapSec = 0;
-    pRow.gridSlot = this.playerGridSlot;
+    pRow.gridSlot = this.start?.gridRanks[this.playerGridSlot] ?? this.playerGridSlot;
     pRow.inPit = false;
     pRow.outLap = this.playerOutLapTimer > 0 && this.playerPitStops > 0;
     pRow.pitStops = this.playerPitStops;
@@ -5350,12 +5474,13 @@ export class AIRaceManager {
       row.hurt = c.hurt ?? 0;
       row.penaltySec = this.phase === "qualifying" ? 0 : this.stewards.rivals[i].seconds;
       row.retired = c.retired;
+      row.notStarted = !!c.notStarted;
       row.why = c.retired ? c.why ?? "" : "";
       row.finishTimeMs = c.finishTimeMs;
       row.damage = c.damage;
       row.pos = 1;
       row.gapSec = 0;
-      row.gridSlot = c.gridSlot;
+      row.gridSlot = this.start?.gridRanks[c.gridSlot] ?? c.gridSlot;
       row.inPit = c.pitPhase !== "track";
       row.outLap = c.tireTempC < (this.wet ? 70 : 78) && c.pitStops > 0;
       row.pitStops = c.finishService?.pitStops ?? c.pitStops;
@@ -5381,6 +5506,10 @@ export class AIRaceManager {
         if (aSec !== bSec) return bSec - aSec;
         return a.gridSlot - b.gridSlot;
       });
+    } else if (this.phase === "formation" || this.phase === "grid_lights") {
+      // A car drawing level during the procession has not won a place.
+      // Keep the tower and the order on the road on the same grid.
+      rows.sort((a, b) => a.gridSlot - b.gridSlot);
     } else {
       const L = this.geom.totalLen;
       rows.sort((a, b) => {
@@ -5397,7 +5526,7 @@ export class AIRaceManager {
       r.pos = i + 1;
       r.lapsDown = r.finished && leader.finished && !r.retired ? Math.max(0, leader.lapsDone - r.lapsDone) : 0;
       r.gapLabel = lapsDownLabel(r.lapsDown);
-      if (i === 0 || r.retired || r.disqualified) {
+      if (i === 0 || this.phase === "formation" || this.phase === "grid_lights" || r.retired || r.disqualified) {
         r.gapSec = 0;
       } else if (this.phase === "qualifying") {
         const lMs = leader.bestLapMs;

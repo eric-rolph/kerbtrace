@@ -3,6 +3,8 @@
 // that is being driven then.
 
 const HOUR = 3_600_000;
+const MOST_LAPS = 99;
+const LONG_LAPS = 12; // as many laps given as a number are a long race as well: some 50 km and more
 /** `metres` has to be exceeded. `limitMs`: two hours for a Grand Prix, one for the sprint. */
 export const LONG_RACES = Object.freeze({
   sprint: Object.freeze({ name: "Sprint", metres: 100_000, limitMs: HOUR }),
@@ -10,16 +12,16 @@ export const LONG_RACES = Object.freeze({
   half: Object.freeze({ name: "Half Grand Prix", metres: 152_500, limitMs: 2 * HOUR }),
   full: Object.freeze({ name: "Grand Prix", metres: 305_000, limitMs: 2 * HOUR }),
 });
-export const isLong = (length) => Object.hasOwn(LONG_RACES, length);
+export const isLong = (length) => Object.hasOwn(LONG_RACES, length) || Number(length) >= LONG_LAPS;
 
 /** Laps of a race: a number as it is, a long race by the length of the circuit (m). */
 export function lapsOf(length, lapMetres) {
-  if (isLong(length)) return lapMetres > 0 ? Math.floor(LONG_RACES[length].metres / lapMetres) + 1 : 1;
-  return Math.max(1, Math.min(20, Number(length) || 3));
+  if (Object.hasOwn(LONG_RACES, length)) return lapMetres > 0 ? Math.floor(LONG_RACES[length].metres / lapMetres) + 1 : 1;
+  return Math.max(1, Math.min(MOST_LAPS, Number(length) || 3));
 }
 
 /** Race time after which the leader gets his last lap; Infinity for a short race. */
-export const limitOf = (length) => isLong(length) ? LONG_RACES[length].limitMs : Infinity;
+export const limitOf = (length) => !isLong(length) ? Infinity : LONG_RACES[length]?.limitMs ?? 2 * HOUR;
 
 /** The pace of a race against one fast lap: saving the car, traffic and used tyres (tools/long-race.mjs measures it). */
 const RACE_PACE = 1.03;
@@ -41,7 +43,7 @@ export function aboutTime(ms) {
 /** "74 laps, 308 km, about 1 h 35 min" */
 export function lengthWords(length, laps, lapMetres, estimate) {
   const km = laps * lapMetres / 1000, time = aboutTime(estimate.ms);
-  return `${isLong(length) ? `${LONG_RACES[length].name}: ` : ""}${laps} laps, ${km < 20 ? km.toFixed(1) : Math.round(km)} km, ${time}` +
+  return `${LONG_RACES[length] ? `${LONG_RACES[length].name}: ` : ""}${laps} laps, ${km < 20 ? km.toFixed(1) : Math.round(km)} km, ${time}` +
     (estimate.cut ? `. Slower cars see the flag after ${limitOf(length) / HOUR === 1 ? "one hour" : "two hours"} and a last lap` : "");
 }
 
