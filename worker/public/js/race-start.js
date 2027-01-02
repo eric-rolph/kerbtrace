@@ -256,8 +256,9 @@ export class RaceStart {
     const direction = p.dodge || Math.sign(line);
     // A straggler rejoining a single file can meet a car at an angle
     // in a hairpin. Leave another half metre for the nose and rear
-    // wing there. In two columns that space belongs to the other row.
-    const offset = p.dodge ? (Math.abs(line) < 1.5 ? 3.25 : 2.75) : 5.85;
+    // wing there. Leave the same room alongside the player if the
+    // second lane does not already have to fit another rival.
+    const offset = p.dodge ? (Math.abs(line) < 1.5 || !pairedUp ? 3.25 : 2.75) : 5.85;
     const paired = p.dodge && Math.abs(line) > 1.5 && direction*line < 0;
     const bound = paired ? room - 2.67 : room;
     const want = clear || (!p.dodge && !outside) ? line : clamp(direction > 0 ?
@@ -327,35 +328,34 @@ export class RaceStart {
   // Work back from the green zone in seconds. On a short straight the
   // field may spend twice as long in the last turns as on a fast circuit.
   _joinPoint() {
-    const r = this.race;
-    // Prefer a stretch where somebody taking the controls has time
-    // to find the next bend. Measure the road under the player's row,
-    // not just under the safety car, which may be 80 m further along.
-    let line = -100, speed = 30, best = Infinity, handover;
-    for (let i = 0; i < 300 && line > this.initial + 220; i++) {
+    const r = this.race, station = pairOffset(this.you.station);
+    // Choose a stretch where the driver can find the next bend. On a
+    // full grid the player's row can be 80 m behind the lead pair.
+    let line = -100, speed = 30, best = -Infinity, join = line;
+    this.entryPace = 12;
+    for (let i = 0; i < 310 && line > this.initial + 220; i++) {
       speed = Math.min(this.pace[r.idxAt(line)], speed + .31, 34);
       line -= speed * .1;
-      if (i < 249) continue;
-      const station = line - pairOffset(this.you.station);
-      const { x, z, sx, sz } = this.at(station, 0);
-      let bend = 0;
-      for (let k = 1; k <= 8; k++) {
-        const p = this.at(station + speed * .5 * k, 0);
-        bend = Math.max(bend, Math.abs((p.x - x)*sx + (p.z - z)*sz));
+      if (i < 199 && line > this.initial + 220) continue;
+      // Allow time to look around and take the wheel. Limit lateral
+      // acceleration through the handover. A bend d metres ahead only
+      // matters if the car gets there in the first seven seconds.
+      let cap = 34;
+      for (let d = 0; d < 7 * cap; d += 5) {
+        const curve = Math.abs(r.geom.kappa[r.idxAt(line - station + d)]);
+        const steady = Math.sqrt(.85 / Math.max(.0005, curve));
+        const field = this.pace[r.idxAt(line + d)];
+        cap = Math.min(cap, Math.max(d / 7, Math.min(field, steady)));
       }
-      // Stay near thirty seconds on an open straight.
-      const cost = Math.max(0, bend - 1.5) + (299 - i)*.075;
-      if (cost < best) { best = cost; handover = line; }
+      // Prefer the faster, straighter run. If comparable, aim for 27 s.
+      const score = cap - .018 * Math.abs(i - 269);
+      if (score > best) {
+        best = score;
+        join = line;
+        this.entryPace = Math.max(9, cap);
+      }
     }
-    // With no clear straight, give the player time to orient before
-    // a hard turn. Ease up the whole field together on the approach.
-    const join = handover ?? line;
-    const row = join - pairOffset(this.you.station);
-    let curve = 0;
-    for (let i = 0; i <= 20; i++)
-      curve = Math.max(curve, Math.abs(r.geom.kappa[r.idxAt(row + 5*i)]));
-    this.entryPace = Math.max(12, Math.sqrt(2.5 / Math.max(.001, curve)));
-    this.entryEnd = join + 5 * this.entryPace;
+    this.entryEnd = join + 7 * this.entryPace;
     return join;
   }
 
@@ -389,6 +389,14 @@ export class RaceStart {
     let cap = this.pace[r.idxAt(wrap(this.front, this.length))];
     if (this.mode === "short" && this.front < this.entryEnd) {
       cap = Math.min(cap, Math.sqrt(this.entryPace**2 + 6*Math.max(0, this.joinAt - this.front)));
+    }
+    if (this.mode === "short" && this.follow && this.recovering && !r.sc.inLane) {
+      // Keep the escort through the bend until a driver taking the
+      // controls back has also cleared it. Ease the pack off by at
+      // most 15 percent. A straggler cannot hold up the whole train.
+      const lag = this.you.target - this.you.d;
+      if (lag > 1 && lag < 55)
+        cap = Math.min(cap, this.pace[r.idxAt(this.front - lag)] * (1 - .15 * smooth((lag-1)/6)));
     }
     if (this.mode !== "short" && this.front < -this.length + this.pole + FILE*this.rows.at(-1).station)
       cap = Math.min(cap, r.pitLane?.speedLimitMps ?? 20);
@@ -506,14 +514,16 @@ export class RaceStart {
       return c;
     }
     const miss = Math.abs(p.actual - p.lat);
-    if (this.recovering && miss < .65 && Math.abs(dxGoal) < .8 && Math.abs(state.angVel[1]) < .16) this.recovering = false;
+    // A normal corner has yaw and a small lateral error. Treating that
+    // as a slide can prevent the car ever catching up on a wet bend.
+    if (this.recovering && miss < .9 && Math.abs(dxGoal) < 2 && Math.abs(state.angVel[1]) < .55) this.recovering = false;
     if (this.recovering) {
       // Correct the heading before trying to close a longitudinal gap.
       const axis = this.at(p.d, 0);
       const across = axis.sx*state.linVel[0] + axis.sz*state.linVel[2];
       const predicted = Math.abs(p.actual - p.lat + .68*across);
       const drift = Math.max(miss, predicted);
-      if (drift > .48) want = Math.min(want, Math.max(7, p.speed - Math.min(12, (drift - .48) * 2.6)));
+      if (drift > 1.2) want = Math.min(want, Math.max(7, p.speed - Math.min(12, (drift - 1.2) * 2.6)));
     }
     this.want = want;
     const lead = Math.max(6, 4.5 + .37*v);

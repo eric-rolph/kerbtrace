@@ -4,6 +4,7 @@
 //   node tools/start_batch.mjs --seeds 50 --json /path/to/report.json
 //   node tools/start_batch.mjs --size 22 --handover --json /path/to/handover.json
 //   node tools/start_batch.mjs --delayed --json /path/to/rejoins.json
+//   node tools/start_batch.mjs --size 22 --handover --json /path/to/coasts.json
 //   node tools/start_batch.mjs --size 22 --vacancies --json /path/to/absent.json
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -84,6 +85,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, 
     if (r.sc.inLane && leadOut == null) leadOut = m.elapsed;
     const at = Math.round((m.elapsed - shownAt) / DT);
     const manual = coast && shownAt !== null && at >= coast.begin && at < coast.begin + coast.duration;
+    if (coast) m.follow = !manual;
     const u = m.controls(DT, sim, state, manual ? { steer:0, throttle:0, brake:0 } : null);
     if (manual) {
       if (u.throttle || u.steer || u.brake || u.flags) throw Error("Follow fought the driver");
@@ -155,17 +157,17 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, 
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
   if (coast && (manualTicks !== coast.duration || Math.abs(m.you.d - m.you.target) > 4 ||
       Math.abs(m.you.actual - m.you.lat) > 1 || state.speed < 4)) errors.push("manual handover");
-  return { id, size, absent, registered, ...(coast && { coast, manualTicks }), wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  return { id, size, absent, registered, ...(coast && { coast, manualTicks, endError: m.you.d - m.you.target, endLateral: m.you.actual - m.you.lat }), wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
 
 const { values } = parseArgs({ options: {
   vacancies: { type: "boolean", default: false }, handover: { type: "boolean", default: false },
-  tracks: { type: "string", default: "rot-970009,rot-916936,rot-916937,rot-916938,rot-916939,gp,club" },
+  tracks: { type: "string" },
   offset: { type: "string", default: "0" }, size: { type: "string", default: "8" }, seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
 } });
-const tracks = values.tracks.split(","), seeds = Number(values.seeds), size = Number(values.size);
+const tracks = (values.tracks ?? "rot-970009,rot-916936,rot-916937,rot-916938,rot-916939,gp,club").split(","), seeds = Number(values.seeds), size = Number(values.size);
 const offset = Number(values.offset);
 if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Expected a starting offset.");
 if (!Number.isSafeInteger(size) || size < 2 || size > 22) throw new Error("Expected a field of 2 to 22.");
@@ -173,16 +175,26 @@ if (!Number.isSafeInteger(seeds) || seeds < 1) throw new Error("Expected at leas
 const report = [];
 if (values.handover) {
   if (size !== 22 || values.vacancies || values.delayed) throw Error("Use --handover with --size 22 on its own");
-  // Hand the controls back during a chicane. Time both clicks from the
-  // moment the player actually sees the grid, in ticks at 400 Hz.
-  for (let begin = 0; begin <= 1320; begin += 120) {
-    for (const duration of [100, 310, 450, 600, 800, 1000, 1200]) {
-      const row = await drive("rot-916938", "short", 1537, 22, false, 45, 0, false, { begin, duration });
-      if (row.errors.length) {
-        console.error(JSON.stringify(row));
-        process.exitCode = 1;
+  // Time both clicks from the moment the player actually sees the
+  // road, in ticks at 400 Hz. At Dormenza we saw [1612, 1234] in Chrome.
+  const coasts = [];
+  if (values.tracks) {
+    coasts.push([0, 1200], [1320, 1200], [1612, 1234], [1880, 1200], [960, 660], [1612, 600]);
+  } else {
+    for (let begin = 0; begin <= 1320; begin += 120)
+      for (const duration of [100, 310, 450, 600, 800, 1000, 1200]) coasts.push([begin, duration]);
+    coasts.push([1612, 1234]);
+  }
+  for (const id of values.tracks ? tracks : ["rot-916938", "rot-916940"]) {
+    for (const wet of values.tracks ? [false, true] : [false]) {
+      for (const [begin, duration] of coasts) {
+        const row = await drive(id, "short", 1537, 22, wet, 45, 0, false, { begin, duration });
+        if (row.errors.length) {
+          console.error(JSON.stringify(row));
+          process.exitCode = 1;
+        }
+        report.push(row);
       }
-      report.push(row);
     }
   }
   console.log("Manual coasts at P22", report.filter(r => !r.errors.length).length + "/" + report.length);

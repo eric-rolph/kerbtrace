@@ -379,10 +379,13 @@ describe("Race control", () => {
 // accumulated while the driver had the controls. Keep the original car,
 // tyre model, gear ratios and barriers of the archived circuit.
 it.each([
-  ["in a bend", 8600, 500],
-  ["after the driver sees the road", null, 1000],
-])("takes back the car %s and rejoins the last row", async (_, fixed, duration) => {
-  const bytes = new Uint8Array(readFileSync(new URL("../../assets/tracks/rot-916938/track.bin", import.meta.url)));
+  ["in a bend", 916938, 8600, 0, 500],
+  ["after the driver sees the road", 916938, null, 800, 1000],
+  // Observed on the clock in Chrome. The car reached the outside wall
+  // before the last row had left the long bend on the way to the pits.
+  ["at Dormenza", 916940, null, 1612, 1234],
+])("takes back the car %s and rejoins the last row", async (_, roadId, fixed, delay, duration) => {
+  const bytes = new Uint8Array(readFileSync(new URL(`../../assets/tracks/rot-${roadId}/track.bin`, import.meta.url)));
   const road = { ...parseTrack(bytes.buffer), bytes };
   const { pitLane, worldColliders } = buildWorldLayout(road);
   const sim = await Sim.instantiate(wasm);
@@ -401,7 +404,7 @@ it.each([
   const dt = 1 / 400, coast = { steer: 0, throttle: 0, brake: 0 };
   let begin = fixed;
   for (let tick = 0; m.moving && tick < 400 * 70; tick++) {
-    if (begin == null && !m.joining) begin = tick + 800;
+    if (begin == null && !m.joining) begin = tick + delay;
     const manual = begin != null && tick >= begin && tick < begin + duration;
     m.follow = !manual;
     const input = m.controls(dt, sim, state, manual ? coast : null);
