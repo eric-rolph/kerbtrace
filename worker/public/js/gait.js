@@ -414,7 +414,9 @@ export class Gait {
   /** How far the heel is raised in the step that is `u` old (and how high the lowest point of the sole is, in C). */
   _through(i, u, span) {
     const l = clamp(span / 0.75, 0, 1.6), r = this.run * (this.going ? 1 : 0), b = this.back;
-    const peak = mix(mix(0.22 + 0.78 * Math.min(1, l), 0.25, b), 0.95 + 0.35 * smooth(2.4, 4.6, this.v), r), land = this._strike(i, l);
+    // At a stroll, or beside somebody who limps, the foot passes lower and the heel does not fly up: the knee bends by 50 to 60 degrees, not by 90.
+    const slow = this.going && !this.heavy ? (1 - smooth(.7, 1.45, this.v / Math.sqrt(this.s))) * (1 - smooth(.2, .6, Math.abs(this.w))) : 0;
+    const peak = mix(mix((0.22 + 0.78 * Math.min(1, l)) * (1 - .30 * slow), 0.25, b), 0.95 + 0.35 * smooth(2.4, 4.6, this.v), r), land = this._strike(i, l);
     // Let the heel pass lower through the shorter arc of a pivot.
     // If already high at toe-off, let it unwind by up to 20 degrees
     // instead of holding it there and making the knee fold abruptly.
@@ -450,7 +452,7 @@ export class Gait {
       }
       return mix(pitch, a, reach);
     }
-    this.C[i] = up * mix((this.going ? 0.030 : 0.036) + 0.026 * Math.min(1, l) + 0.02 * this.heavy * Math.min(1, l) + (this.FLAT[i] ? 0 : 0.055), 0.07 + 0.10 * smooth(2.2, 4.6, this.v), r); // from the knees it has farther to go
+    this.C[i] = up * mix((this.going ? 0.030 : 0.036) + 0.026 * Math.min(1, l) - 0.030 * slow * Math.min(1, l) + 0.02 * this.heavy * Math.min(1, l) + (this.FLAT[i] ? 0 : 0.055), 0.07 + 0.10 * smooth(2.2, 4.6, this.v), r); // from the knees it has farther to go
     return a;
   }
   /** The angle a foot lands with: heel first, at a fast run nearly flat, backwards on the toes. */
