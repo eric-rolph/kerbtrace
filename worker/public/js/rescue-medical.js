@@ -261,7 +261,7 @@ export class MedicalStage {
     this.kit?.hideAll();
     sc.staged = false; sc.medicalDone = sc.t; sc.medDone = sc.driverDone = sc.driverOut = true; sc.driver = 3; sc.driverT = 0; sc.okSent = true;
     w.driverOut = true; w.carIndex = sc.carIndex; w.byPlayer = sc.byPlayer;
-    for (const v of sc.vehicles) if (v) { v.staged = false; if (v.kind === "firePickup" && v.state === V_PARKED) v.crewOut = 0; }
+    for (const v of sc.vehicles) if (v) { v.staged = false; if (v.state === V_PARKED) { v.seated = R._load(sc, v); if (v.kind === "firePickup") v.crewOut = 0; } } // back on their seats, each on his own
     if (this.actor) { const a = this.actor; a.absent = true; a.draw = () => { if (a.fig) a.fig.mesh.visible = false; }; Object.assign(a.st, { out: true, clearOfCar: true, done: true, phase: "in the car" }); this._gone = a; this._owned = null; }
     this._lit = 2; if (this._dead) this.crowd._somebodyHurt?.(sc.pos.x, sc.gy, sc.pos.z, true); else this.crowd._hurtOver?.();
     const g = this._gone; this._clear(); this._gone = g; this.camOn = false;
@@ -278,7 +278,7 @@ export class MedicalStage {
     this.said = null;
     for (const p of this.people) this._drop(p);
     this.kit?.hideAll(); this._handBack();
-    for (const v of this.rescue.vehicles) v.staged = false;
+    for (const v of this.rescue.vehicles) if (v.staged) { v.staged = false; if (v.state === V_PARKED && v.scene) v.seated = this.rescue._load(v.scene, v); }
     this._clear(); this.camOn = false; this.view2.reset(); this.incident.reset();
   }
 
@@ -491,7 +491,7 @@ export class MedicalStage {
         // back to the ordinary scene without claiming a successful lift.
         const sc = this.sc, R = this.rescue;
         sc.staged = false;
-        for (const v of sc.vehicles) if (v) v.crewOut = 0;
+        for (const v of sc.vehicles) if (v) { v.crewOut = 0; if (v.state === V_PARKED) v.seated = R._load(sc, v); }
         R._endDriver(sc); // includes leave() and releases this cast
         R._begin(sc);
         return;
@@ -503,6 +503,7 @@ export class MedicalStage {
     this.k++;
     if (this.k >= this.shots.length) { this.over = true; return; }
     for (let k = 0; k < 4; k++) if (this.sc.vehicles[k]?.state === V_IN && (k !== 3 || this.k > 1)) this.arrive(k);
+    for (const v of this.sc.vehicles) if (v?.state === V_PARKED) v.seated = 0; // those who came with it are the people in the picture now
     if (this.k > 1 && this.sc.upside) this._onWheels(); else if (h) this._setDown(h);
     this.t = 0; this.events.length = this.each.length = 0; this._eventAt = 0; this.go = this.seatedIn = null;
     for (const p of this.people) { p.liftingBed = p.bracing = p.supportsShoulder = p.besideSill = p.used = p.behind = p.late = p.beside = false; if (p.actor) this.prop(p, null); for (const h of p.hands) h.clear(); p.lookFn = null; p.onEnd = null; }
@@ -928,7 +929,7 @@ export class MedicalStage {
     const R = this.rescue, P = R.plan, mine = this.sc.vehicles;
     for (let k = 0; k < mine.length; k++) { const o = mine[k]; if (!o || o === v || o.state !== V_PARKED) continue; const d = P.gap(v.s, o.s); if (d > 0 && d < 60) { o.block.on = false; R.syncBlock?.(o); R.space.unkeep?.(10 + o.index); o.clear(); mine[k] = null; } }
   }
-  depart(v, slow = false) { if (!v || v.state !== V_PARKED) return false; v.solemn = slow; v.patient = !slow; v.doorT.fill(0); v.doors.fill(0); v.staged = false; this.rescue._stopped(true); const ok = this.rescue._depart(v); this.rescue._stopped(false); if (ok) this.leaving = v; return ok; }
+  depart(v, slow = false) { if (!v || v.state !== V_PARKED) return false; v.solemn = slow; v.patient = !slow; v.seated = 3; v.doorT.fill(0); v.doors.fill(0); v.staged = false; this.rescue._stopped(true); const ok = this.rescue._depart(v); this.rescue._stopped(false); if (ok) this.leaving = v; return ok; }
   _sendHome() { for (const v of this.sc.vehicles) if (v && v.state === V_PARKED) { v.doorT.fill(0); v.wait = 0; } }
 
   // ---------------------------------------------------------------- camera

@@ -82,7 +82,7 @@ describe("standing on one boot at a high door", () => {
     const { cl, rd } = rig, feet = new Feet();
     const ground = (x, z) => rd.ground(x, z);
     let count = 0, worst = 0, floating = 0, length = 0, clipping = 0, obstruction = 0;
-    measure(rig, n, { seconds: 25, every: 99, each(_t, dt) {
+    measure(rig, n, { seconds: 28, every: 99, each(_t, dt) {
       const c = rd.crew.find(p => p.job === job && p.h > 255 && (p.phase === 2 || p.phase === 5));
       if (!c?.veh) return;
       const a = cl._actors[c.h & 255];

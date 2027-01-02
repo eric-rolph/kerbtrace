@@ -922,12 +922,13 @@ describe("traffic, queues and housekeeping", () => {
     expect(rd.scenes.filter((s) => s.on)).toHaveLength(2);
   });
 
-  it("sends the crew of a Grand Prix: 3 in the medical car, 6 to get somebody out, 3 marshals, the Rescue Chief", () => {
+  it("sends the crew of a Grand Prix: 3 in the medical car, 6 to get somebody out, 3 marshals, the Rescue Chief, and nobody without a seat", () => {
     const r = rig("gp", { people: true }), { rd } = r, seen = new Map();
     crash(r, 500, 1, { level: 3, carIndex: 1 });
     r.run(70, () => { for (const c of rd.crew) if (c.phase !== 0) seen.set(c.job, c.veh?.kind ?? "post"); return true; });
     const n = {}; for (const k of seen.values()) n[k] = (n[k] || 0) + 1;
-    expect(n).toMatchObject({ medicalCar: 3, rescueTruck: 6, firePickup: 3, ambulance: 2, post: 3 });
+    expect([6, 7, 8, 15, 16, 17].filter((j) => !seen.has(j))).toEqual([]); // the six of the extrication team: three in their truck, their doctor in the ambulance, one in the pickup, one on foot
+    expect(n).toMatchObject({ medicalCar: 3, rescueTruck: 3, firePickup: 4, ambulance: 3, post: 4 });
     r.run(330, () => rd.active, 1 / 15); // and all of them go home again
     expectQuiet(r);
   });
