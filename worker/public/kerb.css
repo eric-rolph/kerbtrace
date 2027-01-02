@@ -235,6 +235,7 @@ body.championship #paintBtn { display: none }
 @media (min-width: 821px) and (min-height: 561px) and (max-height: 760px) and (pointer: fine) {
   #raceConfig { gap: 7px; padding: 11px 16px } #raceConfig .rcPills button { min-height: 30px; padding-block: 3px } #raceConfig .rcNote { margin-top: -3px } .rcMore summary { min-height: 30px }
 }
+@media (min-width: 821px) and (max-width: 1180px) { #vehicle { gap: 8px } #vehicle :is(.orbitHint, .number, .camPips) { display: none } .switch { margin-left: 0 } }
 @media (max-width: 1050px) { #grid #liveryPicker { width: min(440px, 46vw) } }
 @media (min-width: 821px) and (min-height: 561px) and (pointer: fine) { body:not(.ai-race-mode) #today:has(#briefing[hidden]) #layout { width: min(17vw, 34vh); height: 27vh } }
 @media (min-width: 1300px) { .csTour ol { grid-template-columns: repeat(6, 1fr) } }

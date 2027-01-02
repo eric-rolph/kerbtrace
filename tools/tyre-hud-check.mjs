@@ -19,6 +19,7 @@ const fonts = html.match(/<style>[^]*?<\/style>/)[0].replace(/vendor\/fonts\/[\w
   path => "data:font/woff2;base64," + readFileSync(new URL(path, root), "base64"));
 const docks = html.slice(html.indexOf('<div class="dock" id="dockBL">'), html.indexOf('<div id="touchPad">'));
 const script = `
+  const onWetTyres = () => false, changing = { active: false };
   const $ = id => document.getElementById(id), tireTempsEl = $("tireTemps");
   ${app.match(/const TIRE_STOPS = .*?;/)[0]}
   ${app.match(/const TIRE_LABELS = [^]*?let _lastTireComp = .*?;/)[0]}

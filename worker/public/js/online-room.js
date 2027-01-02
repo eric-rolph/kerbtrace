@@ -604,7 +604,7 @@ export function onlineRoom({ event, enabled, prepare, start, finish, exit, pause
     el("Pair").hidden = replayOnly;
     setManual(!quickAvailable());
     el("Multi").hidden = replayOnly;
-    el("Multi").open = false;
+    el("Multi").open = el("Duel").open = false;
     el("ClassicRows").hidden = false;
     el("RoomBar").hidden = el("HostBar").hidden = el("Seats").hidden = true;
     try {
