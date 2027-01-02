@@ -355,6 +355,37 @@ describe("Race control", () => {
     }
   });
 
+  it("can take the rolling green together, without anticipating a braking or stationary car", () => {
+    const { r, m } = prepare("short", 8, 1537);
+    const c = r.cars.at(-1);
+    c.v = 33;
+    m.release({});
+    r._env.lap1 = true;
+    function cap({ v = 33, ax = 0, gap = 8, idx = 0, stuck = false } = {}) {
+      r._obsScratch.localYellow = false;
+      r._obsScratch.speedCap = Infinity;
+      r._see(c, r._env, idx, c.s + gap, c.lat, v, 0, ax, stuck, c.totalDist + gap);
+      return r._obsScratch.speedCap;
+    }
+    const open = cap();
+    expect(open).toBeGreaterThan(34);
+    expect(cap({ ax: -5 })).toBeLessThanOrEqual(33);
+    expect(cap({ idx: -1 })).toBeLessThanOrEqual(33);
+    expect(cap({ gap: 5 })).toBeLessThan(33);
+    expect(cap({ v: 0, stuck: true })).toBe(0);
+    r.sc.on = true;
+    expect(cap()).toBe(33);
+    r.sc.on = false;
+    r.raceElapsedMs = 3000;
+    expect(cap()).toBeGreaterThan(33);
+    expect(cap()).toBeLessThan(open);
+    r.raceElapsedMs = 3500;
+    expect(cap()).toBe(33);
+    r.raceElapsedMs = 0;
+    m.restart("lights");
+    expect(cap()).toBe(33);
+  });
+
   it("only judges completed inside passes between rolling green and the line", () => {
     for (const side of [-1, 1]) {
       const { r, m } = prepare("short", 2);

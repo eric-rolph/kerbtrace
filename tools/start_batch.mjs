@@ -4,13 +4,14 @@
 //   node tools/start_batch.mjs --seeds 50 --json /path/to/report.json
 //   node tools/start_batch.mjs --size 22 --handover --json /path/to/handover.json
 //   node tools/start_batch.mjs --delayed --json /path/to/rejoins.json
-//   node tools/start_batch.mjs --size 22 --handover --json /path/to/coasts.json
+//   node tools/start_batch.mjs --size 22 --release --json /path/to/release.json
 //   node tools/start_batch.mjs --size 22 --vacancies --json /path/to/absent.json
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { AIRaceManager, buildLocalFallbackGrid } from "../worker/public/js/ai-race.js";
+import { CAR } from "../worker/public/js/car-data.js";
 import { Sim } from "../worker/public/js/sim.js";
 import { parseTrack } from "../worker/public/js/track.js";
 import { buildWorldColliders, buildWorldLayout } from "../worker/public/js/world-colliders.js";
@@ -26,7 +27,7 @@ const modes = ["standing", "formation", "short", "rolling"];
 function course(id) {
   if (circuits.has(id)) return circuits.get(id);
   const src = new Uint8Array(readFileSync(join(root, "assets/tracks", id, "track.bin")));
-  if (values.handover) {
+  if (values.handover || values.release) {
     // Retain every original feature bit for the browser regression.
     const track = { ...parseTrack(src.buffer), bytes: src };
     const { pitLane } = buildWorldLayout(track);
@@ -49,7 +50,7 @@ function course(id) {
   return data;
 }
 
-async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, coast = null) {
+async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, coast = null, pedal = null) {
   const { track, pitLane, walls } = course(id);
   const sim = await Sim.instantiate(kernel);
   sim.loadTrack(track.bytes, wet);
@@ -57,7 +58,7 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, 
   if (!walls.length || registered !== walls.length) throw new Error("Missing barriers on " + id);
   if (sim.wet !== wet || sim.wetness !== Number(wet)) throw new Error("Wrong weather on " + id);
   let impacts = 0;
-  if (!values.handover && !(sim.features() & DRIVELINE)) throw new Error("Missing driveline on " + id);
+  if (!values.handover && !values.release && !(sim.features() & DRIVELINE)) throw new Error("Missing driveline on " + id);
   let impulses = 0;
   const apply = sim.applyCarContact.bind(sim);
   sim.applyCarContact = (...args) => { ++impulses; return apply(...args); };
@@ -157,13 +158,36 @@ async function drive(id, start, seed, slot, wet, level, hold = 0, slow = false, 
   if (start !== "standing" && (!heat.every(Number.isFinite) || heat.every((v,i) => v === initialHeat[i]))) errors.push("temperature");
   if (coast && (manualTicks !== coast.duration || Math.abs(m.you.d - m.you.target) > 4 ||
       Math.abs(m.you.actual - m.you.lat) > 1 || state.speed < 4)) errors.push("manual handover");
-  return { id, size, absent, registered, ...(coast && { coast, manualTicks, endError: m.you.d - m.you.target, endLateral: m.you.actual - m.you.lat }), wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
+  // Pass the controls straight to the driver at green. No scripted
+  // steering or safety brake. Exercise both ends of each column.
+  let release;
+  if (pedal != null && !errors.length) {
+    const ahead = r.cars.find(c => c.gridSlot === slot - 3);
+    const behind = r.cars.find(c => c.gridSlot === slot + 1);
+    let minAhead = Infinity, minBehind = Infinity, nextShift = 0;
+    const before = state.speed;
+    for (let tick = 0; tick < 1200; tick++) {
+      const change = tick >= nextShift && sim.rpm() > CAR.shiftUpRpm && sim.gear() < 8;
+      if (change) nextShift = tick + 90;
+      sim.step(0, Math.round(Math.max(0, pedal)*65535), Math.round(Math.max(0, -pedal)*65535), change ? 2 : 0);
+      impacts += sim.impacts().length;
+      state = sim.state();
+      r.stepPhysics(DT, sim, state);
+      if (ahead && Math.abs(r._projBuf.lat - ahead.lat) < 2.2) minAhead = Math.min(minAhead, ahead.totalDist-r.playerTotalDist);
+      if (behind && Math.abs(r._projBuf.lat - behind.lat) < 2.2) minBehind = Math.min(minBehind, r.playerTotalDist-behind.totalDist);
+    }
+    release = { pedal, before, after: state.speed, minAhead, minBehind };
+    if (impacts || impulses || r.totalContacts || r.rivalContacts || r.rivalBarrierHits) errors.push("contact after green");
+    if (r.raceElapsedMs !== 3000 || !Number.isFinite(state.speed) ||
+        (pedal === 1 && state.speed <= before) || (pedal < 0 && state.speed >= before)) errors.push("driver input at green");
+  }
+  return { id, size, absent, registered, release, ...(coast && { coast, manualTicks, endError: m.you.d - m.you.target, endLateral: m.you.actual - m.you.lat }), wetness: sim.wetness, impacts, surge, slowest, fastest, passedBy, start, seed, wet, level, slot, hold, slow, atBack: m.atBack, seconds, lightsOff, leadOut, at: m.front, zone: m.greenAt, rows,
     maxError, maxDrift, impulses, carContacts: r.totalContacts, rivalContacts: r.rivalContacts,
     barriers: r.rivalBarrierHits, falseStart, heat, initialHeat, wear: sim.tireWear(1), errors };
 }
 
 const { values } = parseArgs({ options: {
-  vacancies: { type: "boolean", default: false }, handover: { type: "boolean", default: false },
+  release: { type: "boolean", default: false }, vacancies: { type: "boolean", default: false }, handover: { type: "boolean", default: false },
   tracks: { type: "string" },
   offset: { type: "string", default: "0" }, size: { type: "string", default: "8" }, seeds: { type: "string", default: "50" }, json: { type: "string" }, delayed: { type: "boolean" },
 } });
@@ -173,7 +197,22 @@ if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Expected a sta
 if (!Number.isSafeInteger(size) || size < 2 || size > 22) throw new Error("Expected a field of 2 to 22.");
 if (!Number.isSafeInteger(seeds) || seeds < 1) throw new Error("Expected at least one seed.");
 const report = [];
-if (values.handover) {
+if (values.release) {
+  if (size !== 22 || values.handover || values.vacancies || values.delayed) throw Error("Use --release with --size 22 on its own");
+  for (const id of values.tracks ? tracks : ["rot-916938", "rot-916940"]) {
+    for (const wet of [false, true]) {
+      for (const [slot, pedal] of [[22, 1], [22, .7], [22, 0], [21, 1], [12, -.3], [4, -1], [1, -1]]) {
+        const row = await drive(id, "short", 1537, slot, wet, 45, 0, false, null, pedal);
+        report.push(row);
+        if (row.errors.length) {
+          console.error(id, slot, wet, pedal, row.errors);
+          process.exitCode = 1;
+        }
+      }
+    }
+  }
+  console.log("First three seconds of racing", report.filter(r => !r.errors.length).length + "/" + report.length);
+} else if (values.handover) {
   if (size !== 22 || values.vacancies || values.delayed) throw Error("Use --handover with --size 22 on its own");
   // Time both clicks from the moment the player actually sees the
   // road, in ticks at 400 Hz. At Dormenza we saw [1612, 1234] in Chrome.

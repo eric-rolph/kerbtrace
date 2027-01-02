@@ -224,7 +224,10 @@ export class RaceStart {
     const lag = you.target - you.d, closing = p.v - you.v;
     // Judge a lag relative to the assigned station. Other rows are
     // naturally faster as the line closes up into pairs.
-    const slowing = you.speed - you.v > .75 && you.v < p.v;
+    // During the automatic run-up the clutch may take a metre to
+    // engage in the wet. Keep both columns straight through the bite.
+    // A real delay still opens the lane, even at walking speed.
+    const slowing = you.speed - you.v > .75 && you.v < p.v && (!this.joining || lag > 1.6);
     const gaining = lag > 4 || lag > .35 && slowing && along > -9;
     const overlap = Math.abs(along) < 12 + .9*Math.abs(closing);
     const converging = gaining && (along < 5.7 || closing < -.5) ||

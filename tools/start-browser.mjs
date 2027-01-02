@@ -317,6 +317,7 @@ try {
       console.log(opt, "finish", JSON.stringify(finish));
       assert.equal(finish.phase, "racing");
       assert.equal(finish.stage, "racing");
+      assert.equal(finish.hits, 0, "contact at release");
       assert.equal(finish.lap, 1);
       assert.equal(finish.penalty, 0);
       assert.equal(finish.sector, "S1");

@@ -4288,7 +4288,17 @@ export class AIRaceManager {
           + (oAx < -6 ? clamp((-oAx - 6) * 0.25, 0, isPlayer ? 4.5 : 2.4) * (0.7 + 0.45 * env.caution) : 0);
         const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet) * (1.06 - 0.22 * env.caution);
         // Closer than that already: hold the gap, behind the player open it again
-        const vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
+        let vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
+        // On a rolling green the rows are closer than the first-lap margin.
+        // Everyone sees the same signal. Spend only the spare gap for the
+        // next control interval, giving it back as the field stretches out.
+        if (this.raceElapsedMs < 3500 && this.start?.rolling && !this.start.restarts && this.phase === "racing" &&
+            !this.sc.on && !this.vsc.active && !obs.localYellow && oi >= 0 && !stuck && inLane &&
+            oV > 15 && oAx >= -.3 && ds > 5.6) {
+          const fade = Math.min(1, (3500 - this.raceElapsedMs) / 1000);
+          const gain = Math.min(20 * CONTROL_SEC, ds - 5.6); // close no faster than the spare metres per second
+          vSafe = Math.max(vSafe, oV + gain * fade);
+        }
         // Almost stopped behind something that will not move: creep round it. At a speed of nothing no wheel steers, and he
         // would stand there for the rest of the race
         const queues = oi >= 0 && !this.cars[oi].retired && this.cars[oi].stoodSec < 14; // he only waits himself and may want to come back a little: leave him the room
