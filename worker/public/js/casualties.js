@@ -83,6 +83,15 @@ const FRONT2 = both({ SB: 0.03, SR: 0.19, SY: 0.41, HP: 0.43, HY: 0.36, LR: 2.23
 const TUCKED = pose({ SB: 0.16, HP: 0.32, LR: 0.62, LA: -0.05, LE: 2.05, LT: 0.8, RR: 0.62, RA: -0.05, RE: 2.05, RT: 0.8, HL: 0.42, KL: 0.62, HR: 0.36, KR: 0.55, HA: 0.02 });
 // Laid straight, for the stretcher and under a sheet
 const STRAIGHT = pose({ LR: -0.16, LA: 0.16, LE: 0.12, RR: -0.16, RA: 0.16, RE: 0.12, HL: 0.01, KL: 0.03, HR: 0.01, KR: 0.03, HA: 0.02, HP: 0.02 });
+// Keep the wrists alongside the torso in a narrow stand. The same
+// fall on open ground can finish with an arm out to the side.
+const ROW_REST = BACK.map(p => {
+  const q = p.slice();
+  q[LA] = q[RA] = .055;
+  q[LR] = q[RR] = -.18;
+  q[LE] = .14; q[RE] = .15;
+  return q;
+});
 const LEGS_SIT = { HL: 1.46, KL: 0.07, HR: 2.18, KR: 1.47, HA: 0.08 };
 const SITS = []; // by the part that hurts
 SITS[REGION.HEAD] = pose({ ...LEGS_SIT, SB: 0.5, HP: 0.42, LR: 0.55, LE: 0.75, LT: 0.5, RR: 1.42, RA: 0.05, RE: 2.05, RT: 0.35 });
@@ -248,7 +257,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.yieldTo = null; this.trailing = this.refuge = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -840,6 +849,7 @@ export class Casualties {
     // that arm from the current side before spreading it on the back.
     const turning = !h.drv && h.phase === LIE && !h.spinTo;
     const angle = turning ? h.spin : h.spinTo, s = Math.abs(angle);
+    if (h.stand >= 0 && s < .5) return ROW_REST[Math.floor(h.u * 2.999)];
     if (!h.drv && h.signs?.breathing === false && s < .5) return BACK[0];
     return s < .5 ? BACK[Math.floor(h.u * 2.999)] :
       (s < 1.6 ? SIDE : s > 1.9 ? FRONT : FRONT2)[angle > 0 ? 0 : 1];
@@ -1049,7 +1059,7 @@ export class Casualties {
       if (!(M.phase === DO && B.phase === DO)) {
         // An occupied handle delays the lift. Keep the original
         // team and ask the people in their path to step aside.
-        if (!h.drv && this.time > h.asked) {
+        if (!h.drv && !h.row && this.time > h.asked) {
           h.asked = this.time + .6;
           this._stepAside(h.a, Math.sin(h.yaw), Math.cos(h.yaw));
         }
@@ -1756,7 +1766,9 @@ export class Casualties {
   _stepAside(f, ux, uz, approach = false) {
     for (const w of this.help) {
       if (!w.on || w.job !== WATCH && w.job !== SHOCK || w.phase !== DO || w.k > 0 || w.mate) continue;
-      if (approach && (w.pause || w.panel || w.a.experience?.contact)) continue;
+      // A watcher on a tier already has a place off the stretcher
+      // route. A lateral step here could take them over the front rail.
+      if (w.a.stand >= 0 || approach && (w.pause || w.panel || w.a.experience?.contact)) continue;
       const dx = w.a.x - f.x, dz = w.a.z - f.z, u = dx * ux + dz * uz, l = dx * uz - dz * ux;
       if (u < -2.8 || u > (approach ? .9 : 3.2) || Math.abs(l) > .95) continue;
       for (let k = 0; k < 6; k++) {
@@ -2234,7 +2246,7 @@ export class Casualties {
     if (seat && w.station) {
       const p = w.station;
       w.gx = w.kx = p.x; w.gz = w.kz = p.z;
-      w.gyaw = p.yaw; w.rowFloor = p.level;
+      w.gyaw = p.yaw; w.rowFloor = p.level; w.bench = false;
       return;
     }
     if (seat && rowPlan(C, h)) {

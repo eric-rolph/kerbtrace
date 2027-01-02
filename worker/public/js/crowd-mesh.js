@@ -292,17 +292,18 @@ function buildNearBody() {
 /** Moulded tip-up seat bolted to the tread. Front is +Z, the origin is the seat centre on the tread. */
 function seatShell(b, near) {
   const o = { chain: CH.SEAT, vis: VIS.SEAT, slot: SL.SEAT };
+  const pan = { ...o, bw: 1 };
   if (!near) {
     b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43 + r * 0.43, -0.17 - r * 0.07], o);
-    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43, PAN_LIP - r * (PAN_LIP + 0.18)], o);
-    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, 0.06 + r * 0.36, 0.06], { ...o, slot: SL.DARK });
+    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43, PAN_LIP - r * (PAN_LIP + 0.18)], pan);
+    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, 0.06 + r * 0.36, -.158], { ...o, slot: SL.DARK });
     return;
   }
   const back = (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225 * (1 - 0.16 * r * r), 0.43 + r * 0.44, -0.175 - r * 0.075 + x * x * 0.035]; };
   b.patch(3, 2, back, o);
-  b.patch(3, 1, (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225, 0.435 + x * x * 0.022 - (r < 0.5 ? 0.012 : 0), PAN_LIP - r * (PAN_LIP + 0.18)]; }, o);
-  b.box(0, 0.408, (PAN_LIP - 0.18) / 2, 0.43, 0.030, PAN_LIP + 0.174, { ...o, faces: "xXyZ" });
-  for (const s of [-1, 1]) b.box(s * 0.16, 0.20, -0.06, 0.045, 0.40, 0.070, { ...o, slot: SL.DARK, faces: "xXZz" });
+  b.patch(3, 1, (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225, 0.435 + x * x * 0.022 - (r < 0.5 ? 0.012 : 0), PAN_LIP - r * (PAN_LIP + 0.18)]; }, pan);
+  b.box(0, 0.408, (PAN_LIP - 0.18) / 2, 0.43, 0.030, PAN_LIP + 0.174, { ...pan, faces: "xXyZ" });
+  for (const s of [-1, 1]) b.box(s * 0.16, 0.20, -.158, 0.045, 0.40, 0.054, { ...o, slot: SL.DARK, faces: "xXZz" });
 }
 
 /** Middle body: same skeleton, about 175 triangles. */
@@ -2160,6 +2161,30 @@ void crowdVertex(out vec3 oPos, out vec3 oNrm) {
     vec2 flagUv = vec2(0.75 + 0.125 * (float((kinds >> 4) & 1) + aUv.x), 0.5 + 0.125 * (float((kinds >> 5) & 1) + aUv.y));
 
     if (chain == ${CH.SEAT}) {
+      if (w > .5) {
+        // The pan springs up after the occupant stands clear. Only
+        // displaced rows read footfalls. The hinge and frame stay put.
+        float fold = 0.0;
+        if ((fl & ${F.PERSON}) == 0) {
+          fold = iB.y < 0.0 ? smoothstep(.48, 1.06, uWindTime + 1.0 + iB.y) : 1.0;
+        } else if (uCrowdEscapeN > 0 && iD.z < -1.0) {
+          int block = int(-iD.z) - 1;
+          int at = int(texelFetch(uCrowdEscape, ivec2(block % ${STEP_WIDTH}, block / ${STEP_WIDTH}), 0).x);
+          int seat = int(fract(-iD.z) * ${ROW_SLOTS}.0);
+          if (at > 0 && seat > 0) {
+            at += seat - 1;
+            float travel = texelFetch(uCrowdEscape, ivec2(at % ${STEP_WIDTH}, at / ${STEP_WIDTH}), 0).x;
+            fold = smoothstep(.13, .51, abs(travel));
+          }
+        }
+        if (fold > 0.0) {
+          vec2 hinge = vec2(.435, -.175 - ${SEAT_SETBACK});
+          float angle = 1.42 * fold, c = cos(angle), s = sin(angle);
+          mat2 tip = mat2(c, -s, s, c);
+          p.yz = hinge + tip * (p.yz - hinge);
+          n.yz = tip * n.yz;
+        }
+      }
       ao = mix(0.42, 1.0, smoothstep(0.05, 0.85, p.y)) * ((fl & ${F.PERSON}) != 0 ? 0.72 : 1.0);
       mat3 Y = cMy(iA.w);
       oPos = iA.xyz + Y * p; oNrm = Y * n;
@@ -3986,7 +4011,11 @@ export function createCrowdSystem({
     if (!v || !Number.isInteger(i) || i < 0 || i >= v.count) return;
     const a = v.array, j = i * REC, fl = a[j + 6];
     if (!(fl & F.PERSON) || fl & (F.SMASHED | F.KID | F.WHEELS | F.BANNER | F.FLAG | F.UMBRELLA)) return;
+    // A vacant chair has no conversation group. Reuse that channel
+    // for the time it was vacated, even before anyone else moves.
+    const group = a[j + 5];
     const set = flags => {
+      a[j + 5] = v.unit.array[(v.offset + i) * REC + 5] = flags & F.PERSON ? group : -1 - windUniform.value;
       a[j + 6] = v.unit.array[(v.offset + i) * REC + 6] = flags;
       touched(v); escape.occupancy(v);
     };

@@ -675,12 +675,12 @@ describe("CrowdLife access to occupied tiers", () => {
     ctx.camFwd.set(-1, -.25, 0).normalize();
     C.setShown(true);
     run(cl, ctx, .4);
-    const patient = (i, offset, state, seed, air = true) => {
+    const patient = (i, offset, state, seed, air = true, push = 3) => {
       const p = cl._rowPt(0, lane + offset, i, {});
       const a = cl._care("FAN", p.x, p.y, p.z, s.trackYaw, seed);
       a.stand = 0;
       return C._begin(a, { tick: C.tick, ...p, state, ais: state - 1, region: 2, stand: 0,
-        seed: a.seed, down: true, vx: s.rx * 3, vz: s.rz * 3, breathing: air }, true);
+        seed: a.seed, down: true, vx: s.rx * push, vz: s.rz * push, breathing: air }, true);
     };
     return { cl, ctx, C, s, p, sys, patient };
   }
@@ -720,6 +720,9 @@ describe("CrowdLife access to occupied tiers", () => {
     const { cl, ctx, C, s, patient } = start();
     const h = patient(3, 2.86, 5, 1, false);
     let call = false, helped = false, recovered = false, screen = false, top = -1, closest = Infinity;
+    let knee = Infinity, wrist = Infinity, ankle = 0;
+    const working = new Set();
+    const across = (f, i) => (f[i] - h.px) * s.fx + (f[i + 2] - h.pz) * s.fz;
     run(cl, ctx, 160, () => {
       if (!h.on) return false;
       call ||= C.response.calls === 1;
@@ -727,6 +730,17 @@ describe("CrowdLife access to occupied tiers", () => {
       recovered ||= h.signs.recovered > 0;
       const group = C.help.filter(w => w.on);
       screen ||= group.some(w => w.panel?.ready);
+      for (const w of group) {
+        const a = w.a;
+        if (!a.hands || !a.posed || w.k < .99 || w.job !== K.AID && w.job !== K.MEDIC) continue;
+        // Follow the actual shin and wrist transforms through handover.
+        // Widely separated hips can still hide a knee through a shoulder.
+        working.add(w.job);
+        const m = cl._bodyArr[7], j = 32 * a.mi + 12;
+        knee = Math.min(knee, across(m, j), across(m, j + 16));
+        wrist = Math.min(wrist, across(h.a.fr, 57), across(h.a.fr, 69));
+        ankle = Math.max(ankle, across(a.fr, 81), across(a.fr, 93));
+      }
       for (let i = 0; i < group.length; ++i) for (let j = 0; j < i; ++j) {
         const a = group[i].a, b = group[j].a;
         closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
@@ -734,9 +748,35 @@ describe("CrowdLife access to occupied tiers", () => {
       if (h.phase === K.CARRY) top = Math.max(top, h.y);
     }, 1 / 30);
     expect([call, helped, recovered, screen]).toEqual([true, true, true, true]);
+    expect(working).toEqual(new Set([K.AID, K.MEDIC]));
+    expect(knee).toBeGreaterThan(.24);
+    expect(wrist).toBeGreaterThan(-.27);
+    expect(ankle).toBeLessThan(s.stepD - .31);
     expect(closest).toBeGreaterThan(.43);
     expect(top).toBeGreaterThan(s.oy + (s.tiers - 1) * s.stepH);
     expect(h.on).toBe(false);
+    cl.reset(); cl.dispose();
+  });
+
+  it("keeps the front row witness behind the glass when the head carrier takes the last step", () => {
+    const { cl, ctx, C, s, patient } = start();
+    const h = patient(0, -3.55, 5, 1, true, -3);
+    let readings = 0, front = Infinity, gap = Infinity;
+    run(cl, ctx, 123, () => {
+      if (!h.on || h.phase === K.CARRY) return false;
+      if (h.phase !== K.RAISE) return;
+      const head = h.who[K.MEDIC2].a;
+      for (const w of C.help) if (w.on && w.seat && !w.seat.calling) {
+        const a = w.a;
+        front = Math.min(front, (a.x - s.ox) * s.fx + (a.z - s.oz) * s.fz);
+        gap = Math.min(gap, Math.hypot(a.x - head.x, a.z - head.z));
+        readings++;
+      }
+    }, 1 / 30);
+    expect(readings).toBeGreaterThan(40);
+    expect(front).toBeGreaterThan(.5);
+    expect(gap).toBeGreaterThan(.43);
+    expect(h.phase).toBe(K.CARRY);
     cl.reset(); cl.dispose();
   });
 

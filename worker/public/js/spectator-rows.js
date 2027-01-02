@@ -11,7 +11,8 @@ const along = (s, x, z) => (x - s.ox) * s.rx + (z - s.oz) * s.rz;
 const depth = (s, x, z) => (x - s.ox) * s.fx + (z - s.oz) * s.fz;
 const tier = (s, y) => clamp(Math.round((y - s.oy) / s.stepH) - 1, 0, s.tiers - 1);
 const floor = (s, i) => s.oy + (i + 1) * s.stepH;
-const landing = (s, i) => i * s.stepD + .34;
+const landing = (s, i) => i * s.stepD + .31;
+const KNEEL_DEPTH = .415;
 
 function aisle(s, x, sign = 0) {
   let best = NaN, cost = Infinity;
@@ -225,20 +226,23 @@ export function rowSpot(w, who, raise) {
     walk = x + feet * (raise ? 1.29 : 1.56) * k;
     work = x + feet * (raise ? 1.29 : 1.39) * k;
   } else if (who === "medic") {
-    walk = work = x - feet * .37 * k;
-    z += .265;
+    walk = work = x - feet * .32 * k;
+    // Leave room for both knees between the shoulder and the bench.
+    // Face the chest squarely instead of kneeling across the hip.
+    z += KNEEL_DEPTH;
   } else {
     const side = Math.sign(along(s, w.a.x, w.a.z) - x) || -feet;
     walk = work = x + side * (who === "watch" ? 2.52 + w.u : 1.65) * k;
     if ((w.seat || w.reserve) && who === "watch") {
       // Step back to the bench, away from the incoming clinician.
-      walk = work = x + feet * (w.rowDuty === "support" ? -1.49 : .44) * k;
+      const fromFeet = (r.head - x) * feet > 0;
+      walk = work = x + feet * (w.rowDuty === "support" || fromFeet ? -1.78 : .84) * k;
       for (const lane of s.aisleXs) if (Math.abs(walk - lane) < .97) {
         // Use the far bench if the near one is beside the head
         // or inside the turn on to the stairs.
         walk = work = lane + (Math.sign(lane - x) || feet) * 1.08;
       }
-      z += .62;
+      z += .475;
     } else if (who === "watch" && w.service && h.over) {
       // Keep the two people leaving the head in the order in which
       // they knelt. One waits until the other is up and a step away.
@@ -252,7 +256,7 @@ export function rowSpot(w, who, raise) {
       if (w.service) {
         // Step back to the bench until both carriers have passed.
         walk = work = along(s, w.a.x, w.a.z);
-        z += .56;
+        z += .484;
       } else walk = work = x - r.exit * (1.99 + .72 * w.u);
     }
   }
@@ -261,11 +265,12 @@ export function rowSpot(w, who, raise) {
     w[a] = s.ox + s.rx * u + s.fx * v;
     w[b] = s.oz + s.rz * u + s.fz * v;
   };
-  put("gx", "gz", walk, who === "medic" ? landing(s, i) : z);
+  w.bench = who === "medic";
+  put("gx", "gz", walk);
   put("kx", "kz", work);
   w.rowFloor = w.seat?.calling ? w.seat.level : i;
   w.gyaw = raise && (who === "foot" || who === "head") ? Math.atan2(r.exit * r.turn * s.rx, r.exit * r.turn * s.rz)
-    : Math.atan2(h.px - w.kx, h.pz - w.kz);
+    : who === "medic" ? Math.atan2(-s.fx, -s.fz) : Math.atan2(h.px - w.kx, h.pz - w.kz);
 }
 
 // A new fire interrupts care. On a raised tread, move back along
@@ -307,9 +312,9 @@ export function walkRow(d, w, dt) {
   if (other && (!other.on || other.h !== w.h || other.phase !== 0 || w.h.unsafe)) w.yieldTo = null;
   // Somebody further down may have stopped to let a spectator get up.
   // Keep the same order on the stair until everyone reaches the row.
-  const behind = w.rowRank > 0 && !w.h.unsafe && !w.h.cared && w.h.team === 1 &&
+  const behind = w.service && !w.reserve && !w.h.unsafe && !w.h.cared && w.h.team === 1 &&
     d.help.some(p => p.on && p.h === w.h && p.phase === 0 && p.rowDuty &&
-      p.entrance === w.entrance && p.rowRank < w.rowRank &&
+      (p.reserve ? a.tread.flight && p.a.y <= a.y : p.entrance === w.entrance && p.rowRank < w.rowRank) &&
       Math.hypot(a.x - p.a.x, a.y - p.a.y, a.z - p.a.z) < .69);
   if (w.rowWait > 0 || w.yieldTo || behind) {
     w.rowWait = Math.max(0, w.rowWait - dt);
@@ -341,6 +346,22 @@ export function walkRow(d, w, dt) {
       if (Math.abs(start - at) > .02 || here < .18 || here > .58)
         points.push(C._standPt(a.stand, at, (i + 1) * s.stepH, landing(s, i), {}));
       points.push(C._standPt(a.stand, at, (end + 1) * s.stepH, landing(s, end), {}));
+    }
+    if (w.rowDuty === "medic" && w.h.over && !w.refuge && !w.bench && !w.trailing && i === end) {
+      // After covering, leave between the bench and the head, in the
+      // space the second medic has just cleared.
+      const at = w.h.row.x - w.h.row.feet * 1.13;
+      points.push(C._standPt(a.stand, at, (end + 1) * s.stepH, landing(s, end), {}));
+    }
+    if (!w.refuge && !w.trailing && w.bench) {
+      // Reach the side of the bench before passing the person's head
+      // or feet. Plant both boots here before dropping onto the knees.
+      const offset = (i === end ? start : lane) - w.h.row.x;
+      const side = Math.sign(offset);
+      const pass = (f, v) => points.push(C._standPt(a.stand,
+        w.h.row.x + side * f, (end + 1) * s.stepH, landing(s, end) + v, {}));
+      if (Math.abs(offset) > 1.26) pass(1.24, 0);
+      if (Math.abs(offset) > .85) pass(.83, KNEEL_DEPTH);
     }
     points.push({ x: w.gx, y: floor(s, end), z: w.gz });
     route = w.route = { x: w.gx, z: w.gz, i: w.rowFloor, points, n: 0 };
