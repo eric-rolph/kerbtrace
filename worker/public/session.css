@@ -3388,6 +3388,10 @@ body.championship .rcRow:has(> #rcTime, > #rcEvent, > #rcStyle),body.championshi
 .rcRow.changed .rcLbl { color:var(--accent) }
 #rcMore .rcLbl { white-space:nowrap; font-size:12px; letter-spacing:-.01em }
 #rcReset { margin-top:8px }
+#raceConfig .rcCompact { flex-wrap:wrap }
+.rcMoreBody, #rcRules, .rcMoreBody .rcPills { min-width:0 }
+#rcRules .rcPills, .rcMoreBody #rcLaps { flex-wrap:wrap }
+#rcRules .rcPills button, .rcMoreBody #rcLaps button { flex:1 1 auto; min-width:0; padding-inline:4px; white-space:normal }
 @media(max-width:900px) {
   .csHub { grid-template-columns:1fr }
   .csChoice { grid-template-columns:70px minmax(0,1fr) }
