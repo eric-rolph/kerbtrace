@@ -91,7 +91,11 @@ const BENT = pose({ SB: 0.92, HP: -0.1, LR: 1.05, LA: 0.05, LE: 0.12, RR: 1.05, 
 const SQUAT = pose({ HL: 1.55, KL: 2.15, HR: 1.5, KR: 2.1, SB: 0.55, HP: 0.1, LR: 0.8, LE: 0.4, RR: 0.8, RE: 0.4, LA: 0.12, RA: 0.12 });
 // ---------------------------------------------------------------- and the others
 const KNEEL = pose({ HL: 0.30, KL: 1.86, HR: 0.26, KR: 1.82, HA: 0.05, SB: 0.35, HP: 0.34, LR: 0.5, LE: 0.6, RR: 0.5, RE: 0.6 });
-const READY = pose({ HL: .55, KL: 2.07, HR: .51, KR: 2.03, HA: .076, SB: -.055, HP: .63, LR: .33, LE: .83, LT: .31, RR: .32, RE: .87, RT: .33 });
+// Support the shins where they touch the ground. The relief should
+// not take another step through a forearm when leaning over the hands.
+const SUPPORT = KNEEL.slice();
+SUPPORT[BOB] = .067;
+const READY = pose({ HL: .36, KL: 1.88, HR: .32, KR: 1.84, HA: .076, BOB: .067, SB: -.055, HP: .63, LR: .33, LE: .83, LT: .31, RR: .32, RE: .87, RT: .33 });
 const HEELS = pose({ HL: 0.92, KL: 2.44, HR: 0.88, KR: 2.40, HA: 0.08, SB: 0.24, HP: 0.5, LR: 0.6, LE: 0.7, LT: 0.3, RR: 0.6, RE: 0.7, RT: 0.3 });
 const BOWED = pose({ SB: 0.06, HP: 0.62, LR: 0.34, LA: 0.02, LE: 0.62, LT: 0.7, RR: 0.36, RA: 0.02, RE: 0.6, RT: 0.72, HL: 0.02, KL: 0.03, HR: 0.02, KR: 0.03 });
 const SICK = pose({ SB: 1.12, HP: 0.28, LR: 1.25, LA: 0.02, LE: 0.16, RR: 0.95, RA: 0.02, RE: 1.5, RT: 1.1, HL: 0.5, KL: 0.72, HR: 0.44, KR: 0.62 });
@@ -217,7 +221,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = null; this.noPhone = this.briefed = false; this.reserve = false; this.helped = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = null; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -1391,6 +1395,7 @@ export class Casualties {
     }
     this._standBack(first);
     first.mode = 7;
+    first.stepUp = working && first.k > .92 && medic.bank !== first.bank;
   }
 
   _record(h, job, a, service = false) {
@@ -1957,16 +1962,20 @@ export class Casualties {
     if (h.drv && w.fetch) { const x = h.ex, z = h.ez; if (this._vanAt(h, 0.8)) { w.gx = w.kx = h.ex; w.gz = w.kz = h.ez; w.gyaw = h.drv.van.yaw; h.ex = x; h.ez = z; return; } w.fetch = false; }
     switch (w.job) {
       case KIN:
-        if (seat) spot(1.3, 0, 1.18, 0); else if (sit) spot(-0.12, -s * 0.86, -0.12, -s * 0.66); else spot(0.1, -s * 0.92, 0.1, -s * 0.67);
+        if (seat) spot(1.3, 0, 1.18, 0); else if (sit) spot(-0.12, -s * 0.86, -0.12, -s * 0.66); else {
+          const back = !h.drv && h.signs?.breathing === false;
+          spot(.1, -s * .92, .1, -s * (back ? .81 : .67));
+        }
         w.gyaw = Math.atan2(h.px - w.gx, h.pz - w.gz); break;
       case AID: case MEDIC: {
         const at = h.state === DEAD || h.signs?.breathing === false ? 0.32 : sit ? -0.05 : h.region === REGION.LEGS ? -0.30 : h.region === REGION.HEAD ? 0.42 : h.region === REGION.BELLY ? 0.06 : 0.28;
         const inAisle = w.job === MEDIC && !h.drv && !this._clear(h, at, 0.86, s);
-        const space = !sit && !h.drv && h.signs?.breathing === false ? .47 : sit ? .66 : .58;
+        const space = !sit && !h.drv && h.signs?.breathing === false
+          ? .335 * h.a.scale + .31 * a.scale : sit ? .66 : .58;
         spot(at, s * (inAisle && !sit ? 0.63 : 0.86), at, s * space); break;
       }
       case HOLD: case MEDIC2:
-        if (h.phase === RAISE) spot(1.42, 0, 1.42, 0); else if (sit && w.job === MEDIC2) spot(0.95, 0, 0.62, 0); else spot(1.34, 0, 1.12, 0);
+        if (h.phase === RAISE) spot(1.42, 0, 1.42, 0); else if (sit && w.job === MEDIC2) spot(0.95, 0, 0.62, 0); else spot(1.34, 0, !h.drv && h.phase === LIE ? 1.22 : 1.12, 0);
         break;
       case BEARER: {
         if (h.phase === RAISE) spot(-1.29, 0, -1.29, 0);
@@ -2328,13 +2337,25 @@ export class Casualties {
   }
   _rise(w, dt) {
     const a = w.a;
-    w.k = Math.max(0, w.k - dt / 0.9); a.moving = false;
-    const e = ease(w.k), x = w.kx + (w.sx - w.kx) * (1 - e), z = w.kz + (w.sz - w.kz) * (1 - e);
+    // When the replacement works from across the patient, the
+    // bystander has room to set a boot down before lifting off the
+    // other knee. Clearing a shared kneeling spot still takes priority.
+    const time = w.stepUp ? 1.24 : .9;
+    w.k = Math.max(0, w.k - dt / time); a.moving = false;
+    const t = (1 - w.k) * time;
+    const e = ease(w.stepUp ? w.k * time / .75 : w.k), x = w.kx + (w.sx - w.kx) * (1 - e), z = w.kz + (w.sz - w.kz) * (1 - e);
     a.x = x; a.z = z; a.y = a.stand >= 0 ? a.y : this.crowd._floor(a, x, z);
     this.space.body(w.id, x, z, 0.32);
-    for (let q = 0; q < NPOSE; q++) w.P[q] = LEADS[q] + (KNEEL[q] - LEADS[q]) * e;
-    this._show(w, dt, 9);
+    const folded = w.stepUp || !w.h.drv && w.h.signs?.breathing === false ? SUPPORT : KNEEL;
+    for (let q = 0; q < NPOSE; q++) w.P[q] = LEADS[q] + (folded[q] - LEADS[q]) * e;
+    if (w.stepUp) {
+      const step = ease(t / .3) * (1 - ease((t - .49) / .61));
+      w.P[HR] += .8 * step; w.P[KR] += .13 * step;
+      w.P[SB] += .08 * step; w.P[BOB] -= .045 * step;
+    }
+    this._show(w, dt, w.stepUp ? 12 : 9);
     if (w.k <= 0) {
+      w.stepUp = false;
       w.n = 0;
       if (w.retarget) { this._target(w); this._slide(w); w.retarget = false; }
     }
@@ -2509,7 +2530,7 @@ export class Casualties {
       if (!h.drv && h.phase === LIE && b.posed && !b.zeroed) {
         // Let the knees take the weight. Aim on the outside of each
         // ear in the person's actual head frame, even on a bank.
-        P.set(HEELS); P[SB] = .77; P[HP] = .53; P[HY] = .036 * Math.sin(T * .44);
+        P.set(HEELS); P[SB] = .71; P[HP] = .58; P[HY] = .036 * Math.sin(T * .44);
         const f = b.fr;
         for (let hand = 1; hand >= -1; hand -= 2) {
           const side = .135 * hand * k;
@@ -2525,6 +2546,7 @@ export class Casualties {
     }
     if (!h.drv && (job === AID || job === MEDIC) && h.phase === LIE && h.state >= STILL) {
       const signs = h.signs;
+      if (!signs.breathing) P.set(SUPPORT);
       if (resuscitate(this, w, h, dt, e > .96, w.service)) {
         compress(w, h);
         return;
@@ -2532,7 +2554,7 @@ export class Casualties {
       if (signs.reaching === w.id && signs.reachTick === this.time && signs.reach < 1) {
         // Transfer the load over the hands after the other helper
         // clears the chest. A transfer starts with the knees back.
-        const from = signs.cpr ? READY : KNEEL, k = ease(signs.reach);
+        const from = signs.cpr ? READY : SUPPORT, k = ease(signs.reach);
         compress(w, h);
         for (let i = 0; i < NPOSE; i++) {
           const start = !signs.cpr && i === SB ? .68 : from[i];
@@ -2568,7 +2590,7 @@ export class Casualties {
     if (!h.drv && h.signs?.breathing === false) {
       // Keep the working side clear. A stranger stays back and
       // watches for a cue. A companion can hold the nearer hand.
-      P.set(HEELS); P[SB] = .28 + .025 * Math.sin(T * .67); P[HP] = .54;
+      P.set(HEELS); P[BOB] = .062; P[SB] = .28 + .025 * Math.sin(T * .67); P[HP] = .54;
       P[HY] = headLeft * (.52 + .24 * Math.sin(T * .72));
       this._handsAt(w, .305, .175, .405, .34);
       if (acquainted(h, a) && b.posed && !b.zeroed) {

@@ -25,7 +25,7 @@ const CARRY = 100; // part numbers from here on are things in their hands
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /** Shortest distance between two segments (Ericson, Real-Time Collision Detection). */
-function segSeg(P, a, Q, b) {
+export function segSeg(P, a, Q, b) {
   const d1x = P[a + 3] - P[a], d1y = P[a + 4] - P[a + 1], d1z = P[a + 5] - P[a + 2], d2x = Q[b + 3] - Q[b], d2y = Q[b + 4] - Q[b + 1], d2z = Q[b + 5] - Q[b + 2];
   const rx = P[a] - Q[b], ry = P[a + 1] - Q[b + 1], rz = P[a + 2] - Q[b + 2], A = d1x * d1x + d1y * d1y + d1z * d1z, E = d2x * d2x + d2y * d2y + d2z * d2z, f = d2x * rx + d2y * ry + d2z * rz;
   let s = 0, t = 0;
