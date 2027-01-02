@@ -284,6 +284,7 @@ export class RaceStart {
     this.rejoin = paceMap(r.geom, r.wet, 1, true, 9);
     this.stage = short ? "forming" : "formation";
     this.moving = true;
+    r.field?.rest();
     const atBox = [];
     atBox[r.playerGridSlot] = null; // only the player's box has a null driver
     for (const c of r.cars) atBox[c.gridSlot] = c;

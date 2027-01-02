@@ -2510,6 +2510,8 @@ const _engTel = {
 };
 const _tvOnboardOpts = { cornerTag: "", didCut: false, reverse: false };
 const _tvInsertOpts = { allowOnboard: true, dynamicBrakingInsert: true };
+/** The rivals of a local race drive the full physics themselves (rival-field.js). ?rivals=real or plain, for comparison. */
+const realRivals = () => asked.has("rivals") ? asked.get("rivals") === "real" : raceSettings.realRivals === true;
 let qualifyingForRace = false;
 let lastQualifyingLapMs = null;
 const championshipTouches = {}; // contacts of the player in this race: { driver: how many }
@@ -5624,6 +5626,7 @@ function syncRaceConfigUI() {
   setPills("rcSkill", raceSettings.skillMode);
   setPills("rcAggression", raceSettings.aggressionPreset);
   setPills("rcGridSize", raceSettings.gridSize);
+  setPills("rcReal", realRivals() ? "real" : "plain");
   syncRulebook(raceSettings, { laps: syncRaceSetup(raceSettings, { lapM, lapMs, wet }), wet });
   const isStraight = raceSettings.raceFormat === "straight";
   const weekendLine = $("rcWeekend");
@@ -5858,7 +5861,7 @@ async function placeField(gridResp, kept, qualifyingLapMs, weekendGrid) {
   _touchedBy = -1;
   for (const id of Object.keys(championshipTouches)) delete championshipTouches[id];
   carFailed = false;
-  const setup = aiRace.setupRace(gridResp, weekendGrid?.settings ?? kept?.settings ?? raceSetup(), { wet: wet || changing.startsWet, grid: weekendGrid?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) });
+  const setup = aiRace.setupRace(gridResp, { ...(weekendGrid?.settings ?? kept?.settings ?? raceSetup()), realRivals: realRivals() && !kept }, { wet: wet || changing.startsWet, grid: weekendGrid?.grid ?? (kept && gridOf(kept)), qualifyingLapMs, playerTeamId: activeTeamLivery.id, playerBestMs: wet ? null : bestMs, referenceMs: kept ? kept.referenceMs ?? null : house?.author ?? null, tyreLife: hasTyreLife(sim) , sim });
   if (ranked) season.checkRotation(liveSeasonPeriod());
   const goalNotice = syncGoals(aiRace.cars, setup.playerGridPos);
   const firstSet = changing.startsWet ? "W" : aiRace.playerCompound;
@@ -6215,6 +6218,13 @@ if ($("rcAggression")) {
     syncRaceConfigUI();
   });
 }
+$("rcReal")?.addEventListener("click", (e) => {
+  const val = e.target.closest("button[data-val]")?.dataset.val;
+  if (!val) return;
+  raceSettings.realRivals = val === "real";
+  syncRaceConfigUI();
+  saveRaceSettings();
+});
 if ($("rcGridSize")) {
   $("rcGridSize").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");

@@ -33,6 +33,7 @@ import { hasDriveline, startPedal } from "./rival-launch.js";
 import { HOLD_RPM } from "./driveline-data.js";
 import { PART_FLAG } from "./sim.js";
 import { CAR_HALF_W, CAR_HALF_L, driveRival, rivalGear, carContact, strikeRival, barrierIndex } from "./rival-dynamics.js";
+import { ERROR, RivalField } from "./rival-field.js";
 import { RaceStory } from "./race-story.js";
 import { SafetyCar } from "./safety-car.js";
 import { Stewards } from "./stewards.js";
@@ -346,6 +347,7 @@ export const DEFAULT_RACE_SETTINGS = Object.freeze({
   failures: true,             // cars that break down or miss the start; a championship brings its own
   caution: "all",             // "off" | "virtual": never the real safety car, no red flag | "all"
   qualiFormat: "one",         // "one": a single lap from standstill | "laps": out-lap and timed flying laps
+  realRivals: false,          // the rivals drive the full physics, each with wheel and pedals (rival-field.js). Local races only; setupRace then needs the Sim
 });
 
 /** The largest grid of a local race, with the player. Online rooms have eight places of their own. */
@@ -797,6 +799,7 @@ export class AIRaceManager {
     this._playerLapsDone = 0;
     this._holdSec = 0;          // s left of driving on after the player's flag or a red flag
     this._redRows = null;       // the order when the race was stopped
+    this.field = null;          // the cars of the rivals in the kernel (rival-field.js), with the setting realRivals
     this._alone = false;        // the rest of a race is being worked out, without the player and without a sound
     this._qualiField = null;
     this._rand = Math.random;
@@ -1122,6 +1125,8 @@ export class AIRaceManager {
 
   /** Hide all AI cars cleanly when returning to Time Trial or Menu. */
   deactivate() {
+    this.field?.end();
+    this.field = null;
     this.active = false;
     this.phase = "idle";
     this._redRows = null;
@@ -1153,7 +1158,7 @@ export class AIRaceManager {
   }
 
   /** Prepare an AI grid (uses Cloudflare Workers AI response or fallback) and compute standing grid poses. */
-  setupRace(gridResponse, settings = {}, { wet = false, qualifyingLapMs = null, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, tyreLife = false, grid = null } = {}) {
+  setupRace(gridResponse, settings = {}, { wet = false, qualifyingLapMs = null, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, tyreLife = false, grid = null, sim = null } = {}) {
     this.settings = { ...DEFAULT_RACE_SETTINGS, ...settings };
     this.wet = !!wet;
     this.totalLaps = this.scheduledLaps = lapsOf(this.settings.laps, this.geom.totalLen);
@@ -1198,6 +1203,8 @@ export class AIRaceManager {
     this.ensureFleetPool(rivals);
     for (const mesh of this._meshPool.values()) mesh.visible = false;
 
+    this.field?.end();
+    this.field = null;
     this.cars = [];
     this._carById.clear();
     this.pace = this.basePace;
@@ -1516,6 +1523,8 @@ export class AIRaceManager {
     this.active = true;
     this.phase = "grid_lights";
     this.start = new RaceStart(this, seed, computeGridSlot, sampleTrackAtS, projectWorldToTrack);
+    // On the full physics, if asked for and the kernel can: on the road of the player's own simulation
+    if (this.settings.realRivals && sim) this.field = RivalField.of(this, sim);
 
     return {
       playerPose,
@@ -1612,6 +1621,7 @@ export class AIRaceManager {
     c.spare = p.spare;
     c.apex = p.apex;
     c.paceMs = p.lapMs;
+    this.field?.plan(c);
     this._mixPace(c);
   }
 
@@ -3320,6 +3330,7 @@ export class AIRaceManager {
     let nearRightDist = Infinity;
     const totalLen = this.geom.totalLen;
     const S = this.geom.S;
+    if (this.field && this.phase === "grid_lights" && this.gridClockSec <= dt) this.field.lineUp();
     const lights = clamp(Number.isFinite(litLights) ? Math.floor(litLights) : 0, 0, 5);
 
     // Step each AI rival
@@ -3393,6 +3404,7 @@ export class AIRaceManager {
       let maxLat = Math.max(2.0, halfW - 1.15);
       const prof = c.profile;
       const effAgg = clamp(prof.aggression, 0.12, 0.92);
+      const real = this.field?.check(c) ?? null; // his car in the kernel, when he has one
       const effDef = clamp(prof.defensiveBias + (c.tactic === "defend" ? 0.12 : 0), 0.10, 0.95);
 
       if (c.retired) {
@@ -3835,7 +3847,7 @@ export class AIRaceManager {
         if (!this.vsc.active && incidentYellowAt(c.s, o, totalLen)) obs.localYellow = true;
         if (o.pitPhase !== "track") continue;
         if (o.retired && (o.wreck === WRECK_REMOVED || Math.abs(o.lat) > halfW + 1.2)) continue; // off the road: the yellow covers it
-        this._see(c, env, j, o.s, o.lat, o.v, o.vLat, o.ax, o.spinTimer > 0 || o.retired || o.stoodSec > STANDS, o.retired ? c.totalDist : o.totalDist);
+        this._see(c, env, j, o.s, o.lat, o.v, o.vLat, o.ax, o.spinTimer > 0 || o.retired || o.stoodSec > STANDS || o.astray === true, o.retired ? c.totalDist : o.totalDist);
       }
 
       // Rescue vehicles that take part of the road: steer round their inner edge like a stopped car
@@ -3966,7 +3978,10 @@ export class AIRaceManager {
         if (!closed.clear && closed.ahead > -2.6) obs.standDs = Math.min(obs.standDs, closed.ahead + 2.6);
       }
       // He has stood behind something that does not move, too close to turn out: back a little, then round it
-      if (c.stoodSec > STANDS && obs.standDs < 9.5 && this._roomBehind(c, pProj)) { c.backing = BACK_WAY; c.stoodSec = 0; continue; }
+      if (c.stoodSec > STANDS && obs.standDs < 9.5 && this._roomBehind(c, pProj)) {
+        c.stoodSec = 0;
+        if (real) this.field.back(real); else { c.backing = BACK_WAY; continue; }
+      }
 
       const slipstream = obs.slipstream;
 
@@ -3981,7 +3996,7 @@ export class AIRaceManager {
 
       // Tyres: compound, wear and temperature, with the numbers of the player's car
       const comp = this.tyres[c.compound] ?? this.tyres.M;
-      c.tireWear = Math.min(1, c.tireWear + wearRate * comp.wear * tyreLoad(c.v * dt, absKNow) * (1 + 0.16 * c.dirtyAirLevel));
+      if (!real) c.tireWear = Math.min(1, c.tireWear + wearRate * comp.wear * tyreLoad(c.v * dt, absKNow) * (1 + 0.16 * c.dirtyAirLevel));
       const warmRef = this.wet ? 70 : 78;
       const targetTemp = this.wet ? 74 : 88;
       const isCaution = !!(this.vsc?.active || this.sc?.on);
@@ -3998,13 +4013,14 @@ export class AIRaceManager {
         }
       }
       const coldDeficit = c.tireTempC < warmRef ? clamp((warmRef - c.tireTempC) / 24, 0, 1) : 0;
-      const grip = comp.grip * tyreCondition(c.tireWear) * (1 - 0.07 * coldDeficit);
+      const grip = real ? comp.grip * real.feel * real.feel : comp.grip * tyreCondition(c.tireWear) * (1 - 0.07 * coldDeficit);
 
       // 4. How fast: what he dares here (plan), and what the car can do (the player's own engine)
       const inPiece = clamp((c.s - this.geom.cumS[sample.idx]) / this.geom.segLen[sample.idx], 0, 1);
       const ahead = Math.max(0, (1.0 + c.v * CONTROL_SEC) / this.geom.avgStep + inPiece - 0.5);
       const k0 = (sample.idx + (ahead | 0)) % S, kf = ahead - (ahead | 0);
       let targetV = (c.plan[k0] + (c.plan[(k0 + 1) % S] - c.plan[k0]) * kf) * c.paceMul * Math.sqrt(grip * (1 - dirtyLoss));
+      let plainV = targetV, plainMul = c.paceMul * Math.sqrt(grip * (1 - dirtyLoss)); // for a driver on the full physics
       // Away from his line the bend is tighter than the plan thinks
       const lineDev = Math.abs(c.lat - baseLine);
       if (lineDev > 0.9) {
@@ -4044,6 +4060,8 @@ export class AIRaceManager {
       }
       if (c.tactic === "conserve") targetV *= 0.985;
       targetV *= 1 - 0.004 * c.pressure; // his eyes are in the mirrors
+      const calmer = (c.tactic === "conserve" ? 0.985 : 1) * (1 - 0.004 * c.pressure) * Math.sqrt(1 - 0.24 * c.damage);
+      plainV *= calmer; plainMul *= calmer;
       if (slip !== 0) targetV *= c.slipKind === SLIP_WIDE ? 0.93 : 0.965;
       if (obs.localYellow) targetV *= 0.82;
       if (c.pitComing) {
@@ -4109,10 +4127,11 @@ export class AIRaceManager {
       const step = c.v / this.geom.avgStep, turnIn = c.v * c.v * (sample.kappa - this._bend(at - 0.1 * step, at + 0.6 * step + 0.5));
       const laneAx = clamp(latErr * stiff + (ffV - c.vLat) * damp + turnIn, -16, 16);
       c.draftLevel = slipstream;
-      driveRival(c, dt, this.wet, sample, demand, laneAx, grip, launch, motor);
+      if (real) this.field.ask(real, c, env, obs, targetV, plainV, plainMul, onLine);
+      else driveRival(c, dt, this.wet, sample, demand, laneAx, grip, launch, motor);
       c.lightSec = c.braking > 0.1 ? 0.15 : c.lightSec - dt;
       if (!c.lapDirty && (obs.speedCap < c.v + 0.5 || !onLine)) c.lapDirty = true;
-      rollWheels(c, dt);
+      if (!real) rollWheels(c, dt);
       c.pitch += (clamp(-c.ax * 0.0032, -0.042, 0.042) - c.pitch) * Math.min(1, 10 * dt);
       c.roll += (clamp(c.ay * 0.0028, -0.055, 0.055) - c.roll) * Math.min(1, 10 * dt);
       // Kinetic carbon-ceramic disc thermal model (heating ~ brake * v^2, convective airflow + rain cooling)
@@ -4121,7 +4140,7 @@ export class AIRaceManager {
       const coolRate = (0.28 + c.v * 0.011 + (this.wet ? 0.32 : 0)) * c.brakeGlow;
       c.brakeGlow = clamp(c.brakeGlow + (heatRate - coolRate) * dt, 0, 1);
 
-      rivalGear(c);
+      if (!real) rivalGear(c);
       if (c.gear < c.prevGear && c.rpm > 4400) {
         c.overrunPop = Math.max(c.overrunPop, 0.95);
       } else if (c.gear > c.prevGear && c.throttle > 0.72 && c.v > 18) {
@@ -4132,6 +4151,7 @@ export class AIRaceManager {
       c.prevGear = c.gear;
       c.prevThrottle = c.throttle;
 
+      if (real) continue; // his place comes from the kernel, once everybody has decided
       // Advance arclength, live sector splits & lap counter
       // Outside of a bend the way is longer than along the middle of the road
       const ds = (c.v * dt) / clamp(1 + sample.kappa * c.lat, 0.75, 1.35);
@@ -4143,6 +4163,8 @@ export class AIRaceManager {
 
       this._updateCarWorldPos(c, sampleTrackAtS(this.track, this.geom, c.s, this._sampleBuf));
     }
+
+    if (this.field && !this._alone) this.field.step(dt);
 
     // Update exposed player draft metric, dirty-air wake, official DRS zone eligibility, wake pan & live spotter state (zero GC!)
     const playerDrsZone = (this.phase === "racing" && !this.wet && !this.vsc.active)
@@ -4529,7 +4551,8 @@ export class AIRaceManager {
       // Stay in the tow until it is time to get alongside for the corner, unless there is a run on him
       if ((c.atkLook -= dt) <= 0) { c.atkLook = 0.1; c.atkSees = this._reach(c, env, ds, oV); c.atkWay = this._toBrake; }
       const at = c.atkSees, run = closing > 2 && ds < 9.5 + closing * 1.1;
-      if (!run && c.atkWay > c.v) return oLat;
+      // A car on the full physics needs a second and a half to get across, so he pulls out that much earlier
+      if (!run && c.atkWay > (this.field?.seat(c.idx) ? 1.6 : 1) * c.v) return oLat;
       const inside = env.turn > 0 ? -1 : 1, want = env.gapLat + (player ? 0.75 : 0.35), bold = player ? 1 + 1.6 * c.nerve : 3 + 2 * c.nerve;
       // The inside of the next corner if there is room for a car, otherwise round the outside, but only level with him
       const side = (run || at < bold) && this._laneFree(c, env, oLat + inside * want, ds) ? inside
@@ -4594,6 +4617,8 @@ export class AIRaceManager {
         forced = true;
       }
     }
+    const real = this.field?.seat(index);
+    if (real) return this._stepRealMistake(c, real, env, forced);
     if (!c.slipNext || c.s < c.slipAt) return 0;
     if (c.s > c.slipAt + 0.3 * this.geom.totalLen) { c.slipNext = 0; return 0; } // no fitting corner came
     const obs = this._obsScratch;
@@ -4605,17 +4630,7 @@ export class AIRaceManager {
     c.slipKind = kind;
     c.slipSide = env.slipSide = inside;
     c.mistakes++;
-    const lead = c.totalDist - this.playerTotalDist, code = c.profile.code;
-    // An opening missed in the pits or under yellow stays quiet for the
-    // rest of this lock. A spin is a hazard even when passing is unsafe.
-    c.slipQuiet = kind !== SLIP_SPIN && (obs.localYellow || !this._clearForPass(c));
-    if (this.onRadio && !this._ghostPlayer && !this._alone && !c.slipQuiet && (kind === SLIP_SPIN ? lead > 2 : lead >= 5) &&
-        lead < 1.8 * Math.max(20, this.playerPrevSpeed) && this.raceElapsedMs > this._slipToldMs + 25_000) {
-      this._slipToldMs = this.raceElapsedMs;
-      this.onRadio((kind === SLIP_SPIN ? [`${code} spins! Mind the car.`, `${code} has lost it. Go past.`, `${code} is sideways, find the gap.`, `${code} spins in front of you!`]
-        : forced ? [`${code} cracks! Go now.`, `${code} ran wide, that was you. Go!`, `The pressure works, ${code} is wide.`, `${code} braked too late. There's the door.`]
-          : [`${code} is wide, go now.`, `Mistake by ${code}. Take it.`, `${code} missed the corner. Go!`, `${code} leaves the door open.`])[this._line(LINE_SLIP, FOUR)], "engineer");
-    }
+    this._tellSlip(c, kind, forced);
     c.lapDirty = true;
     c.atkOn = false;
     c.lockupTimer = 0.45;
@@ -4629,6 +4644,38 @@ export class AIRaceManager {
       c.slipT = kind === SLIP_WIDE ? 1.7 : 1.2;
     }
     return kind;
+  }
+
+  /**
+   * On the full physics a mistake is a wish that is too much, at the next corner he brakes for: too late, too fast, or too
+   * early on the throttle. What comes of it the tyres decide. The player hears of it when the car really leaves its line.
+   */
+  _stepRealMistake(c, k, env, forced) {
+    const d = k.driver, obs = this._obsScratch;
+    if (!k.told && d.error && d.errorT >= 0 && (d.off > 0 || d.doing)) { k.told = true; this._tellSlip(c, d.doing ? SLIP_SPIN : SLIP_WIDE, k.forced); }
+    if (!c.slipNext || (c.s < c.slipAt && !forced)) return 0;
+    if (c.s > c.slipAt + 0.3 * this.geom.totalLen) { c.slipNext = 0; return 0; }
+    if (this.vsc.active || env.lap1 || obs.localYellow || d.doing || obs.sideBlockedL || obs.sideBlockedR || obs.aheadDs < 45 || obs.hunterDs < (c.slipNext === SLIP_SPIN ? 45 : forced ? 5 : 9)) return 0;
+    k.forced = forced;
+    this.field.slip(k, c.slipNext === SLIP_SPIN ? ERROR.GAS : c.slipNext === SLIP_APEX ? ERROR.FAST : ERROR.LATE);
+    c.slipNext = 0;
+    c.mistakes++;
+    c.lapDirty = true;
+    return 0;
+  }
+
+  _tellSlip(c, kind, forced) {
+    const lead = c.totalDist - this.playerTotalDist, code = c.profile.code;
+    // An opening missed in the pits or under yellow stays quiet for the
+    // rest of this lock. A spin is a hazard even when passing is unsafe.
+    c.slipQuiet = kind !== SLIP_SPIN && (this._obsScratch.localYellow || !this._clearForPass(c));
+    if (this.onRadio && !this._ghostPlayer && !this._alone && !c.slipQuiet && (kind === SLIP_SPIN ? lead > 2 : lead >= 5) &&
+        lead < 1.8 * Math.max(20, this.playerPrevSpeed) && this.raceElapsedMs > this._slipToldMs + 25_000) {
+      this._slipToldMs = this.raceElapsedMs;
+      this.onRadio((kind === SLIP_SPIN ? [`${code} spins! Mind the car.`, `${code} has lost it. Go past.`, `${code} is sideways, find the gap.`, `${code} spins in front of you!`]
+        : forced ? [`${code} cracks! Go now.`, `${code} ran wide, that was you. Go!`, `The pressure works, ${code} is wide.`, `${code} braked too late. There's the door.`]
+          : [`${code} is wide, go now.`, `Mistake by ${code}. Take it.`, `${code} missed the corner. Go!`, `${code} leaves the door open.`])[this._line(LINE_SLIP, FOUR)], "engineer");
+    }
   }
 
   /** One move to the inside per straight, early enough and only against somebody who is really coming. */
@@ -4688,11 +4735,12 @@ export class AIRaceManager {
     c.damage = clamp(c.damage + this.damageShare * clamp((approach - 4.6) * 0.042, 0.03, 0.42), 0, 1);
     if (approach > 8.5) this._recordHeavyIncident(i, this.raceElapsedMs * 0.001);
     if (c.pitPhase !== "track" || c.retired) return;
-    if (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE) {
+    // On the full physics the kernel says what is broken (rival-field.js)
+    if (!this.field?.seat(i) && (approach * this.damageShare >= RETIRE_APPROACH || c.damage > RETIRE_DAMAGE)) {
       this._retire(c, i, clamp(0.55 + approach * 0.024, 0.8, 1.25), nx, nz);
     }
     // A high yaw impulse can spin the car. A centred hit need not do so.
-    if (!c.retired && Math.abs(c.yawRate) > 2.8) {
+    if (!c.retired && Math.abs(c.yawRate) > 2.8 && !this.field?.seat(i)) {
       c.spinTimer = clamp(Math.abs(c.yawRate) * 0.25, 0.9, 2.4);
       c.spinVelYaw = c.yawRate;
       c.yawRate = 0;
@@ -4737,7 +4785,8 @@ export class AIRaceManager {
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i];
       if (a.wreck === WRECK_REMOVED || a.wreckPosed) continue;
-      const walls = !a.fixed && !a.retired && this._barriers?.(a.pos);
+      const real = this.field?.seat(i) ?? null; // barriers are the kernel's business then
+      const walls = !real && !a.fixed && !a.retired && this._barriers?.(a.pos);
       if (walls) for (const wall of walls) {
         if (!carContact(a, wall, h)) continue;
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
@@ -4761,6 +4810,7 @@ export class AIRaceManager {
         p.yawRate += h.dwA;
         const lateralBefore = a.vLat * (road.sx * h.nx + road.sz * h.nz);
         strikeRival(a, road, -h.jx, -h.jz, h.dwB);
+        if (real) this.field.strike(real, h, -1, PLAYER, hit);
         if (hit) {
           const locZ = (p.pos[0] - a.pos[0]) * Math.sin(p.yaw) + (p.pos[2] - a.pos[2]) * Math.cos(p.yaw);
           if (this.stewards.mode !== "off") {
@@ -4789,6 +4839,7 @@ export class AIRaceManager {
         strikeRival(a, sampleTrackAtS(this.track, this.geom, a.s, this._sampleBuf), h.jx, h.jz, h.dwA);
         strikeRival(b, sampleTrackAtS(this.track, this.geom, b.s, this._sampleBuf), -h.jx, -h.jz, h.dwB);
         const pair = GRID_MAX * i + j;
+        if (this.field) this.field.touch(i, j, h, this._pairReadyMs[pair] - this.raceElapsedMs);
         if (this._pairReadyMs[pair] > this.raceElapsedMs || h.approach < 0.35) continue;
         this._pairReadyMs[pair] = this.raceElapsedMs + 140;
         this.rivalContacts++;
