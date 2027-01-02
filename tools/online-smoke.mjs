@@ -581,6 +581,7 @@ try {
   await both(async page => {
     await page.locator("#onlineTab").click();
     await page.locator("#onlineRoom[open]").waitFor();
+    await page.locator("#onlineDuel > summary").click();
     await page.locator("#onlineStun").uncheck();
   });
   if (values.grid || values.three) {
@@ -595,7 +596,6 @@ try {
       await page.locator("#onlineConnectRelay").click();
     });
   } else {
-    await host.locator("#onlineDuel > summary").click();
     await host.locator("#onlineCreate").click();
     await passCode(host, guest);
     await picture(host, "invitation");

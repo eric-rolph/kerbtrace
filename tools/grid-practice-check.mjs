@@ -122,9 +122,10 @@ try {
     await $("Tab").click();
     assert.ok(await $("Create").isEnabled());
     assert.ok(await $("Download").isVisible());
+    await $("Duel").locator("summary").click();
     await $("Three").check();
     await $("Bots").check();
-    assert.match(await $("Practice").textContent(), /3 AI/i);
+    assert.match(await $("Practice").textContent(), /three AI/i);
     for (const [width, height] of [[320,568],[390,844],[844,390],[1280,720]]) {
       await page.setViewportSize({ width, height });
       for (const id of ["Create", "Practice"]) {
