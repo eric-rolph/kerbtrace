@@ -1043,7 +1043,8 @@ export class MedicalStage {
   }
   /** The first of the places a shot asks for from where everything in it can be seen; if there is none, the best of many round it. */
   _aim(r, recut = false) {
-    const E = this.eye, list = r.cams ?? [], see = r.see ?? [[0, 0.9, 0]], pts = see.map((p) => { const q = typeof p === "function" ? p() : p; return [...this.world(q[0], q[1], q[2])]; });
+    if (!r.cams?.length) return; // the vehicle it was about never came: nothing to look at, and the next shot begins at once
+    const E = this.eye, list = r.cams, see = r.see ?? [[0, 0.9, 0]], pts = see.map((p) => { const q = typeof p === "function" ? p() : p; return [...this.world(q[0], q[1], q[2])]; });
     const end = r.end, mask = this.foreground, seeAt = this.local(pts[0]);
     const carrying = this.bed.on && !!end, loading = this.bed.on && !!this.van?.tail;
     const rise = carrying ? this.ground(end[0], end[2]) - this.ground(this.bed.x, this.bed.z) : 0;
