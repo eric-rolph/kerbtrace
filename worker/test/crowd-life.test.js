@@ -709,6 +709,80 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("shows care and a quiet stand on a long paused cut without a second call or a premature loss", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 3.4925, 4 * s.stepH, 3 * s.stepD + .87, {});
+    C.tick = 144000;
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const tape = C.log.slice();
+    expect(tape[0].state).toBe(6);
+    tape[0].confirmedTick = tape[0].tick + 90 * 400;
+    C.watchRace(tape); cl.reset();
+    let calls = 0;
+    C.onHurt = C.onCall = () => calls++;
+    const cut = (seconds) => {
+      ctx.tick = tape[0].tick + seconds * 400; ctx.paused = true;
+      for (let f = 0; f < 250 && C.tick < ctx.tick; f++) cl.update(0, ctx);
+      expect(C.tick).toBe(ctx.tick);
+      expect(calls).toBe(0);
+      return C.hurt[0];
+    };
+    expect(cut(12).over).toBe(false);
+    expect(cl.hush).toBeGreaterThan(.8);
+    expect(cut(89).over).toBe(false);
+    const h = cut(110);
+    expect(h.age).toBeCloseTo(110, 2);
+    expect(h.over).toBe(true);
+    expect(h.cover).toBe(1);
+    expect(h.team).toBe(4);
+    expect(cl._inc.hurt).toBe(2);
+    cl.reset(); expect(cut(166).cover).toBe(1);
+    C.watchRace(null); cl.reset(); cl.dispose();
+  });
+
+  it("reconstructs a seated spectator on paused cuts, frame steps and a second viewing", () => {
+    const { cl, ctx, C, s, p } = start();
+    C.tick = 16000;
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    C._parts([wheel], 1 / 30);
+    const tape = C.log.slice(), original = C.hurt[0].a.seatAppearance;
+    expect(tape).toHaveLength(1);
+    let reports = 0;
+    C.onHurt = C.onCall = () => reports++;
+    const cut = (tick, frames = 1, dt = 0) => {
+      ctx.tick = tick; ctx.paused = !dt;
+      for (let i = 0; i < frames; i++) cl.update(dt, ctx);
+    };
+    const pose = () => {
+      const h = C.hurt[0];
+      expect(h.a.seatAppearance).toEqual(original);
+      expect(h.e.seat).toBe(tape[0].seat);
+      return [h.px, h.pz, h.yaw, h.age, ...h.Q];
+    };
+    C.watchRace(tape); cl.reset();
+    cut(15999); expect(C.n).toBe(0);
+    cut(16000); expect(C.n).toBe(1);
+    cut(16013); expect(C.hurt[0].age).toBeCloseTo(13 / 400, 4);
+    cut(16026, 1, .05); expect(C.hurt[0].age).toBeCloseTo(26 / 400, 4);
+    cl.reset(); cut(17100, 6);
+    expect(C.hurt[0].age).toBeCloseTo(2.75, 4);
+    const late = pose();
+    cut(17100, 8); expect(pose()).toEqual(late);
+    cl.reset(); cut(15999); expect(C.n).toBe(0);
+    cl.reset(); cut(17100, 6); expect(pose()).toEqual(late);
+    C.watchRace(null); cl.reset();
+    expect(C.replaying).toBe(false); expect(C.log).toHaveLength(0);
+    C.watchRace([]); cl.reset(); cut(17100); expect(C.n).toBe(0);
+    C.watchRace(tape); cl.reset(); cut(17100, 6); expect(pose()).toEqual(late);
+    C.setShown(false); cl.reset(); cut(17100, 6); expect(C.n).toBe(0);
+    expect(reports).toBe(0);
+    C.watchRace(null); cl.reset(); cl.dispose();
+  });
+
   it("promotes one occupied seat, restores it on reset and selects the same seat in replay", () => {
     const { cl, ctx, C, s, p, sys } = start();
     const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,

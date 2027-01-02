@@ -291,6 +291,7 @@ export class Casualties {
     this.vehicles = null;
     this._by = new Array(MAX_BY).fill(null); this._nBy = 0;
     this.log = []; this.replaying = false; this._next = 0;
+    this.inReview = false; this._reviewAt = -1;
     this.response = new PublicResponse();
     this.atmosphere = applyWorldAtmosphere;
     this.posts = null;
@@ -327,7 +328,7 @@ export class Casualties {
     this._sent[0] = this._sent[1] = null; this._partHits.fill(0); this._partSerial.fill(NaN);
     this._warned.fill(0);
     this.space.reset();
-    this._next = 0;
+    this._next = 0; this._reviewAt = -1;
     if (!this.replaying || all) this.log.length = 0;
     const s = this.scene; s.active = s.dead = false; s.worst = s.count = s.sec = 0;
     if (C._props) for (const p of C._props) if (p.active && p.sim === 9) C._freeProp(p);
@@ -701,21 +702,57 @@ export class Casualties {
     if (state > h.state) this._worse(h, state, state === DEAD ? 6 : state - 1, REGION.BURNS);
   }
 
+  // Enter before the first cut. A review from another source has an empty
+  // history. Leaving a review drops this scene's copy, never the recorder's.
+  watchRace(events) {
+    this.replaying = this.inReview = events !== null;
+    this.log = events?.slice() ?? [];
+    this._reviewAt = -1;
+    this._next = 0;
+  }
+
+  // Use the playhead, including paused frame steps. Jump past empty stretches
+  // and split a long seek across draws so that dragging remains interruptible.
+  advanceReview(tick) {
+    if (!Number.isFinite(tick) || tick <= this._reviewAt || !this.log.length) return false;
+    const C = this.crowd;
+    for (let i = 0; i < 24 && this._reviewAt < tick; i++) {
+      if (!this.n && !this.scene.active && !this.help.some(w => w.on)) {
+        while (this._next < this.log.length && this.log[this._next].endTick <= tick) this._next++;
+        this._reviewAt = Math.min(tick, this.log[this._next]?.tick ?? Infinity);
+        this.time = this._reviewAt / 400;
+        this.tick = this._reviewAt;
+        if (this._next >= this.log.length || this.log[this._next].tick > tick) break;
+      }
+      const at = Math.max(this._reviewAt, Math.min(tick, this._reviewAt + 16, this.log[this._next]?.tick ?? Infinity));
+      const dt = (at - this._reviewAt) / 400;
+      C._time = at / 400;
+      if (C._inc.hurt) C._stepIncident(dt);
+      this.step(dt, { tick: at });
+      for (const h of this.hurt) if (h.on) this._cover(h, dt);
+      this._reviewAt = at;
+    }
+    C._time = this._reviewAt / 400;
+    return true;
+  }
+
   /** The replay: the same people, the same end, at the same ticks. */
   _again() {
     while (this._next < this.log.length && this.log[this._next].tick <= this.tick) {
       const e = this.log[this._next++], late = (this.tick - e.tick) / 400;
-      if (!this.shown || late > 150) continue;
+      if (!this.shown || late > 150 && !this.inReview) continue;
       const C = this.crowd, stand = e.stand ?? -1;
       let a = null, bd = 0.7;
       if (stand >= 0 && Number.isInteger(e.seat)) {
         a = C._fromSeat(stand, e.seat, e.x, e.y, e.z, e.sitting);
       } else {
-        for (const q of C._actors) if (q.active && q.stand === stand && !q.taken && q.attachTo < 0 && !C.isChild(q)) {
+        for (const q of C._actors) if (q.active && q.stand === stand && q.taken !== 1 && q.attachTo < 0 && !C.isChild(q)) {
+          if (e.role >= 0 ? q.role !== e.role : C.isCrew(q)) continue;
+          if (q.taken && q.seed !== e.seed) continue;
           const d = Math.hypot(q.x - e.x, q.y - e.y, q.z - e.z);
           if (d < bd) { bd = d; a = q; }
         }
-        a = a || C._care("FAN", e.x, e.y, e.z, e.yaw, Math.floor(e.seed * 1e6));
+        a = a || C._care(e.role >= 0 ? e.role : "FAN", e.x, e.y, e.z, e.yaw, Math.floor(e.seed * 1e6));
       }
       if (!a) continue;
       a.stand = stand; a.seed = e.seed;
@@ -1306,6 +1343,7 @@ export class Casualties {
   }
   /** They have left the picture, with those who went with them. */
   _finish(h) {
+    if (!this.replaying && h.e) h.e.endTick = this.tick;
     const loaded = h.post && h.phase === SLIDE && h.t >= 7.9 && this.posts.loaded(h);
     if (h.post) this.posts.cancel(h);
     if (h.drv) { h.drv.x = h.px; h.drv.z = h.pz; h.drv.done = true; h.drv.doors = false; h.drv.h = null; }
@@ -1321,14 +1359,19 @@ export class Casualties {
   }
 
   // ---------------------------------------------------------------- what lies on them
+  _cover(h, dt) {
+    const sheet = h.over && h.row;
+    if (h.cover !== h.coverTo && !(sheet && h.unsafe))
+      h.cover += clamp(h.coverTo - h.cover, -dt, dt / (sheet ? 3.78 : h.over ? 3.2 : 1.8));
+  }
+
   _stepKit(h, dt) {
     const C = this.crowd, a = h.a;
     const lying = h.phase === LIE || h.phase >= LOAD;
     const rise = h.over || h.state >= DEAD || h.signs?.breathing === false ? 0 :
       (.5 + .5 * Math.sin(h.age * (1.34 + h.u * .64) + 15 * h.u)) ** 1.45 * .012;
     const sheet = h.over && h.row;
-    if (h.cover !== h.coverTo && !(sheet && h.unsafe))
-      h.cover += clamp(h.coverTo - h.cover, -dt, dt / (sheet ? 3.78 : h.over ? 3.2 : 1.8));
+    if (!this.inReview || !this.log.length) this._cover(h, dt);
     if (h.kit >= 0) {
       if (!lying || !sheet && h.cover <= 0.02) { C._placeKit(h.kit, 0, -500, 0, 0, 0, 0, 0.01, 0.01); }
       else if (sheet) {
@@ -2257,7 +2300,11 @@ export class Casualties {
       if (h.collar < 0 && h.state >= WEAK && h.state < DEAD && (h.drv || h.signs.breathing) && t > 7 && this._busy(h, MEDIC2)) h.collar = C._allocProp(this.kitKind, -1, 0, this.kits.COLLAR);
       if (h.kit < 0 && h.state < DEAD && (h.drv || h.signs.breathing) && t > 11 && h.phase === LIE && Math.abs(h.spin) < 0.1) { h.kit = C._allocProp(this.kitKind, -1, 0, this.kits.COVER); if (h.kit >= 0) C._tintProp(h.kit, C._palPicnic, [1, 2, 5][h.slot % 3]); h.coverTo = 1; }
       if (h.state === DEAD) {
-        if (t > 38 + 14 * h.u && M.phase === DO) {
+        // A replay cut can change the route or the helpers who arrived first.
+        // It must never disclose a loss before the team in the race confirmed it.
+        const confirm = this.inReview && !h.drv ? this.tick >= h.e.confirmedTick : t > 38 + 14 * h.u;
+        if (confirm && M.phase === DO) {
+          if (!this.replaying && !h.drv) h.e.confirmedTick = this.tick;
           h.team = 2; h.cared = this.time; h.over = true;
           if (h.drv) h.drv.still = true;
           this._mark(h); this._tell(h, false, false);

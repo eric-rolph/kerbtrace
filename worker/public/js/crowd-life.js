@@ -2507,7 +2507,14 @@ export class CrowdLife {
     this._readCtx(ctx, dt);
     const paused = ctx?.paused || dt <= 0;
     if (opening) this._seatAudience(paused);
+    const review = this.casualties.inReview && this.casualties.log.length > 0;
     if (paused) {
+      if (review && this.casualties.advanceReview(ctx?.tick)) {
+        this._stepActors(0);
+        this.casualties.after(0);
+        this._stepProps(0);
+        this._updateStats();
+      }
       this._finalizeMeshes(true); // the photo camera may turn while nothing updates
       this._pushReaction();
       return;
@@ -2530,9 +2537,10 @@ export class CrowdLife {
     this._director(dt);
     this._stepVignettes(dt);
     this._stepFires(dt);
-    this._stepIncident(dt);
+    if (!review || !this._inc.hurt) this._stepIncident(dt);
     this._stepClear(dt);
-    this.casualties.step(dt, ctx);
+    if (review) this.casualties.advanceReview(ctx?.tick);
+    else this.casualties.step(dt, ctx);
     this.medical?.step(dt);
     if (this._stats.fires || this._wreck.active) this._keepBack();
     this._stepActors(dt);
@@ -3307,7 +3315,7 @@ export class CrowdLife {
   }
   /** Somebody new for casualties.js: a bystander or one of the services. */
   _care(role, x, y, z, yaw, seed, variant = -1) {
-    const a = this._idle(CARE0, MAX_ACTORS), r = CAST_ROLE[role] ?? R_FAN;
+    const a = this._idle(CARE0, MAX_ACTORS), r = isRescueRole(role) ? role : CAST_ROLE[role] ?? R_FAN;
     if (!a) return null;
     const rs = this._rs; // the rest of the show does not change because of them
     this._rs = (this._seed0 ^ Math.imul(seed | 0, 0x9E3779B1)) >>> 0;

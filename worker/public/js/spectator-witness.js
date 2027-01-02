@@ -22,7 +22,7 @@ export function signs(h, track, breathing = undefined) {
 export function emergencyCall(c, w, dt) {
   const C = c.crowd, h = w.h, a = w.a, r = c.response;
   const t = w.t, T = t - dt;
-  if (T < .24 && t >= .24) c.onCall?.(a.x, a.y + 1.5, a.z);
+  if (!c.replaying && T < .24 && t >= .24) c.onCall?.(a.x, a.y + 1.5, a.z);
   if (t < .65) { c._does(w, c.acts.WAVE); return; }
   if (!w.phone && !w.noPhone) {
     if (C._handProp(a, c.props.PHONE, false)) {
@@ -37,7 +37,7 @@ export function emergencyCall(c, w, dt) {
     r.connectedAt = c.time;
     r.callX = a.x; r.callZ = a.z;
   }
-  if (t >= 3.1 && !phone && T < 3.1) c.onCall?.(a.x, a.y + 1.5, a.z);
+  if (!c.replaying && t >= 3.1 && !phone && T < 3.1) c.onCall?.(a.x, a.y + 1.5, a.z);
   if (t > 18 + 9 * w.u || h.cared && t > 10) {
     endCall(c, w);
     c._standBack(w, 4);
