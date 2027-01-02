@@ -57,6 +57,17 @@ export class RaceSupport {
     a.distance = row?.totalDist ?? row?.distance ?? NaN;
   }
 
+  online(row, world, offTrack) {
+    const i = row.i, s = world.states[i], p = s.pos;
+    this.car(i, row, p[0], p[1], p[2], s.speed, row.lap >= world.laps,
+      (row.isPlayer && offTrack) || world.pits?.[i]?.onPitAsphalt || world.ghosted?.[i]);
+    // All finishers have the same distance on the tower. A missing
+    // stop can also leave the first car across waiting for a result.
+    // Only the room can declare a winner, including a dead heat.
+    const a = this.field[i];
+    if (a?.finished && world.result?.winner !== i) a.rank = 0;
+  }
+
   score(quiet = false) {
     const n = this.field.length;
     for (let i = 0; i < n; i++) {

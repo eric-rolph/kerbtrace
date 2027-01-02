@@ -1308,10 +1308,7 @@ function followRace(rows, quiet, offTrack, drivingPit) {
   support.begin(time);
   if (netField) {
     const { world } = netField;
-    for (const row of rows) {
-      const s = world.states[row.i], p = s.pos;
-      support.car(row.i, row, p[0], p[1], p[2], s.speed, row.lap >= world.laps, row.isPlayer && offTrack);
-    }
+    for (const row of rows) support.online(row, world, offTrack);
   } else {
     let player = null;
     if (ai) {

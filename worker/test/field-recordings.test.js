@@ -149,7 +149,7 @@ describe("field bank coverage", () => {
       expect(active.length).toBeLessThanOrEqual(2);
       expect(new Set(active.map(v => v.id)).size).toBe(active.length);
       for (const v of active) {
-        if (v.id === "s_cheer_3" || v.id === "s_p1_2") {
+        if (v.id === "s_cheer_3" || v.id === "s_p1_2" || v.id === "s_ovation_2") {
           expect(a.ctx.currentTime - whistle).toBeGreaterThanOrEqual(21);
           whistle = a.ctx.currentTime;
         }

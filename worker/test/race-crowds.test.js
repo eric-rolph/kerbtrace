@@ -63,6 +63,22 @@ describe("what the stands know", () => {
     expect(race.interest.every(v => v === CAUTION)).toBe(true);
   });
 
+  it("waits for the room decision on equal finish distances and ignores cars in the lane", () => {
+    const r = new RaceSupport(3);
+    const world = { laps: 3, states: Array.from({ length: 3 }, () => ({ pos: [0,0,0], speed: 34 })),
+      pits: [{ onPitAsphalt: true }], ghosted: [false, false, true] };
+    const row = { lap: 3, pos: 1, finished: true, distance: 6000 };
+    for (const winner of [undefined, -1, 1]) {
+      world.result = winner == null ? null : { winner };
+      r.begin(31);
+      for (const i of [2,1,0]) r.online({ ...row, i }, world, false);
+      r.score();
+      expect(r.interest[0]).toBe(0);
+      expect(r.interest[2]).toBe(0);
+      expect(r.interest[1] & HONOUR).toBe(winner === 1 ? HONOUR : 0);
+    }
+  });
+
   it("lets a charge settle and starts a fresh count when another pass happens much later", () => {
     const { race, drive } = field();
     const plain = drive(10, GRID_MAX);

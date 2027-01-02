@@ -12,6 +12,9 @@ const STANDS = ["s_terrace_roof", "s_cheer_1", "s_record_1", "s_ovation_2", "s_t
 const ROWS = ["s_terrace_wave", "s_terrace_roof", "s_cheer_1", "s_ovation_2", "s_record_1"];
 const AUDIENCE = new Set(["turnstiles", "react", "applause", "ovation", "terrace"]);
 const whistle = id => id === "s_cheer_3" || id === "s_p1_2";
+// One of the applause takes also contains a recognisable whistle.
+// Count the reply as well as the first row across successive stands.
+const distinctCall = id => whistle(id) || id === "s_ovation_2";
 const smallGroup = id => id === "s_terrace_rail" || id === "s_terrace_bank";
 const ease = x => { const k = clamp(x); return k*k*(3 - 2*k); };
 const RESPONSES = {
@@ -263,7 +266,7 @@ export class TracksideRecordings {
       if (echo && gap < 8) continue;
       const long = id === "s_terrace_wave", small = smallGroup(id);
       if (long && (!big || !win)) continue;
-      if (whistle(id) && t - this.whistleAt < 21) continue;
+      if (distinctCall(id) && t - this.whistleAt < 21) continue;
       // Leave the nearest three calls and any trailing responses behind.
       // With a cold bank the least recently heard call can still answer.
       let score = 1.3 * Math.random() - (gap < 9 ? 2 : 0) - (gap < 4 ? 5 : 0);
@@ -435,9 +438,9 @@ export class TracksideRecordings {
     const d = distance(p, this.audio._pose);
     const delay = lag + d / 343 + (salute ? .02 + Math.random() * .045 : danger ? .06 : .12 + Math.random() * .15);
     const rate = words ? 1 : salute ? .913 + .154 * Math.random() : .956 + .088 * Math.random();
-    if (salute || whistle(clip.id)) {
+    if (salute || distinctCall(clip.id)) {
       this.last.set(clip.id, t);
-      if (whistle(clip.id)) this.whistleAt = t;
+      if (distinctCall(clip.id)) this.whistleAt = t;
     }
     // One sentence and at most two short responses. A serious alarm
     // supersedes any celebration, including a delayed one.
