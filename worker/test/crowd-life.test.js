@@ -6,6 +6,7 @@ import { buildAmbience } from "../public/js/ambience.js";
 import { buildWorldLayout } from "../public/js/world-colliders.js";
 import { CrowdLife, CROWD_LIFE_LIMITS } from "../public/js/crowd-life.js";
 import { Solids, _test as K } from "../public/js/casualties.js";
+import { gloveContacts } from "../public/js/crew-space.js";
 import { RaceEffects } from "../public/js/effects.js";
 import { Lighting } from "../public/js/lighting.js";
 
@@ -722,6 +723,8 @@ describe("CrowdLife access to occupied tiers", () => {
     let call = false, helped = false, recovered = false, screen = false, top = -1, closest = Infinity;
     let knee = Infinity, wrist = Infinity, ankle = 0;
     const working = new Set();
+    const pads = new Set(), left = new Float64Array(9), right = new Float64Array(9);
+    let load = 0, touch = 0, fingers = 0, height = 0, stacking = Infinity;
     const across = (f, i) => (f[i] - h.px) * s.fx + (f[i + 2] - h.pz) * s.fz;
     run(cl, ctx, 160, () => {
       if (!h.on) return false;
@@ -740,6 +743,17 @@ describe("CrowdLife access to occupied tiers", () => {
         knee = Math.min(knee, across(m, j), across(m, j + 16));
         wrist = Math.min(wrist, across(h.a.fr, 57), across(h.a.fr, 69));
         ankle = Math.max(ankle, across(a.fr, 81), across(a.fr, 93));
+        if (h.signs.owner !== w.id || C.time - h.signs.reachStart < .74) continue;
+        pads.add(w.job);
+        gloveContacts(a, a.fin, 1, a.leftHand, left);
+        gloveContacts(a, a.fin, -1, a.rightHand, right);
+        const f = h.a.fr;
+        const y = f[34] + .258 * f[28] + (.123 - h.a.press) * f[31];
+        load = Math.max(load, h.a.press);
+        touch = Math.max(touch, Math.abs(left[1] - y));
+        fingers = Math.max(fingers, y - left[7], y - right[7]);
+        stacking = Math.min(stacking, right[1] - left[1]);
+        height = Math.max(height, right[1] - left[1]);
       }
       for (let i = 0; i < group.length; ++i) for (let j = 0; j < i; ++j) {
         const a = group[i].a, b = group[j].a;
@@ -749,6 +763,12 @@ describe("CrowdLife access to occupied tiers", () => {
     }, 1 / 30);
     expect([call, helped, recovered, screen]).toEqual([true, true, true, true]);
     expect(working).toEqual(new Set([K.AID, K.MEDIC]));
+    expect(pads).toEqual(working);
+    expect(load).toBeGreaterThan(.035);
+    expect(touch).toBeLessThan(.016);
+    expect(fingers).toBeLessThan(.014);
+    expect(stacking).toBeGreaterThan(.022);
+    expect(height).toBeLessThan(.058);
     expect(knee).toBeGreaterThan(.24);
     expect(wrist).toBeGreaterThan(-.27);
     expect(ankle).toBeLessThan(s.stepD - .31);

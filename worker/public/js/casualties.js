@@ -910,6 +910,8 @@ export class Casualties {
     // Do not spend the pre-impact fraction of the frame falling.
     if (h.elapsed > 0) { dt = Math.max(0, dt - h.elapsed); h.elapsed = 0; }
     this._exposure(h, dt);
+    h.a.press *= Math.exp(-28 * dt);
+    if (h.a.press < .0001) h.a.press = 0;
     h.t += dt; h.age += dt;
     const a = h.a, P = h.P, st = h.state;
     if (!a.active) { this._finish(h); return; }
@@ -2915,7 +2917,10 @@ export class Casualties {
       if (!h.drv && h.phase === LIE && b.posed && !b.zeroed) {
         // Let the knees take the weight. Aim on the outside of each
         // ear in the person's actual head frame, even on a bank.
-        P.set(HEELS); P[SB] = .71; P[HP] = .58; P[HY] = .036 * Math.sin(T * .44);
+        // Sit back a little while the other pair of shoulders is
+        // moving over the chest. Keep both hands at the ears.
+        P.set(HEELS); P[SB] = h.signs?.breathing === false ? .59 : .71;
+        P[HP] = .58; P[HY] = .036 * Math.sin(T * .44);
         const f = b.fr;
         for (let hand = 1; hand >= -1; hand -= 2) {
           const side = .135 * hand * k;
@@ -2933,7 +2938,7 @@ export class Casualties {
       const signs = h.signs;
       if (!signs.breathing) P.set(SUPPORT);
       if (resuscitate(this, w, h, dt, e > .96, w.service)) {
-        compress(w, h);
+        compress(w, h, dt);
         return;
       }
       if (signs.reaching === w.id && signs.reachTick === this.time && signs.reach < 1) {

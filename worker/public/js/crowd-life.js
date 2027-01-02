@@ -30,7 +30,7 @@ import { feel, feelTime } from "./crowd-feel.js";
 import { Casualties } from "./casualties.js";
 import { CrewFigures, HANDS, THING, crewLook } from "./crew-figures.js";
 import { securityWindow, freeConcourse, obstructed, followRun, arrestStep, holdSleeve, releaseSleeve } from "./security-run.js";
-import { acquainted, companions } from "./spectator-witness.js";
+import { acquainted, companions, pressing } from "./spectator-witness.js";
 import { Experience, experience, safeExit, bearing, exchange, forgetContact } from "./public-incident.js";
 import { reachRails } from "./spectator-boarding.js";
 import { sheetVertex } from "./spectator-sheet.js";
@@ -673,7 +673,7 @@ class Actor {
     this.shown = true;        // castDraw
     this.balance = false;      // stabilize head roll only when free of the load
     this.fixation = null;      // exact gaze specified by the medical rig
-    this.lids = 0;
+    this.lids = this.press = 0;
     this.sight = new Float64Array(3); this.tracking = false; // world point resolved with the animated head
     this.taken = 0;           // 1 hurt, 2 helping: casualties.js moves them, nobody else gives them orders
     this.spin = 0;            // turned about their own length while lying: 0 on the back, pi on the face
@@ -3268,7 +3268,7 @@ export class CrowdLife {
   _giveBack(a, now = false) {
     if (!a.active || !a.taken) return;
     a.fixation = null;
-    a.lids = 0;
+    a.lids = a.press = 0;
     a.taken = 0; a.own = false; a.spin = 0; a.moving = false;
     this._handProp(a, null, true); this._handProp(a, null, false);
     if (now) { this._freeActor(a); return; }
@@ -4661,7 +4661,7 @@ export class CrowdLife {
     if (!a) return;
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
-    a.lids = 0;
+    a.lids = a.press = 0;
     a.railGrip = a.hands = a.returnTo = null;
     a.loadingSteps = false;
     forgetContact(a);
@@ -10761,7 +10761,7 @@ export class CrowdLife {
       if (d > most) fin[c] = was[c] + most; else if (d < -most) fin[c] = was[c] - most;
     }
     a.gestureWrist = free ? Math.max(smooth01((a.applause - .13) / .23),
-      a.clapRelease * (1 - smooth01((a.ramp - .08) / .30))) * waveFree : -1;
+      a.clapRelease * (1 - smooth01((a.ramp - .08) / .30))) * waveFree : pressing(a) ? 0 : -1;
     this._hands(a, act, dt);
     // The knuckles stay curled as a fan takes the first step. Let the
     // detailed fingers open without changing either wrist or the stride.
@@ -11136,6 +11136,15 @@ export class CrowdLife {
     fRotX(fr, F_TORSO, P[SB]);
     fRotZ(fr, F_TORSO, P[SR]);
     fWrite(fr, F_TORSO, this._bodyArr[M_TORSO], i * 16);
+    if (a.press && a.skinBody < 0) {
+      // The distant body has a rigid shirt. Move its front surface,
+      // keeping the back on the floor and the skeleton still.
+      const m = this._bodyArr[M_TORSO], at = i * 16;
+      for (let j = at + 8; j < at + 11; ++j) {
+        m[j + 4] -= m[j] * (.5 * a.press);
+        m[j] *= 1 - a.press / .246;
+      }
+    }
     // shoulder-ride seat for a kid
     a.nx = fr[F_TORSO + 9] + fr[F_TORSO + 3] * (NECK - 0.02) - fr[F_TORSO + 6] * 0.05;
     a.ny = fr[F_TORSO + 10] + fr[F_TORSO + 4] * (NECK - 0.02) - fr[F_TORSO + 7] * 0.05;

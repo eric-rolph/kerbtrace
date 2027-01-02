@@ -370,6 +370,15 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
     vec4 b0 = texelFetch(uBodies, ivec2(k * 3, body), 0), b1 = texelFetch(uBodies, ivec2(k * 3 + 1, body), 0), b2 = texelFetch(uBodies, ivec2(k * 3 + 2, body), 0), q = vec4(p, 1.0);
     vec3 l = vec3(dot(b0, q), dot(b1, q), dot(b2, q));
     vec3 bindHand = l;
+    // The torso's spare channel carries the load at the hands.
+    // Only the front of the shirt yields, fading into the shoulders.
+    if (k == 1 && nFrom == 1 && nCurl > 0.0) {
+      float pad = 1.0 - smoothstep(.068, .223, length((l.xy - vec2(0.0, .258)) * vec2(1.05, 1.0)));
+      // The middle of a shirt can share half its weight with the
+      // pelvis or arms. Match full displacement at the palm, then
+      // taper with the surface towards the ribs and the jacket seam.
+      l.z -= nCurl * pad * smoothstep(-.008, .093, l.z) / max(.51, w[i]);
+    }
     if (k == 2) l *= lifeHeadScale(seed);
     else if (k > 2 && k < 7) l.xz *= 1.0 + girth * 0.30;
     else if (k > 6 && k != 9 && k != 12) {
@@ -1065,7 +1074,16 @@ export function readPeople(buffer) {
     // star-shaped cut all the way through to the scalp.
     for (let style = 0; style < count; style++) {
       const start = (body * count + style) * wide * 4;
-      if (style + 1 === S.long || style + 1 === S.wavy) {
+      if (style + 1 <= S.messy || style + 1 === S.thin) {
+        // A bowed head exposes the seam where the neck shares weight
+        // with the shoulders. Leave room for the scalp under short cuts.
+        for (let j = start; j < start + wide * 4; j += 8) {
+          const back = ramp(.034, .095, -shapes[j + 2]);
+          const nape = back * (1 - ramp(.062, .152, shapes[j + 1] - s.neck));
+          shapes[j + 2] -= .008 * nape;
+          shapes[j] *= 1 + .045 * nape;
+        }
+      } else if (style + 1 === S.long || style + 1 === S.wavy) {
         // Fan the ends around the collar. The lower rings follow the chest
         // while the neck turns. Leave the roots and the crown in place.
         for (let j = start; j < start + wide * 4; j += 8) {
@@ -1569,6 +1587,7 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
         moved = true;
         // kept: 0 pelvis, 1 torso, 2 head, 3-4 upper arms, 5-6 forearms, 7-8 thighs, 9-10 shins, 11 hair
         writeBone(i, 0, 0, -0.05); writeBone(i, 1, 1, 0); writeBone(i, 2, 2, 0);
+        pose[(i * POINTS + 3) * 4 + 3] = a.press || 0;
         faceCue(a, L._props?.[a.propR], pose, (i * POINTS + 6) * 4);
         writeBone(i, 3, 3, 0); writeBone(i, 4, 5, 0, a.leftHand, a.cupWrist, 0, a.gestureWrist);
         writeBone(i, 5, 4, 0); writeBone(i, 6, 6, 0, a.rightHand, a.cupWrist, 1, a.gestureWrist, a.fistRelease);

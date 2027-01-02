@@ -289,21 +289,22 @@ function buildNearBody() {
   return b.build();
 }
 
-/** Moulded tip-up seat bolted to the tread. Front is +Z, the origin is the seat centre on the tread. */
+/** Moulded tip-up seat bolted to the riser. Front is +Z, the origin is the seat centre on the tread. */
 function seatShell(b, near) {
   const o = { chain: CH.SEAT, vis: VIS.SEAT, slot: SL.SEAT };
   const pan = { ...o, bw: 1 };
   if (!near) {
     b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43 + r * 0.43, -0.17 - r * 0.07], o);
     b.patch(1, 1, (a, r) => [(a - 0.5) * 0.45, 0.43, PAN_LIP - r * (PAN_LIP + 0.18)], pan);
-    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, 0.06 + r * 0.36, -.158], { ...o, slot: SL.DARK });
+    b.patch(1, 1, (a, r) => [(a - 0.5) * 0.34, .306 + r * .124, -.237 + .07 * r], { ...o, slot: SL.DARK });
     return;
   }
   const back = (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225 * (1 - 0.16 * r * r), 0.43 + r * 0.44, -0.175 - r * 0.075 + x * x * 0.035]; };
   b.patch(3, 2, back, o);
   b.patch(3, 1, (a, r) => { const x = (a - 0.5) * 2; return [x * 0.225, 0.435 + x * x * 0.022 - (r < 0.5 ? 0.012 : 0), PAN_LIP - r * (PAN_LIP + 0.18)]; }, pan);
   b.box(0, 0.408, (PAN_LIP - 0.18) / 2, 0.43, 0.030, PAN_LIP + 0.174, { ...pan, faces: "xXyZ" });
-  for (const s of [-1, 1]) b.box(s * 0.16, 0.20, -.158, 0.045, 0.40, 0.054, { ...o, slot: SL.DARK, faces: "xXZz" });
+  // Riser brackets leave the floor clear for boots when the pan tips up.
+  for (const s of [-1, 1]) b.box(s * 0.16, .375, -.196, .045, .126, .096, { ...o, slot: SL.DARK, faces: "xXyZ" });
 }
 
 /** Middle body: same skeleton, about 175 triangles. */
