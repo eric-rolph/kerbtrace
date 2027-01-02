@@ -20,7 +20,7 @@ function steerAt(s, target) {
   return Math.atan2(side, Math.max(1, ahead)) / (Math.PI / 6);
 }
 
-async function rig(from, { wet = false, ...opts } = {}) {
+async function rig(from, { wet = false, brakes = 1, ...opts } = {}) {
   const sim = await Sim.instantiate(kernel);
   sim.loadTrack(bytes, wet);
   sim.setSetup(STOCK);
@@ -36,7 +36,9 @@ async function rig(from, { wet = false, ...opts } = {}) {
     for (let k = 0; k < sec * TICK_RATE && !stop(r); k++, r.t += dt) {
       const raw = { steer: steerAt(r.s, at(pit.along + 7)), throttle: 0, brake: 0, ...driver?.(r.t, r) };
       pit.setLocalCarAhead(r.ahead === null ? null : { gapM: r.ahead - pit.along, speed: 0 }, wet, sim.gear(), r.behind);
-      const q = quantize(pit.filterInputs(raw, r.s.speed));
+      pit.filterInputs(raw, r.s.speed);
+      raw.brake *= brakes;
+      const q = quantize(raw);
       sim.step(q.steer, q.throttle, q.brake, q.flags);
       r.s = sim.state();
       pit.step(dt, r.s, sim);
@@ -49,12 +51,12 @@ async function rig(from, { wet = false, ...opts } = {}) {
 const flatOut = () => ({ throttle: 1 });
 
 describe("a pit stop that forgives", () => {
-  it.each([["dry", false], ["wet", true]])("stops a driver who keeps his foot down at his box: %s", async (_, wet) => {
-    const r = await rig(box.along - 60, { wet });
+  it.each([["dry", {}], ["wet", { wet: true }], ["weak brakes", { brakes: 0.55 }], ["from close by", { from: 15 }], ["close by, wet", { from: 15, wet: true }]])("stops a driver who keeps his foot down at his box: %s", async (_, { from = 60, ...how }) => {
+    const r = await rig(box.along - from, how);
     r.pit.setBoxRequested(true);
     r.run(20, flatOut, () => r.pit.state === "servicing");
     expect(r.pit.state).toBe("servicing");
-    expect(["good", "pinpoint"]).toContain(r.pit.stopPrecisionGrade);
+    if (!how.brakes) expect(["good", "pinpoint"]).toContain(r.pit.stopPrecisionGrade);
     r.run(12, flatOut, () => r.pit.along > box.along + 15);
     expect(r.pit.pitVisits).toBe(1);
     expect(r.pit.along).toBeGreaterThan(box.along + 15);
