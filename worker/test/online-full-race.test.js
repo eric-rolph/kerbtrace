@@ -97,10 +97,11 @@ it("takes the tyres from the commands: for the start, and for the next stop", as
     x.pits[0].servicedThisVisit = true;
     for (let t = 0; t < 100; ++t) x.step(order("S", "", "H"));
     expect([...x.full.used]).toEqual([1, 0, 4]); // the second has not said anything yet
-    for (let t = 0; t < 400; ++t) x.step(order("M", "", "H"));
-    expect([...x.full.used]).toEqual([1, 2, 4]); // then he drives on mediums, and nobody changes without a stop
+    for (let t = 0; t < 900; ++t) x.step(order("M", t > 800 ? "M" : "", "H"));
+    expect([...x.full.used]).toEqual([1, 2, 4]); // a slow page: his choice still counts, and nobody changes without a stop
     expect([0, 1, 2].map((i) => tyresOn(x, i))).toEqual(["S", "M", "H"]);
     expect([0, 1, 2].map((i) => x.penalties(i)[2])).toEqual([12000, 12000, 12000]);
+    x.step(order("H", "", "H"));
     x.pits[0].servicedThisVisit = false;
     for (let t = 0; t < 2600; ++t) x.step(order(t < 1500 ? "H" : "S", "", "H"));
     expect(x.pits[0].pitVisits).toBe(1);

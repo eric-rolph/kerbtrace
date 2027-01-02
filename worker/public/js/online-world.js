@@ -104,7 +104,7 @@ export class OnlineWorld {
       added: new Uint32Array(n),      // every penalty together, in ticks, fixed at that moment
       tyre: new Uint8Array(n),        // what he wants next: 1 soft, 2 medium, 3 hard
       used: new Uint8Array(n),        // kinds used, a sum of KIND. 0: he has not said yet what he starts on
-      fitted: new Uint8Array(n),      // what is on the car, as in `tyre`
+      fitted: new Uint8Array(n).fill(2), // what is on the car, as in `tyre`
       flag: new Uint32Array(1),       // the tick of the first finish
     } : null;
     this.two = !!rules && needsTwo(rules, !!this.pits);
@@ -245,11 +245,12 @@ export class OnlineWorld {
   /** Has he crossed the line for the last time? His result stands, whatever he does now. */
   done(i) { return !!(this.full ? this.full.crossed[i] : this.flagTick?.[i]); }
 
-  // The tyres. What he starts on counts from his first command that names one, within a second of the start.
+  // The tyres. What he starts on counts from his first command that names one. A slow page sends that seconds after the
+  // start: until then his car stands there on mediums. Who has named none by the line or in the box has had mediums.
   choose(i, flags) {
     const f = this.full, want = this.rules.tyres === "medium" ? 2 : tyreIn(flags);
     if (want) f.tyre[i] = want;
-    if (f.used[i] || !want && this.tick < TICK_RATE) return;
+    if (f.used[i] || !want) return;
     const letter = TYRES[(f.tyre[i] || 2) - 1];
     f.used[i] = KIND[letter];
     f.fitted[i] = f.tyre[i] || 2;
@@ -274,7 +275,7 @@ export class OnlineWorld {
     }
     if (status & STATUS.LAP_INVALID && !(previous & STATUS.LAP_INVALID)) this.incidents.push({ tick: this.tick, kind: "Lap does not count", seats: [i] });
     const line = before > .75 && this.states[i].lapProgress < .25;
-    if (line) f.counted[i] = 0;
+    if (line) { f.counted[i] = 0; f.used[i] ||= KIND.M; }
     if (status & STATUS.LAP_COMPLETE) {
       this.lastLapTick[i] = this.tick;
       if (++this.completedLaps[i] >= this.laps) f.flag[0] ||= this.tick;
@@ -454,7 +455,7 @@ export class OnlineWorld {
       const f = this.full, serving = pit.state === "servicing";
       pit.step(1 / TICK_RATE, this.states[i], this.sims[i], blocked, f ? TYRES[(f.tyre[i] || 2) - 1] : "M");
       if (f && !serving && pit.state === "servicing" && pit.serviceCompound) {
-        f.used[i] |= KIND[pit.serviceCompound];
+        f.used[i] = (f.used[i] || KIND.M) | KIND[pit.serviceCompound];
         f.fitted[i] = TYRES.indexOf(pit.serviceCompound) + 1;
       }
     }
