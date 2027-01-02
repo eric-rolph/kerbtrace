@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A room with rules, in two real pages (1280 px and a 390 px phone) and with a third driver without a picture who wins.
-// node tools/room-rules-check.mjs <folder for screenshots> [--track rot-916940]
+// node tools/room-rules-check.mjs <folder for screenshots> [--track rot-970009]
 // The referee is the real Durable Object in a local workerd. Requires Chrome. Queue this graphics job on a shared PC.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -11,25 +11,48 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { WebSocket } from "ws";
 import { localRooms } from "./local-room-runtime.mjs";
-import { create, pilot } from "../worker/test/online-club.js";
+import { create } from "../worker/test/online-club.js";
 import { OnlineMultiRace } from "../worker/public/js/online-multi.js";
+import { OnlineMultiRollback } from "../worker/public/js/online-rollback.js";
 import { OnlineWorld } from "../worker/public/js/online-world.js";
 import { decodeRace, decodeRules, encodeRules } from "../worker/public/js/online-rules.js";
 import { driveAgain } from "../worker/public/js/online-room-tape.js";
 import { buildWorldLayout, parseTrackBytes } from "../worker/public/js/world-colliders.js";
+import { speedPlan } from "../worker/public/js/guide-lap.js";
+import { FLAG } from "../worker/public/js/sim.js";
 
-const out = process.argv[2], at = process.argv.indexOf("--track"), name = at > 0 ? process.argv[at + 1] : "rot-916940";
+const out = process.argv[2], at = process.argv.indexOf("--track"), name = at > 0 ? process.argv[at + 1] : "rot-970009";
 assert.ok(out, "Pass a folder for the screenshots");
 mkdirSync(out, { recursive: true });
 const bytes = readFileSync(new URL(`../assets/tracks/${name}/track.bin`, import.meta.url)), track = parseTrackBytes(new Uint8Array(bytes));
 const lane = buildWorldLayout(track.bytes).pitLane;
 const gridFor = async (block, cars) => new OnlineWorld([...(await create(track)).sims, ...(await create(track)).sims].slice(0, cars), track, 9, lane, block);
 
+/** Drives a clean lap with up to eight commands of delay. The quicker pilot of the tests leaves the road from four on. */
+function calm(sim) {
+  const plan = speedPlan(track, 5.5, 5.5), n = track.S;
+  let steer = 0, gas = 0, brake = 0, rest = 0;
+  return (s) => {
+    const i = Math.round(s.lapProgress * n), [tx, , tz] = track.center[(i + Math.round(4 + .25 * s.speed)) % n], [x, y, z, w] = s.quat;
+    const dx = tx - s.pos[0], dz = tz - s.pos[2];
+    const side = dx * (1 - 2 * (y * y + z * z)) + dz * 2 * (x * z - y * w), ahead = dx * 2 * (x * z + y * w) + dz * (1 - 2 * (x * x + y * y));
+    steer += Math.max(-.05, Math.min(.05, 1.9 * Math.atan2(side, Math.max(1, ahead)) - steer));
+    const more = Math.min(70, plan[(i + 5) % n]) - s.speed;
+    gas += (Math.min(.88, Math.max(0, .13 + .27 * more)) - gas) * .34;
+    brake += (Math.min(.58, Math.max(0, -.22 * more)) - brake) * .43;
+    let flags = 0;
+    if (--rest <= 0) {
+      flags = sim.rpm() > 6950 && sim.gear() < 8 ? FLAG.SHIFT_UP : sim.rpm() < 4300 && sim.gear() > 1 ? FLAG.SHIFT_DOWN : 0;
+      if (flags) rest = 15;
+    }
+    return { steer: Math.round(32767 * Math.max(-1, Math.min(1, steer))), throttle: Math.round(65535 * gas), brake: Math.round(65535 * brake), flags };
+  };
+}
 const rooms = await localRooms(), errors = [], pages = [];
 const server = spawn(process.execPath, [fileURLToPath(new URL("practice.mjs", import.meta.url)), "--port", "0"], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
 let browser, third, timer;
 const button = (page, id) => page.locator("#online" + id);
-const shot = (page, file) => page.screenshot({ path: join(out, file + ".png") });
+const shot = async (page, file) => { await page.waitForTimeout(250); await page.screenshot({ path: join(out, file + ".png") }); }; // buttons fade for 120 ms
 /** Nothing may stick out of the dialog or the window. */
 async function fits(page, label) {
   const wide = await page.evaluate(() => {
@@ -79,6 +102,7 @@ try {
   // The host makes a room, takes Sport and changes one rule
   const host = await open(url, 0, { width: 1280, height: 800 });
   await button(host, "Tab").click();
+  await button(host, "Multi").locator("summary").click();
   await button(host, "DriverName").fill("Ann");
   await button(host, "RoomCreate").click();
   await phase(host, "lobby");
@@ -132,7 +156,7 @@ try {
   const ws = new WebSocket(rooms.ws + "/api/room/" + code), desyncs = [];
   let drive = null;
   third = new OnlineMultiRace({ event, name: "Cat", change() {}, sendText: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, sendBinary: (b) => { if (ws.readyState === 1) ws.send(b); },
-    sample: () => { const q = drive(third.world.states[third.seat]); return { ...q, flags: q.flags | 64 | 128 }; } });
+    sample: () => { const q = drive(third.rollback.world.states[third.seat]); return { ...q, flags: q.flags | 64 | 128 }; } }); // ABS and traction control
   ws.on("open", () => third.open());
   ws.on("message", (data, binary) => {
     if (binary) return third.receiveBinary(new Uint8Array(data));
@@ -145,10 +169,15 @@ try {
   assert.deepEqual(third.rules, { ...rules, help: "normal" });
   await button(host, "StartNow").click();
   while (third.phase !== "lights") await new Promise((ok) => setTimeout(ok, 5));
-  const spare = await gridFor(third.block, 3);
-  third.world = spare;
-  drive = pilot(track, spare.sims[third.seat], 0);
-  timer = setInterval(() => { third.pump(); while (third.step()); }, 5);
+  const [world, ahead] = [await gridFor(third.block, 3), await gridFor(third.block, 3)];
+  third.rollback = new OnlineMultiRollback(world, ahead, third.seat); // he sees his car where a player sees it
+  third.world = world;
+  drive = calm(ahead.sims[third.seat]);
+  timer = setInterval(() => {
+    third.pump();
+    while (third.step());
+    if (third.phase === "live") third.rollback.syncAndPredict(third, third.now());
+  }, 5);
   console.log("grid", decodeRace(third.block, 3).grid);
   for (const page of [host, guest]) await page.waitForFunction(() => window.__sttr.online()?.phase === "live" && window.__sttr.online().tick > 400, null, { timeout: 60000 });
   await host.keyboard.down("w"); await host.waitForTimeout(700); await host.keyboard.up("w");

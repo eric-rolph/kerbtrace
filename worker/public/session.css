@@ -3120,6 +3120,7 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
 #onlineRuleBox .rcPills button { min-height:36px; flex:1 1 auto; font-size:13px; padding:5px 6px }
 #onlineRuleRows { display:flex; flex-direction:column; gap:7px }
 #onlineRuleMore summary { display:flex; align-items:center; gap:8px; min-height:36px; cursor:pointer; font-weight:600; font-size:14px }
+#onlineRuleMore summary::after { content:"›"; font-size:17px; line-height:1; color:#8c9db4 } #onlineRuleMore[open] summary::after { transform:rotate(90deg) }
 #onlineRuleName { margin-left:auto; font:600 13px/1.2 var(--mono); color:var(--accent); text-align:right }
 #onlineRuleReset { margin-top:8px; min-height:36px }
 #onlineRoom #onlineRuleBox small { margin:0; font-size:13px }
