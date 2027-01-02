@@ -23,8 +23,9 @@ import { carryPanel, choosePanel, lowerPanel, panelFits, tendPanel } from "./spe
 import { emergencyCall, endCall, resuscitate, signs, compress, releaseHands, companions, acquainted } from "./spectator-witness.js";
 import { EnclosurePosts } from "./spectator-posts.js";
 import { board, carryGrip, carryHeight, freeRails, startBoarding } from "./spectator-boarding.js";
-import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
+import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, rowBed, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
+import { drawSheet, headEdge, footEdge, raisedEdge } from "./spectator-sheet.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
 import { clearSupport, recall, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
@@ -713,6 +714,13 @@ export class Casualties {
     const friends = companions(C, a) || (a.returnTo && C._time - a.parted < 7 ? a.returnTo : null);
     C._take(a, 1);
     h.clear(); h.friends = friends; h.on = true; h.a = a; h.e = e; h.dive = e.dive | 0; h.quiet = h.dive === 2; h.state = e.state; h.ais = e.ais; h.region = e.region; h.u = e.seed * 7.31 % 1; h.stand = a.stand;
+    // A new call can arrive between the quarter-second dispatch
+    // updates. Hand both people back before this frame's poses run.
+    if (!h.quiet && h.state >= SITTING && this.n) for (const w of this.help) {
+      if (!w.on || !w.pause) continue;
+      clearSupport(w);
+      this._plan = 0;
+    }
     h.signs = signs(h, this.trackId, e.breathing);
     h.elapsed = rest ? 0 : e.elapsed || 0;
     h.px = a.x; h.pz = a.z; h.y = a.y; h.vx = e.vx; h.vz = e.vz;
@@ -1182,10 +1190,15 @@ export class Casualties {
     const lying = h.phase === LIE || h.phase >= LOAD;
     const rise = h.over || h.state >= DEAD || h.signs?.breathing === false ? 0 :
       (.5 + .5 * Math.sin(h.age * (1.34 + h.u * .64) + 15 * h.u)) ** 1.45 * .012;
-    if (h.cover !== h.coverTo) h.cover += clamp(h.coverTo - h.cover, -dt, dt / (h.over ? 3.2 : 1.8));
+    const sheet = h.over && h.row;
+    if (h.cover !== h.coverTo && !(sheet && h.unsafe))
+      h.cover += clamp(h.coverTo - h.cover, -dt, dt / (sheet ? 3.78 : h.over ? 3.2 : 1.8));
     if (h.kit >= 0) {
       if (!lying || h.cover <= 0.02) { C._placeKit(h.kit, 0, -500, 0, 0, 0, 0, 0.01, 0.01); }
-      else {
+      else if (sheet) {
+        C._placeKit(h.kit, a.x, h.y + h.lift + .004, a.z, h.yaw, h.pitch, h.roll, a.scale, a.scale);
+        C._setKit(C._props[h.kit], headEdge(h.cover), footEdge(h.cover), raisedEdge(h.cover));
+      } else {
         C._placeKit(h.kit, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.roll, ease(h.cover) * a.scale, a.scale);
         C._setKit(C._props[h.kit], 0, 0, rise);
       }
@@ -1193,6 +1206,10 @@ export class Casualties {
     if (h.collar >= 0 && a.posed && !a.zeroed) C._placeKit(h.collar, a.fr[HEAD_AT] * 0.55 + a.fr[33] * 0.45, a.fr[HEAD_AT + 1] * 0.55 + a.fr[34] * 0.45 + 0.012, a.fr[HEAD_AT + 2] * 0.55 + a.fr[35] * 0.45, h.yaw, -HALF_PI + h.pitch, 0, a.scale, a.scale);
     if (h.bed >= 0) {
       const B = h.who[BEARER], k = a.scale, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
+      if (h.row && h.phase <= LOAD) {
+        rowBed(C, h, B, h.phase === LOAD, B?.phase === DO);
+        return;
+      }
       if (h.phase >= LOAD && h.phase !== DRAW) { // pushed under from the feet, then it carries them
         const d = 1.95 * (1 - h.bedAt), up = h.phase === LOAD ? Math.min(h.lift, 0.115) : h.lift;
         C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD || h.post && h.phase === SLIDE ? h.roll : 0, k, k);
@@ -1206,7 +1223,7 @@ export class Casualties {
       } else {
         h.bedLong = Math.min(1, h.bedLong + dt * 0.5);
         const d = 0.92 * k + 1.95, x = h.px + s * d, z = h.pz + c * d; // beyond their feet, or where those will be
-        C._placeKit(h.bed, x, (h.row ? h.y : C._ground(x, z, h.y)) + 0.115, z, h.yaw, h.pitch, h.roll, h.bedLong * k, k);
+        C._placeKit(h.bed, x, C._ground(x, z, h.y) + 0.115, z, h.yaw, h.pitch, h.roll, h.bedLong * k, k);
       }
     }
   }
@@ -1999,7 +2016,7 @@ export class Casualties {
         // Everyone at a different bed stays on duty, helmets on.
         if (!this.response.unsafe) for (const w of this.help)
           if (w.on && w.h === h && w.service && w.job === WATCH && (!w.lent || w.lent === h.drv)) this._bareHead(w.a);
-        if (h.bed >= 0) { C._freeProp(C._props[h.bed]); h.bed = -1; }
+        if (!h.row && h.bed >= 0) { C._freeProp(C._props[h.bed]); h.bed = -1; }
         this.teamAt = Math.min(this.teamAt, this.time + 1);
       }
     } else if (h.team === 4 && h.drv && this.time - h.cared > 36 && this._vanAt(h, 7.2)) { // nobody hurries any more
@@ -2828,6 +2845,10 @@ export class Casualties {
     const sitting = h.phase === SIT || h.phase === SITS_UP, lx = Math.cos(a.yaw), lz = -Math.sin(a.yaw), hs = Math.sin(h.yaw), hc = Math.cos(h.yaw);
     const headLeft = lx * -hs + lz * -hc > 0 ? 1 : -1, own = Math.sign((a.x - h.px) * hc - (a.z - h.pz) * hs) || 1; // which of my hands is nearer to their head; on which side of them I am
     P[HY] = headLeft * 0.35;
+    if (h.over && h.row && h.team === 2 && (job === MEDIC || job === MEDIC2 || job === BEARER)) {
+      drawSheet(this, w, h, KNEEL);
+      return;
+    }
     if (h.over && h.cover > 0.2 && h.phase === LIE && h.team !== 6) { // under the sheet
       if (job === KIN && !h.drv && !acquainted(h, a)) {
         // A stranger who had been reassuring them stays nearby, but
@@ -2865,6 +2886,16 @@ export class Casualties {
     if (h.phase === LOAD && (job === MEDIC || job === MEDIC2)) { // hands under the back
       P[SB] = 0.72; P[HP] = 0.2;
       if (job === MEDIC) { this._reach(w, h, headLeft, 0.34, own * 0.2, 0.02); this._reach(w, h, -headLeft, -0.12, own * 0.2, 0.02); } else { this._reach(w, h, 1, 0.62, 0.12, 0.06); this._reach(w, h, -1, 0.62, -0.12, 0.06); }
+      return;
+    }
+    if (job === BEARER && h.row) {
+      // Keep the hands near the ankles, then guide the foot end of
+      // the board as it slides under the raised legs.
+      const slide = h.phase === LOAD ? h.bedAt : 0;
+      P[SB] = .43 + .21 * slide;
+      P[HP] = .33;
+      for (const hand of [1, -1])
+        this._reach(w, h, hand, -.87 - .25 * slide, -hand * k * (.14 + .13 * slide), .23 - .22 * slide);
       return;
     }
     if (job === BEARER) { P[SB] = 0.3 + (h.phase === LOAD ? 0.4 * h.bedAt : 0); P[HP] = 0.1; for (let s = 1; s > -2; s -= 2) { this._at(h, -2.98 + (h.phase === LOAD ? 0.45 * h.bedAt : 0), -s * 0.27, 0.12); armTo(P, s, a.x, a.y, a.z, a.yaw, a.scale, _p[0], _p[1], _p[2], 0.1); } return; }

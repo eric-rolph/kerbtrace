@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RowEscape, ROW_SLOTS } from "../public/js/row-escape.js";
 import { seatContact } from "../public/js/stand-contact.js";
+import { createStandView } from "../public/js/crowd-mesh.js";
 
 const flags = { PERSON: 4, MODE: 3, KID: 8, WHEELS: 16, UMBRELLA: 32, CUP: 64, FLAG: 128, SMASHED: 256, BANNER: 512 };
 const dt = 1 / 60;
@@ -46,6 +47,30 @@ describe("witnesses in a grandstand", () => {
     v.array[20 * seat + 6] = flags.PERSON;
     C.casualties.solids.blocksFlight = () => true;
     expect(contact()).toBeNull();
+  });
+
+  it("keeps the camera on the actual people after the alarm expires, even in a reordered batch", () => {
+    const { v, e, q, advance } = rig();
+    const none = { value: [{ x: 0, y: 0, z: 0, w: 0 }, { x: 0, y: 0, z: 0, w: 0 }] };
+    const view = createStandView({ uCrowdZone: none, uCrowdZoneK: none, uCrowdClear: none, uCrowdEvac: none }, e);
+    expect(view.begin()).toBeNull();
+    e.reserve(v, q, true);
+    advance(720);
+    const moved = view.begin();
+    const copy = new Float32Array(20);
+    for (const i of [24, 22]) {
+      copy.set(v.array.subarray(i * 20, i * 20 + 20));
+      const gap = e.shift(v, i);
+      expect(Math.abs(gap)).toBeGreaterThan(1);
+      expect(e.displacement(-copy[14])).toBe(gap);
+      expect(view.margin(0, 0, 1, v)).toBeGreaterThanOrEqual(Math.abs(gap));
+      expect(moved(copy, 0).x).toBeCloseTo(copy[0] - gap, 4);
+      copy[3] = Math.PI / 2;
+      expect(moved(copy, 0).z).toBeCloseTo(copy[2] + gap, 4);
+    }
+    e.reset();
+    expect(view.begin()).toBeNull();
+    expect(e.displacement(-copy[14])).toBe(0);
   });
 
   it("clears to both sides of the person and frees the page after handover", () => {

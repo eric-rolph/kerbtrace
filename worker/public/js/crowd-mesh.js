@@ -3150,7 +3150,7 @@ function instancedGeometry(body, buffer, start, count) {
 // them can then lose the seat, even the whole block, behind a frustum plane.
 // This is a visibility estimate only. Never write back to the animation or
 // change who owns the near/middle boundary (measured at the original seat).
-function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCrowdHeat, uCrowdHeatInfo, uCrowdHeatN }) {
+export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCrowdHeat, uCrowdHeatInfo, uCrowdHeatN }, escape) {
   const regions = Array.from({ length: 6 + MAX_HAZARDS }, () => ({})), point = new THREE.Vector3();
   let count = 0, yaw = NaN, c = 0, s = 0;
   const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
@@ -3164,6 +3164,7 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
       const k = panic ? uCrowdZoneK.value[i] : p;
       if (panic ? k.x <= 0.065 || k.y < 0.5 || p.w < 0.1 : p.w < 0.004 || p.z < 0.1) continue;
       const q = regions[count++];
+      q.automatic = i >= 2 && i < 6;
       q.height = i >= 6 ? uCrowdHeatInfo.value[i-6].x : NaN;
       q.x = p.x; q.z = panic ? p.z : p.y; q.radius = panic ? p.w : p.z;
       q.panic = panic; q.amount = panic ? k.x : p.w; q.age = k.y;
@@ -3172,12 +3173,12 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
       q.travel = panic ? Math.min(p.w * 0.25, 6.4) : 1.05 * p.z + 0.2;
       q.fixedTravel = panic ? Math.min(p.w * 0.16, 6.4) : q.travel;
     }
-    return count ? moved : null;
+    return count || escape.active ? moved : null;
   }
   // A cell may be outside the lens even though one of its runners is in
   // front of it. Include the uphill and sideways components on open ground.
-  function margin(x, z, r) {
-    let extra = 0;
+  function margin(x, z, r, venue) {
+    let extra = escape.active ? (escape.pages.get(venue)?.travel || 0) * 1.68 : 0;
     for (let i = 0; i < count; i++) {
       const q = regions[i], dx = x - q.x, dz = z - q.z, range = r + q.range;
       if (dx * dx + dz * dz < range * range) extra = Math.max(extra, q.travel * 1.68);
@@ -3188,11 +3189,12 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
   // No pose or skinning work on the CPU. The body sphere covers the 27 cm
   // walking strip and the small offsets from leaning and swinging the arms.
   function moved(a, o) {
-    const x = a[o], z = a[o+2];
+    const x = a[o], z = a[o+2], key = -a[o+14];
+    const tracked = key >= 1 && key !== Math.floor(key);
     let shift = 0, side = 1;
     for (let i = 0; i < count; i++) {
       const q = regions[i], dx = x - q.x, dz = z - q.z, d2 = dx * dx + dz * dz;
-      if (d2 >= q.range * q.range || Math.abs(a[o+1] - q.height) > 2.8) continue;
+      if (tracked && q.automatic || d2 >= q.range * q.range || Math.abs(a[o+1] - q.height) > 2.8) continue;
       // People in the same venue share their row direction.
       if (yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
       const along = dz * s - dx * c, open = (a[o+6] & 2) !== 0, l = Math.abs(along);
@@ -3220,6 +3222,15 @@ function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCr
         distance = full * ease((q.amount - start) / (0.66 + 0.085 * row));
       }
       if (distance > shift) { shift = distance; side = along >= 0 ? 1 : -1; }
+    }
+    if (tracked && escape.active) {
+      // A passage can outlast every alarm. Allocate detail and cull at
+      // the person's actual position, including a reversal through zero.
+      let offset = escape.displacement(key);
+      if (offset * side < 0) offset += side * shift;
+      else if (Math.abs(offset) < shift) offset = side * shift;
+      shift = Math.abs(offset); side = Math.sign(offset);
+      if (shift && yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
     }
     if (!shift) return null;
     point.set(x - c * side * shift, a[o+1] + 0.8, z + s * side * shift);
@@ -3491,12 +3502,12 @@ export function createCrowdSystem({
   // ---- Levels of detail
   const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere();
   const inView = (x, y, z, r) => { _s.center.set(x, y, z); _s.radius = r; return _f.intersectsSphere(_s); };
-  const standView = createStandView(uniforms);
+  const standView = createStandView(uniforms, escape);
   function cellInView(i, moved) {
     const x = cells.x[i], y = cells.y[i], z = cells.z[i], r = cells.r[i];
     if (inView(x, y, z, r + 1.5)) return true;
     if (!moved) return false;
-    const extra = standView.margin(x, z, r);
+    const extra = standView.margin(x, z, r, venues[cells.venue[i]]);
     if (!extra || !inView(x, y, z, r + 1.5 + extra)) return false;
     // A runner could enter the lens from an otherwise invisible block.
     // Charge that block to the pool only once somebody actually does.

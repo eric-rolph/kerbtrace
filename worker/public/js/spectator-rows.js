@@ -3,6 +3,7 @@
 // same treads, landings and half steps as the people in these seats.
 
 import { stairWalk } from "./aisle-walk.js";
+import { STATE } from "./injury.js";
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -61,9 +62,16 @@ export function rowPlan(C, h) {
     lo: Math.min(head - .86, foot - .86, x - 2.35),
     hi: Math.max(head + .86, foot + .86, x + 2.35),
   });
+  // The next seat back is within arm's reach of the footwell. Keep
+  // a small gap on both sides from the first call to the handover.
+  // The whole adjacent row need not move or join in with the response.
+  const buffer = level => h.state >= STATE.WEAK && level >= 0 && level < s.tiers
+    ? system?.reserveRow?.(s, { floor: floor(s, level), split: x, lo: x - 2.07, hi: x + 2.07 })
+    : null;
+  const front = buffer(i - 1), back = buffer(i + 1);
   const release = system?.reserveRow && ud.raceDayWorld?.stairs?.reserve(s, { i, head, foot }, system);
   return h.row = { s, i, x, feet, to, exit, turn, head, foot,
-    release() { close?.(); release?.(); this.releasePanel?.(); },
+    release() { close?.(); front?.(); back?.(); release?.(); this.releasePanel?.(); },
   };
 }
 
@@ -237,8 +245,8 @@ export function rowSpot(w, who, raise) {
       const head = w.rowDuty === "head", back = w.rowDuty === "foot";
       const side = back ? feet : -feet;
       const room = limit - side * x;
-      const d = Math.min(head ? 2.99 : 2.19, room);
-      walk = work = x + side * (w.rowDuty === "medic" ? Math.min(d, Math.max(.6, Math.min(room, 2.99) - .8)) : d);
+      const d = Math.min(head ? 3.15 : 2.19, room);
+      walk = work = x + side * (w.rowDuty === "medic" ? Math.max(.6, Math.min(room, 3.15) - .69) : d);
       w.rowWait = w.rowDuty === "medic" ? .64 : 0;
     } else if (who === "watch" && h.team && !h.over) {
       if (w.service) {
@@ -353,6 +361,35 @@ export function walkRow(d, w, dt) {
   const done = !a.moving && route.n >= route.points.length;
   if (done) { w.route = null; a.tread.flight = null; }
   return done;
+}
+
+// On a tread there isn't room for a full length litter beyond the
+// patient's feet. Set it on edge alongside the lower legs, still folded.
+// As the team lifts, open it beside them and lower it under the load.
+export function rowBed(C, h, B, loading, arrived) {
+  const r = h.row, s = r.s, k = h.a.scale;
+  const sn = Math.sin(h.yaw), cs = Math.cos(h.yaw);
+  const side = Math.sign(cs * s.fx - sn * s.fz) || 1;
+  if (!r.setDown && !loading && !arrived && B?.on) {
+    const b = B.a, angle = b.yaw + Math.PI;
+    const x = b.x + .49 * k * Math.sin(angle) + side * .33 * Math.cos(angle);
+    const z = b.z + .49 * k * Math.cos(angle) - side * .33 * Math.sin(angle);
+    C._placeKit(h.bed, x, b.y + .72, z, angle, 0, -side * 1.37, .55 * k, .9 * k);
+    return;
+  }
+  r.setDown ??= { time: C._time, x: B?.a.x ?? h.px, z: B?.a.z ?? h.pz };
+  const drop = ease((C._time - r.setDown.time) / 1.45);
+  const level = loading ? ease((h.t - .82) / 1.04) : 0;
+  const open = loading ? ease((h.t - 1.35) / 1.05) : 0;
+  const long = (.55 + .45 * open) * k;
+  const lateral = (.33 - .036 * drop) * (1 - h.bedAt);
+  const start = (r.setDown.x - h.px) * sn + (r.setDown.z - h.pz) * cs;
+  const centre = (start + (.76 * k - start) * drop) * (1 - open);
+  const d = centre + .90 * long;
+  const height = .72 + (.267 * k - .72) * drop;
+  const y = height + (.115 - height) * level;
+  C._placeKit(h.bed, h.px + sn * d + s.fx * lateral, h.y + y, h.pz + cs * d + s.fz * lateral,
+    h.yaw, 0, -side * 1.37 * (1 - level), long, (.9 + .1 * open) * k);
 }
 
 // The carriers have a fixed distance between them in three dimensions.

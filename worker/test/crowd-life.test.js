@@ -766,6 +766,47 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("leaves the board folded alongside the row and draws the two ends of the sheet in turn", () => {
+    const { cl, ctx, C, patient } = start();
+    const h = patient(3, 2.86, 6, 1);
+    const p = new THREE.Vector3(), local = new THREE.Matrix4();
+    let gap = Infinity, near = 0, far = 0, width = 0, deviation = 0;
+    run(cl, ctx, 140, () => {
+      if (h.team === 4) return false;
+      const foot = h.who[K.BEARER];
+      if (h.row?.setDown && foot?.t > 2) {
+        const b = cl._props[h.bed];
+        local.fromArray(cl._propArr[b.kind], b.idx * 16);
+        for (const z of [-2.23, -1.62, -1, -.52, 0, .39]) {
+          p.set(0, 0, z).applyMatrix4(local);
+          gap = Math.min(gap, Math.hypot(p.x - foot.a.x, p.z - foot.a.z));
+        }
+      }
+      if (!h.over || h.kit < 0 || h.cover <= .02) return;
+      const sheet = cl._props[h.kit], t = h.cover;
+      const data = cl._propKit[sheet.kind].array, offset = sheet.idx * 4;
+      const high = data[offset + 1], low = data[offset + 2];
+      expect(high - low).toBeGreaterThanOrEqual(width);
+      width = high - low;
+      const lower = t > .12 && t < .53, upper = t > .57 && t < .88;
+      if (!lower && !upper) return;
+      const a = lower ? foot.a : h.who[K.MEDIC2].a;
+      if (lower) near++; else far++;
+      local.fromArray(cl._propArr[sheet.kind], sheet.idx * 16).invert();
+      for (const wrist of [57, 69]) {
+        p.fromArray(a.fr, wrist).applyMatrix4(local);
+        deviation = Math.max(deviation, Math.hypot(p.z + (lower ? low : high), Math.abs(p.x) - .149, p.y - .427));
+      }
+    }, 1 / 30);
+    expect(gap).toBeGreaterThan(.28);
+    expect(Number.isFinite(gap)).toBe(true);
+    expect(near).toBeGreaterThan(36);
+    expect(far).toBeGreaterThan(28);
+    expect(deviation).toBeLessThan(.048);
+    expect(width).toBeCloseTo(2.056, 3);
+    cl.reset(); cl.dispose();
+  });
+
   it("makes room on separate treads when a second fire interrupts care, then resumes", () => {
     const { cl, ctx, C, s, patient } = start();
     const h = patient(1, 2.8, 5, 1);
@@ -810,8 +851,10 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(pair.peer.pause).toBe(pair.lead.pause);
     expect(pair.peer.a.stand).toBe(0);
     expect(Math.abs(pair.peer.a.y - pair.lead.a.y)).toBeLessThan(.01);
+    C._plan = .25;
     patient(7, 17.3, 5, 17);
-    run(cl, ctx, .2);
+    run(cl, ctx, 1 / 60, null, 1 / 60);
+    expect(pair.lead.a.lids).toBe(0);
     expect(pair.peer.pause).toBeNull();
     expect(pair.lead.pause).toBeNull();
     cl.reset(); cl.dispose();

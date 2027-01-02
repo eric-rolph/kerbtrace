@@ -31,13 +31,17 @@ export function notice(v, page, dt, flags, stride, step) {
       if (d >= 19) continue;
       const u = fract(seed * 21.77), w = fract(seed * 183.43);
       const time = h.age - .25 - d * (.08 + .24 * w) - 1.4 * u;
-      const news = q.news == null ? -1 : h.age - q.news - 1.8 - d * .19 - 7.4 * w;
+      // Some notice the team stopping, others the covering a few
+      // seconds later. A distant witness can miss both.
+      const noticeAt = 1.8 + d * (.13 + .28 * w) + 5 * w + 8 * fract(71.93 * seed);
+      const news = q.news == null ? -1 : h.age - q.news - noticeAt;
       const near = 1 - ease((d - 3.6) / (4.8 + 9 * u));
       // The few in front can only turn over a shoulder. Beyond that,
       // people notice someone else's reaction or cannot see at all.
       const view = 1 - ease((-front - 1.1) / 4.4);
       const interest = fract(seed * 39.41);
-      const present = 1 - .68 * ease((time - 12 - u * 7) / 12) * ease((d - 2) / 7) * (1 - ease(news / 2.1));
+      const renew = ease(news / 1.7) * (1 - ease((news - 5) / 4)) * (1 - ease((d - 4) / 6));
+      const present = 1 - .78 * ease((time - 9 - u * 7) / 12) * ease((d - 2) / 6) * (1 - renew);
       // News renews attention briefly. In a long wait some turn back
       // to the people alongside them earlier than others.
       const settle = 1 - (.57 + .39 * w) * ease((news - 15 - 17 * u) / 18);
@@ -53,7 +57,7 @@ export function notice(v, page, dt, flags, stride, step) {
       const cycle = time / (7 + 8 * w) + u;
       const rest = ease((time - 4) / 3) * ease((fract(cycle) - .61) / .12) * ease((1 - fract(cycle)) / .13);
       const avert = ease(news / 2.1) * (1 - ease((news - 8 - 9 * u) / 8));
-      const lookDown = Math.max(w > .32 ? avert : 0, rest * (.34 + .53 * u));
+      const lookDown = Math.max(w > .49 ? avert : 0, rest * (.34 + .53 * u));
       yaw = clip(turn, -1.85, 1.85) * (1 - .84 * lookDown);
       pitch = clip(Math.atan2(dy, Math.hypot(dx, dz) + .36), -.55, .86);
       pitch += (.56 - pitch) * lookDown;
@@ -61,11 +65,11 @@ export function notice(v, page, dt, flags, stride, step) {
         hands = 0;
       } else {
         const drawIn = ease((time - .37) / .71) * (1 - ease((time - 3 - w * 3) / 2.3));
-        const after = ease(news / 1.3) * (1 - ease((news - 5 - 8 * u) / 4.6));
+        const after = ease(news / 1.3) * (1 - ease((news - 2.6 - 4.5 * u) / 2.2));
         const choice = fract(118.91 * seed);
         // One hand near the face, both forearms close to the body, or
         // simply watch. Leave held objects and children to their own poses.
-        hands = choice < .17 ? Math.max(.68 * drawIn, after)
+        hands = choice < .14 ? Math.max(.68 * drawIn, after)
           : choice < .47 ? -Math.max(.46 * drawIn, after, .48 * rest) : 0;
       }
     }

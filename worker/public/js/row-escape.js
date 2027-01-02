@@ -48,6 +48,16 @@ export class RowEscape {
     return this.pages.get(v)?.data[i * STRIDE] || 0;
   }
 
+  // The instance lists are reordered for the camera. Read the same
+  // packed offset as the vertex shader, even after a seat changes batch.
+  displacement(key) {
+    if (!this.active || key < 1) return 0;
+    const block = Math.floor(key) - 1, slot = (key - 1 - block) * ROW_SLOTS;
+    if (!slot || block >= this.counts.length || slot > this.counts[block]) return 0;
+    const data = this.texture.image.data, at = data[4 * block];
+    return at ? data[4 * (at + slot - 1)] : 0;
+  }
+
   // Keep all other positions and clocks when a body is promoted to
   // the foreground, but do not make a neighbour wait for an empty seat.
   occupancy(v) {
@@ -158,7 +168,9 @@ export class RowEscape {
     const data = tex.image.data;
     data.fill(0, 0, n * 4);
     let next = counts.length;
-    for (const [v, { data: a, look }] of this.pages) {
+    for (const [v, page] of this.pages) {
+      const { data: a, look } = page;
+      page.travel = 0;
       for (let i = 0, o = 0, k = 0; i < v.count; i++, o += this.size, k += STRIDE) {
         const key = -v.array[o + 14], block = Math.floor(key) - 1;
         const slot = (key - Math.floor(key)) * ROW_SLOTS;
@@ -177,6 +189,7 @@ export class RowEscape {
           data[at + 2] = look[j + 2]; data[at + 3] = look[j + 3];
         }
         const p = 4 * (data[4 * block] + slot - 1);
+        page.travel = Math.max(page.travel, Math.abs(a[k]));
         data[p] = a[k]; data[p + 1] = a[k + 1];
         data[p + 2] = a[k + 5]; data[p + 3] = a[k + 3];
       }
