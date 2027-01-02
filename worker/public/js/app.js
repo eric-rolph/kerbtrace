@@ -84,7 +84,7 @@ import { ChangingWeather, isWetTyre } from "./changing-weather.js";
 import { withWater } from "./weather-timeline.js";
 import { buildCar, buildWheel, setStaticWheelLoad } from "./car.js";
 import { TAILPIPE } from "./car-size.js";
-import { entryState, exitBadge, outText } from "./entries.js";
+import { distanceNotice, entryState, exitBadge, outText } from "./entries.js";
 import { roundTable, WeekendPage } from "./weekend-page.js";
 import { Championship } from "./championship-page.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
@@ -4518,11 +4518,12 @@ function onRaceFlag({ place, lapsDown, lapMs, lap, standings }) {
   const quiet = score.observe(after, rescue?.medical) || carGivenUp;
   const row = standings.find(r => r.isPlayer);
   const pending = place === 1 && row?.penaltySec > 0;
-  engineer.takeFlag(quiet || !row || row.retired || row.disqualified || row.penaltySec > 0 ? 0 : place, performance.now() * .001);
+  const short = (championship.race || weekend.racing) && distanceNotice(row, standings[0]?.lapsDone);
+  engineer.takeFlag(quiet || short || !row || row.retired || row.disqualified || row.penaltySec > 0 ? 0 : place, performance.now() * .001);
   if (!quiet) {
     if (!_crowdReact.flag) audio.trackside.event("flag", car.position);
     if (pending) audio.triggerCrowdCheer?.("finish", .72, 0, car.position);
-    else greetFinisher(place);
+    else if (!short) greetFinisher(place);
   }
   _crowdReact.flag = true;
   _crowdReact.stands.flag(aiRace.raceElapsedMs * .001);
@@ -4531,7 +4532,7 @@ function onRaceFlag({ place, lapsDown, lapMs, lap, standings }) {
   if (lapMs > 0) recordLastRaceSector(lapMs);
   flagShown = true;
   _stoodTicks = 0;
-  const banner = leftAtPlayerFlag ? "Not finished" : row?.disqualified ? "Disqualified" : pending ? "First across the line" : place === 1 && !quiet ? "You win" : `Finished P${place}`;
+  const banner = leftAtPlayerFlag ? "Not finished" : row?.disqualified ? "Disqualified" : pending ? "First across the line" : short ? "Not classified" : place === 1 && !quiet ? "You win" : `Finished P${place}`;
   showOverlay(banner, { color: victory ? "#ffd038" : "#ffffff", hideAfterMs: victory ? 5400 : 3500, inTiming: true });
   if (victory) {
     const hint = document.createElement("span");
@@ -4565,19 +4566,22 @@ function onAIRaceFinished(standings, red = false) {
   const rows = raceResultRows(standings ?? aiRace.getStandings(pName), carGivenUp, leftAtPlayerFlag);
   // The time penalties of the stewards and of the pit rules are in the classification already.
   const myRow = rows.find((r) => r.isPlayer);
+  const winnerLaps = rows[0]?.lapsDone ?? 0;
+  const classifying = !red && !!(championship.race || weekend.racing);
+  const shortfall = classifying ? distanceNotice(myRow, winnerLaps) : "";
   const penSec = myRow?.penaltySec ?? 0;
   const myPos = myRow?.pos ?? 1, out = Boolean(myRow?.retired);
   const solemn = score.observe(after, rescue?.medical) || red;
   if (myRow && !solemn) score.finish(myRow.pos === 1, out);
   if (out) setStatus("");
-  if (!solemn && !out && myRow && (!flagShown || (penSec > 0 && myPos === 1))) greetFinisher(myPos);
+  if (!solemn && !out && !shortfall && myRow && (!flagShown || (penSec > 0 && myPos === 1))) greetFinisher(myPos);
 
   // The page keeps its loaded circuit even if the rotation changes during a race.
   const seasonResult = !ranked ? null
     : season.record({ playerTeamId: aiRace.playerTeam?.id, rows, contacts: aiRace.totalContacts,
       fights: aiRace.story.playerFights(), livePeriod: liveSeasonPeriod() });
 
-  const ended = rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, rows[0]?.lapsDone ?? 0), pos: r.pos, why: r.isPlayer && carFailed ? championship.failure.why : r.why || (r.retired && !r.disqualified ? "accident" : ""), bestLapMs: r.bestLapMs || null, hurt: r.hurt ?? 0 }));
+  const ended = rows.map((r) => ({ id: r.isPlayer ? "player" : r.id, state: entryState(r, winnerLaps), pos: r.pos, why: r.isPlayer && carFailed ? championship.failure.why : r.why || (r.retired && !r.disqualified ? "accident" : ""), bestLapMs: r.bestLapMs || null, hurt: r.hurt ?? 0 }));
   weekend.end(ended);
   const counted = championship.finish({ rows: [...ended, ...aiRace.absent.map(({ who, why, state }) => ({ id: who.id, state, pos: null, why, bestLapMs: null }))], events: [
     ...Object.entries(championshipTouches).map(([id, n]) => ({ type: "contact", with: id, n })),
@@ -4587,7 +4591,7 @@ function onAIRaceFinished(standings, red = false) {
 
   const thrownOut = Boolean(myRow?.disqualified);
   const ruling = (myRow?.ruling ?? "").replace(/^Disqualified: ./, (s) => s.at(-1).toUpperCase()); // the headline says it
-  const headline = thrownOut ? "Disqualified" : out ? "Not finished" : myPos === 1 ? "You win" : `Finished P${myPos}`;
+  const headline = thrownOut ? "Disqualified" : out ? "Not finished" : shortfall ? "Not classified" : myPos === 1 ? "You win" : `Finished P${myPos}`;
   const bannerText = solemn ? "Race stopped" : headline;
 
   const report = raceReport.finish(aiRace, rows, eventKey, red, seasonResult);
@@ -4601,9 +4605,9 @@ function onAIRaceFinished(standings, red = false) {
       cdEl.classList.remove("checkered", "launch", "go");
       cdEl.style.display = "none";
     }
-    showMenu(solemn ? "Race stopped" : !out && myPos > 1 && myPos <= 3 ? `On the podium, P${myPos}` : headline,
+    showMenu(solemn ? "Race stopped" : !out && !shortfall && myPos > 1 && myPos <= 3 ? `On the podium, P${myPos}` : headline,
       thrownOut ? ruling : out ? "Your car did not reach the flag." : red ? `The race was stopped. This is the order at that moment${ruling ? ", with the time added" : ""}. ${ruling}`.trim()
-        : [ruling || (penSec && !myRow.served ? `With ${penSec} seconds of penalties.` : ""), myRow?.served].filter(Boolean).join(" "));
+        : [shortfall, ruling || (penSec && !myRow.served ? `With ${penSec} seconds of penalties.` : ""), myRow?.served].filter(Boolean).join(" "));
     if (launchRaceBtnEl) {
       launchRaceBtnEl.hidden = !counted;
       if (counted) launchRaceBtnEl.textContent = "Back to the championship";
@@ -4617,13 +4621,18 @@ function onAIRaceFinished(standings, red = false) {
     $("again").textContent = "Race again";
 
     const startSlot = (myRow?.gridSlot ?? aiRace.playerGridSlot ?? 0) + 1;
-    screens.race(careerRaceResult(myRow, startSlot), { quiet: solemn });
+    // The driver reached the flag. Keep that finish and the distance
+    // driven, without granting a podium or places gained in the order.
+    const result = careerRaceResult(myRow, startSlot);
+    if (shortfall) result.position = result.grid = null;
+    screens.race(result, { quiet: solemn });
     // Top-3 Broadcast Podium Cards (team stripe + grid delta + FL pip)
     const podiumWrap = document.createElement("div");
     podiumWrap.className = "podiumCards";
-    const top3 = rows.slice(0, 3);
-    for (let i = 0; i < top3.length; i++) {
-      const r = top3[i];
+    const notClassified = i => classifying && ended[i].state === "not classified";
+    for (let i = 0; i < Math.min(3, rows.length); i++) {
+      const r = rows[i];
+      if (notClassified(i) || r.disqualified || r.notStarted) continue;
       const card = document.createElement("div");
       card.className = `podiumCard p${i + 1}${r.isPlayer ? " you" : ""}`;
       card.style.setProperty("--team", r.hexCss || "#59e1d6");
@@ -4653,8 +4662,9 @@ function onAIRaceFinished(standings, red = false) {
       const isFl = r === fastest;
       const bestTxt = r.bestLapMs ? fmtMs(r.bestLapMs) : "—";
       const penTag = r.penaltySec > 0 ? `<span class="penTag">+${r.penaltySec} s</span>` : "";
-      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
-      tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>P${r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
+      const nc = notClassified(i);
+      const gapTxt = r.disqualified ? "DSQ" : r.retired ? outText(r) : nc ? "Not classified" : i === 0 ? winningTime : r.gapLabel || `+${r.gapSec.toFixed(2)}s`;
+      tbody += `<tr${r.isPlayer ? ' class="you"' : ""}><td>${nc ? "NC" : "P" + r.pos}</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${r.hexCss};margin-right:6px"></span>${sanitizeName(r.name)}${isFl ? '<span class="flTag">Fastest lap</span>' : ""}${penTag}</td><td>P${gPos}${nc || r.retired || r.disqualified ? "" : dHtml}</td><td${isFl ? ' class="flCell"' : ""}>${bestTxt}</td><td style="text-align:right">${gapTxt}</td></tr>`;
     }
     for (const { who, why } of aiRace.absent) { // entered, but not on the grid
       tbody += `<tr><td>—</td><td><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#${(who.colorHex >>> 0).toString(16).padStart(6, "0")};margin-right:6px"></span>${sanitizeName(who.name)}</td><td>—</td><td>—</td><td style="text-align:right">Not started, ${why}</td></tr>`;
@@ -4663,8 +4673,9 @@ function onAIRaceFinished(standings, red = false) {
     tbl.innerHTML = tbody;
 
     const playerGridDelta = startSlot - myPos;
-    const gdStr = out ? "—" : playerGridDelta > 0 ? `+${playerGridDelta}` : String(playerGridDelta);
-    const gdCls = out ? "" : playerGridDelta > 0 ? "up" : playerGridDelta < 0 ? "dn" : "";
+    const showGain = !out && !thrownOut && !shortfall;
+    const gdStr = !showGain ? "—" : playerGridDelta > 0 ? `+${playerGridDelta}` : String(playerGridDelta);
+    const gdCls = !showGain ? "" : playerGridDelta > 0 ? "up" : playerGridDelta < 0 ? "dn" : "";
     const strip = document.createElement("div");
     strip.className = "raceSummaryStrip";
     const rtVal = aiJumpStartFlagged
@@ -5754,8 +5765,12 @@ function endFormation(m, skip = false) {
   ambience.userData.setStartLights?.(0, false);
   crowdLife?.notify?.("lights_out");
   aiRace.onRadio?.("Green. Stay off the inside until the line.", "engineer");
-  showOverlay("Green", { color: "var(--good)", hideAfterMs: 1150 });
+  // Fade on the same simulation clock as a standing start. A wall
+  // timer alone can run after the first frame that displays the gap.
+  showOverlay("Green", { color: "var(--good)" });
   $("countdown").classList.add("launch", "go");
+  gantryFadedForLap = false;
+  countdownHideTimer = setTimeout(fadeStartGantryForLap, 1150);
   goLightUntil = performance.now() + 1150;
 }
 
@@ -13907,7 +13922,7 @@ function drawFrame(now, dtMs, sim, prev, curr, alpha, lastBrake, lastThrottle, l
   if (!viewer && isLiveAiRace()) {
     let battleTxt = "";
     let battleCls = "";
-    const racing = started && !frozen && countdownMs <= 0 && now > goLightUntil && aiRace.phase === "racing";
+    const racing = started && !frozen && countdownMs <= 0 && gantryFadedForLap && now > goLightUntil && aiRace.phase === "racing";
     const look = !racing || now - _lastGapMs >= 200; // five times a second: nobody reads faster
     if (racing && look) {
       _lastGapMs = now;

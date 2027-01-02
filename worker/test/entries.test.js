@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breakdowns, ENTRY_STATES, entryState, exitBadge, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
+import { breakdowns, distanceNotice, ENTRY_STATES, entryState, exitBadge, LARGE_FIELD, missingAtStart, outText } from "../public/js/entries.js";
 import { AIRaceManager, buildLocalFallbackGrid } from "../public/js/ai-race.js";
 import { pickCast } from "../public/js/rival-pace.js";
 import { parseTrack } from "../public/js/track.js";
@@ -100,4 +100,20 @@ it("keeps an out lap distinct from a retirement, a missing start and a disqualif
   expect(exitBadge({ disqualified: true, retired: true })).toBe("DSQ");
   expect(exitBadge({ isPlayer: true }, true)).toBe("RET");
   expect(exitBadge({ isPlayer: false }, true)).toBe("");
+});
+
+it("explains the lap shortfall with the same threshold as the saved championship", () => {
+  expect(distanceNotice({ pos: 19, lapsDone: 6, finished: true }, 8))
+    .toBe("You completed 6 laps. You needed 7 of 8 for classification.");
+  expect(distanceNotice({ lapsDone: 1 }, 3)).toBe("You completed 1 lap. You needed 2 of 3 for classification.");
+  for (const reason of ["retired", "notStarted", "disqualified"])
+    expect(distanceNotice({ lapsDone: 6, [reason]: true }, 8)).toBe("");
+  expect(distanceNotice({ lapsDone: 7 }, 8)).toBe("");
+  expect(distanceNotice({ lapsDone: 0 }, 0)).toBe("");
+  expect(distanceNotice(null, 8)).toBe("");
+  for (let winner = 1; winner <= 80; winner++) {
+    const needed = Math.max(1, Math.floor(.9 * winner));
+    expect(entryState({ lapsDone: needed }, winner)).toBe("classified");
+    expect(distanceNotice({ lapsDone: needed - 1 }, winner)).toContain(`needed ${needed} of ${winner}`);
+  }
 });

@@ -36,12 +36,22 @@ export function breakdowns(cars, laps, seed) {
   return out;
 }
 
+const lapsRequired = winnerLaps => Math.max(1, Math.floor(.9 * winnerLaps));
+
 /** The state of a row of the final order. Whoever has covered nine tenths of the winner's laps is classified, retired or not. */
 export function entryState(row, winnerLaps) {
   if (row.disqualified) return "disqualified";
   if (row.notStarted) return "not started";
-  if ((row.lapsDone ?? 0) >= Math.floor(0.9 * winnerLaps) && (row.lapsDone ?? 0) > 0) return "classified";
+  if ((row.lapsDone ?? 0) >= lapsRequired(winnerLaps)) return "classified";
   return row.retired ? "retired" : "not classified";
+}
+
+// A lapped driver can take the flag without covering the distance
+// required by the weekend. Use the same count as the stored result.
+export function distanceNotice(row, winnerLaps) {
+  if (!row || !(winnerLaps > 0) || entryState(row, winnerLaps) !== "not classified") return "";
+  const laps = row.lapsDone ?? 0;
+  return `You completed ${laps} ${laps === 1 ? "lap" : "laps"}. You needed ${lapsRequired(winnerLaps)} of ${winnerLaps} for classification.`;
 }
 
 /** "Out, gearbox" */
