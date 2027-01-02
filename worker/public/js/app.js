@@ -87,6 +87,7 @@ import { TAILPIPE } from "./car-size.js";
 import { distanceNotice, entryState, exitBadge, outText } from "./entries.js";
 import { roundTable, WeekendPage } from "./weekend-page.js";
 import { Championship } from "./championship-page.js";
+import { applyBook, syncRulebook, wireRulebook, withBook } from "./rulebook-page.js";
 import { carLivery, DEFAULT_TEAM_ID, getTeamLiveryTextures, FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
 import { clipControls } from "./replay-clip.js";
 import { loadHeroAssets, loadGisMountain } from "./assets.js";
@@ -2512,9 +2513,9 @@ const isWeekend = () => raceSettings.raceFormat === "weekend";
 let raceSettings = (() => {
   try {
     const saved = JSON.parse(storageGet("sttr-race-settings") || "null");
-    if (saved && typeof saved === "object") return { ...DEFAULT_RACE_SETTINGS, ...saved };
+    if (saved && typeof saved === "object") return withBook({ ...DEFAULT_RACE_SETTINGS, ...saved });
   } catch {}
-  return { ...DEFAULT_RACE_SETTINGS };
+  return withBook({ ...DEFAULT_RACE_SETTINGS, minutes: 5, book: { style: "sport" } });
 })();
 // A weather link returns to the selected grid even if browser storage is unavailable.
 const returnPage = weatherPage(asked);
@@ -5267,6 +5268,7 @@ async function resetRun({ countdownMs: startCountdownMs = 400, grid = false, exe
   if (!drill?.mark) {
     sim.setCompound?.(1); // ranked laps: medium tyres that do not wear; real tyre life on a circuit that has it
     sim.setWear?.(rankedWear(sim));
+    sim.setDamage?.(1);
   }
   if (!drill) {
     const waterLeft = changing.active && changing.practice && freeRun && !keepAiRace ? sim.water()?.slice() : null, gone = changing.shift + ticks.length * DT_MS * 0.001;
@@ -5557,7 +5559,7 @@ function syncOptions() {
     $("btnRanked").hidden = !ranked || rotation.changed || isAiTab;
     $("drive").childNodes[0].nodeValue = !isAiTab
       ? rankSelected ? "Drive ranked" : $("board").hidden ? "Drive" : "Drive this circuit"
-      : isWeekend() ? weekend.label : (raceSettings.raceFormat === "qualify_race" ? "Start qualifying" : "Start race");
+      : isWeekend() ? weekend.label : (raceSettings.raceFormat === "qualify_race" ? "Qualify" : "Start race");
   }
   $("gridBest").textContent = bestMs == null ? "—" : fmtMs(bestMs);
   $("pbLine").classList.toggle("none", bestMs == null);
@@ -5598,15 +5600,12 @@ function syncRaceConfigUI() {
       b.setAttribute("aria-pressed", String(b.dataset.val === String(val)));
     }
   };
-  setPills("rcFormat", raceSettings.raceFormat);
-  setPills("rcPlacement", raceSettings.placementMode);
+  const lapM = aiRace.geom.totalLen, lapMs = aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet);
+  if (!championship.race) applyBook(raceSettings, { lapMs, lapM });
   setPills("rcSkill", raceSettings.skillMode);
   setPills("rcAggression", raceSettings.aggressionPreset);
   setPills("rcGridSize", raceSettings.gridSize);
-  syncRaceSetup(raceSettings, { lapM: aiRace.geom.totalLen, lapMs: aiRace.fieldLapMs(raceSettings, wet ? null : bestMs, house?.author ?? null, wet), wet });
-  setPills("rcOrder", raceSettings.gridOrder);
-  setPills("rcStewards", raceSettings.stewards ?? "auto");
-  const slotRow = $("rcPlacementRow");
+  syncRulebook(raceSettings, { laps: syncRaceSetup(raceSettings, { lapM, lapMs, wet }), wet });
   const isStraight = raceSettings.raceFormat === "straight";
   const weekendLine = $("rcWeekend");
   if (weekendLine) {
@@ -5614,7 +5613,6 @@ function syncRaceConfigUI() {
     $("rcWeekendNote").textContent = !weekend.now ? "Knock-out qualifying, then the race. You can stop after every session." : weekend.ready ? "Qualifying is over. The race is next." : `${weekend.label} is next.`;
     $("rcWeekendNew").hidden = !weekend.now;
   }
-  if (slotRow) slotRow.hidden = !isStraight;
   const slotPickRow = $("rcSlotRow");
   const slotPills = $("rcSlotPills");
   const maxS = Number(raceSettings.gridSize) || 6;
@@ -5627,16 +5625,6 @@ function syncRaceConfigUI() {
       btn.hidden = n > maxS;
       btn.setAttribute("aria-pressed", String(n === Number(raceSettings.chosenSlot)));
     }
-  }
-  const moreSummaryEl = $("rcMoreSummary");
-  if (moreSummaryEl) {
-    const startLbl = !isStraight
-      ? "Qualify"
-      : raceSettings.placementMode === "choose"
-        ? `P${raceSettings.chosenSlot}`
-        : "Random";
-    const styleLbl = { realistic: "Mixed", clean: "Clean", balanced: "Balanced", aggressive: "Hard" }[raceSettings.aggressionPreset] || "Mixed";
-    moreSummaryEl.textContent = `${startLbl} · ${styleLbl}`;
   }
   syncOptions();
 }
@@ -5866,7 +5854,8 @@ async function placeField(gridResp, kept, qualifyingLapMs, weekendGrid) {
   const place = (kept ? null : m.begin()) ?? setup.playerPose;
   m.follow = aiRace.settings.followStart ?? input.level === "easy";
   sim.setGridPose?.(...place.pos, place.yaw);
-  sim.setWear?.(m.moving ? .25 : aiRace.tyreWearRate);
+  sim.setWear?.(m.moving ? Math.min(.25, aiRace.tyreWearRate) : aiRace.tyreWearRate);
+  sim.setDamage?.(aiRace.damageShare);
   startCarSetup();
   prev = curr = gridState(sim);
   if (m.moving) {
@@ -6179,24 +6168,6 @@ $("boardTab").onclick = () => { boardView(true); void refreshBoard(); };
 $("trialTab").onclick = () => selectSessionMode("trial");
 $("raceTab")?.addEventListener("click", () => selectSessionMode("ai_race"));
 $("rcWeekendNew")?.addEventListener("click", () => { weekend.drop(); syncRaceConfigUI(); syncOptions(); });
-if ($("rcFormat")) {
-  $("rcFormat").addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings.raceFormat = btn.dataset.val;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
-if ($("rcPlacement")) {
-  $("rcPlacement").addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings.placementMode = btn.dataset.val;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
 if ($("rcSlotPills")) {
   $("rcSlotPills").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");
@@ -6212,15 +6183,6 @@ if ($("rcSkill")) {
     if (!btn) return;
     raceSettings.skillMode = btn.dataset.val;
     raceSettings.level = LEVELS.find((l) => l.id === btn.dataset.val)?.at ?? null;
-    saveRaceSettings();
-    syncRaceConfigUI();
-  });
-}
-for (const [id, key] of [["rcOrder", "gridOrder"], ["rcStewards", "stewards"]]) {
-  $(id)?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    raceSettings[key] = btn.dataset.val === "auto" ? null : btn.dataset.val;
     saveRaceSettings();
     syncRaceConfigUI();
   });
@@ -6243,7 +6205,8 @@ if ($("rcGridSize")) {
     syncRaceConfigUI();
   });
 }
-wireRaceSetup(raceSettings, () => { saveRaceSettings(); syncRaceConfigUI(); });
+wireRaceSetup(raceSettings, () => { syncRaceConfigUI(); saveRaceSettings(); });
+wireRulebook(raceSettings, { changed: () => { syncRaceConfigUI(); saveRaceSettings(); }, career: () => void championship.open() });
 if ($("rcGearQuick")) {
   $("rcGearQuick").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-val]");

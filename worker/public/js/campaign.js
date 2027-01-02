@@ -21,6 +21,8 @@ export const ROUNDS = Object.freeze([6, 12, 24]);
 export const ALLOWED = Object.freeze({ 6: 2, 12: 3, 24: 5 });
 export const BAN_AT = Object.freeze({ 6: 6, 12: 8, 24: 12 });
 export const ENGINE_PLACES = 10, GEARBOX_PLACES = 5;
+/** What a season looks after. A light one leaves parts, bans or injuries out (rulebook.js, SEASONS). */
+export const ALL_CARE = Object.freeze({ parts: true, bans: true, injuries: true });
 const WEAR = 0.94;            // of the life of all allowed parts a usual driver uses in a season. Estimate
 const HURT = 0.1;             // of the accidents of rivals that keep somebody out
 const LETTER = Object.fromEntries(ENTRY_STATES.map((s, i) => [s, String.fromCharCode(97 + i)])), STATE = Object.fromEntries(Object.entries(LETTER).map(([s, l]) => [l, s]));
@@ -43,9 +45,9 @@ export function startingOffers(seed, rounds = 12) {
  * A new career. raceKm: length of a race, 60 km is a quarter of an hour. carCounts: whether the game gives the player the
  * car of the team (event().car); it only changes how a race is worked out that the player leaves out.
  */
-export function newCampaign({ seed, name = "You", number = 2, teamId, circuits, rounds = 12, raceKm = 60, carCounts = false }) {
+export function newCampaign({ seed, name = "You", number = 2, teamId, circuits, rounds = 12, raceKm = 60, carCounts = false, care = null, book = null }) {
   if (!ROUNDS.includes(rounds) || !circuits?.length) throw new RangeError("A season has 6, 12 or 24 rounds, and circuits");
-  const c = blank(seed, { rounds, raceKm, carCounts, name: String(name).slice(0, 40), number, circuits: circuits.map(({ id, name: n, venue, lengthM, turns, rainShare }) => ({ id, name: n, venue, lengthM, turns, rainShare })) });
+  const c = blank(seed, { rounds, raceKm, carCounts, ...(care && { care: { ...care } }), ...(book && { book }), name: String(name).slice(0, 40), number, circuits: circuits.map(({ id, name: n, venue, lengthM, turns, rainShare }) => ({ id, name: n, venue, lengthM, turns, rainShare })) });
   const offer = startingOffers(seed, rounds).find((o) => o.teamId === teamId);
   c.people = firstPeople(c, (id) => carPace(c, id));
   c.me.team = TEAMS.includes(teamId) ? teamId : "rosmarrow";
@@ -79,13 +81,13 @@ function prepare(c) {
     o.sub = spare.splice(at, 1)[0]?.id ?? null;
   }
   // A wreck that a poor team cannot put together in time
-  for (const id of c.wrecked ?? []) {
+  for (const id of c.care?.injuries === false ? [] : c.wrecked ?? []) {
     const p = c.people.find((q) => q.id === id);
     if (p?.seat > 0 && !c.away[id] && c.teams[p.team].money < 50 && r() < 0.15 && !out.some((o) => !o.sub)) out.push({ id, state: "withdrawn", why: "car not repaired", sub: null });
   }
   for (const s of seats(c)) {
     const p = c.parts[s.own], w = wearOf(c, s.own, circuit), share = (WEAR * allowed) / c.rounds;
-    if (!p || !s.id) continue;
+    if (!p || !s.id || c.care?.parts === false) continue;
     for (const [k, places] of [["e", ENGINE_PLACES], ["g", GEARBOX_PLACES]]) {
       if (p[k][0] + share * w[k] <= 1) continue;
       const over = p[k][1] >= allowed;
@@ -164,7 +166,7 @@ function settle(c, ev, { rows, events = [], grid = null }, skipped = false) {
   c.res.push({ i: list.map((x) => x.id).join(" "), s: list.map((x) => LETTER[x.state]).join(""), t: list.map((x) => String.fromCharCode(97 + TEAMS.indexOf(teamOf.get(x.id)))).join(""), f: fast, g: grid ? grid.indexOf(PLAYER) + 1 : 0, ...(skipped ? { k: 1 } : {}) });
 
   // Engines, gearboxes and wrecks
-  const wrecks = {}, share = (WEAR * allowed) / c.rounds;
+  const care = { ...ALL_CARE, ...c.care }, wrecks = {}, share = care.parts ? (WEAR * allowed) / c.rounds : 0;
   c.wrecked = [];
   for (const s of cars) {
     const x = by.get(s.id), p = c.parts[s.own], w = wearOf(c, s.own, circuit);
@@ -172,8 +174,8 @@ function settle(c, ev, { rows, events = [], grid = null }, skipped = false) {
     if (!x || !p) continue;
     if (x.state === "not started") continue;
     for (const k of ["e", "g"]) p[k][0] = round2(p[k][0] + share * w[k] * (1 + 0.5 * spread(r)) * (x.state === "retired" ? 0.6 : 1));
-    if (x.why === "engine") p.e[0] = 2;
-    if (x.why === "gearbox") p.g[0] = 2;
+    if (care.parts && x.why === "engine") p.e[0] = 2;
+    if (care.parts && x.why === "gearbox") p.g[0] = 2;
     if (x.why === "accident") { wrecks[s.teamId] = (wrecks[s.teamId] ?? 0) + 1; c.wrecked.push(s.own); }
   }
 
@@ -189,10 +191,11 @@ function settle(c, ev, { rows, events = [], grid = null }, skipped = false) {
   for (const id of Object.keys(c.pp)) {
     c.pp[id] = c.pp[id].filter(([at, k]) => at > c.abs - c.rounds && k > 0);
     const sum = pointsOf(c, id);
-    if (sum >= BAN_AT[c.rounds]) { banned.push({ id, n: sum }); delete c.pp[id]; c.away[id] = { n: 1, why: "banned" }; } else if (!c.pp[id].length) delete c.pp[id];
+    if (care.bans && sum >= BAN_AT[c.rounds]) { banned.push({ id, n: sum }); delete c.pp[id]; c.away[id] = { n: 1, why: "banned" }; } else if (!c.pp[id].length) delete c.pp[id];
   }
   for (const x of list) {
-    const draws = r() < HURT, long = 1 + Math.floor(3.2 * r() * r() * (c.rounds / 12 + 0.5));
+    const draws = r() < HURT && care.injuries, long = 1 + Math.floor(3.2 * r() * r() * (c.rounds / 12 + 0.5));
+    if (!care.injuries) continue;
     if (x.id === PLAYER ? x.hurt >= 3 : x.hurt >= 3 || (!x.hurt && x.why === "accident" && draws)) { if (x.id === PLAYER) hurt.push({ id: PLAYER }); else { c.away[x.id] = { n: long, why: "injured" }; hurt.push({ id: x.id, n: long, team: teamOf.get(x.id) }); } }
   }
 
@@ -238,7 +241,7 @@ function settle(c, ev, { rows, events = [], grid = null }, skipped = false) {
   const points = pointsOf(c, PLAYER), stop = banned.find((b) => b.id === PLAYER);
   if (c.round < c.rounds) {
     if (stop) say(c, "ban", { n: stop.n, next, sub: sub(PLAYER) ? nameOf(c, sub(PLAYER)) : "" });
-    else if (points >= BAN_AT[c.rounds] - 3 && events.some((e) => e.type === "penalty")) say(c, "points", { n: points, most: BAN_AT[c.rounds] });
+    else if (care.bans && points >= BAN_AT[c.rounds] - 3 && events.some((e) => e.type === "penalty")) say(c, "points", { n: points, most: BAN_AT[c.rounds] });
     if (hurt.some((h) => h.id === PLAYER) && !stop) say(c, "hurtMe", { at: circuit.name, next });
     if (c.round === Math.max(1, Math.round(0.35 * c.rounds)) && announce(c)) {
       const area = { ...AREAS }[c.rule.area];
@@ -279,7 +282,7 @@ export function standings(c) {
 export function affairs(c) {
   const allowed = ALLOWED[c.rounds], p = c.parts.player, part = (k) => ({ wear: Math.min(1, p[k][0]), used: p[k][1], allowed });
   return {
-    season: c.season, round: c.round, rounds: c.rounds, teamId: c.me.team, until: c.me.until, next: c.me.next && { teamId: c.me.next.team, seasons: c.me.next.years }, goal: { ...c.me.goal, text: goalText(c.me.goal, c.rounds), done: goalDone(c) },
+    care: { ...ALL_CARE, ...c.care }, season: c.season, round: c.round, rounds: c.rounds, teamId: c.me.team, until: c.me.until, next: c.me.next && { teamId: c.me.next.team, seasons: c.me.next.years }, goal: { ...c.me.goal, text: goalText(c.me.goal, c.rounds), done: goalDone(c) },
     reputation: Math.round(c.me.rep), standing: Math.round(c.me.standing), expected: expectedPlace(c), pace: playerPace(c), engine: part("e"), gearbox: part("g"), penaltyPoints: pointsOf(c, PLAYER), banAt: BAN_AT[c.rounds], rule: c.rule && { ...c.rule, text: AREAS[c.rule.area] },
     history: c.me.hist.map((h) => ({ ...h })), champions: c.champs.map((h) => ({ ...h })),
   };

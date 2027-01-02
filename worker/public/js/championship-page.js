@@ -4,7 +4,8 @@
 
 import { affairs, calendar, decide, event, finishRound, inbox, newCampaign, nextSeason, readCampaign, results, seasonReview, skipRound, standings, startingOffers, writeCampaign } from "./campaign.js";
 import { nameOf } from "./campaign-people.js";
-import { FIELD_TEAMS, resolveTeamLivery } from "./liveries.js";
+import { resolveTeamLivery } from "./liveries.js";
+import { bookName, cleanBook, SEASONS, STYLES, toSettings } from "./rulebook.js";
 
 const KEY = "kerbtrace-championship-v1", COPY = `${KEY}-copy`;
 const LENGTHS = [["short", "Short", 0.1], ["quarter", "Quarter", 0.25], ["half", "Half", 0.5], ["full", "Full", 1]];
@@ -76,6 +77,8 @@ export class Championship {
     const c = this.career, e = c && this.asked.get("championship") === "1" && !seasonReview(c) ? event(c) : null;
     return this._race = e && e.circuitId === this.here && !e.player?.out ? { ...e, key: `${c.seed}-${c.season}-${e.round}` } : null;
   }
+  /** The rules of this season. They are settled when the career begins. */
+  get book() { return cleanBook(this.career?.book); }
   get teamId() { return this.career?.me?.team ?? null; }
   /** The light of the race, by its hour; "day" leaves it to the circuit. */
   get light() {
@@ -85,11 +88,13 @@ export class Championship {
   /** What the race page uses in place of the player's own choices. */
   get settings() {
     const e = this.race;
-    return e && { sessionMode: "ai_race", raceFormat: "weekend", gridSize: e.rivals.length + 1, laps: e.settings.laps, entrants: e.rivals, breaks: e.breaks.filter((b) => b.id !== "player"), failures: true, stewards: "on" };
+    if (!e) return null;
+    const plain = toSettings(this.book, { weekend: SEASONS[this.book.style].weekend, laps: e.settings.laps });
+    return { ...plain, sessionMode: "ai_race", minutes: null, gridSize: e.rivals.length + 1, laps: e.settings.laps, entrants: e.rivals, breaks: e.breaks.filter((b) => b.id !== "player") };
   }
 
   /** When the player's own car gives up in this race: { share of the distance, why }, or null. */
-  get failure() { return this.race?.breaks.find((b) => b.id === "player") ?? null; }
+  get failure() { return this.settings?.failures ? this.race.breaks.find((b) => b.id === "player") ?? null : null; }
 
   /** The flag has fallen. rows: the classification; events: what happened to the player on the way. Counts once. */
   finish({ rows, events = [], grid = null }) {
@@ -131,7 +136,7 @@ export class Championship {
 
   _begin() {
     const seed = (this.seed ??= Math.floor(Math.random() * 2 ** 32)), offers = startingOffers(seed, this.pick?.rounds ?? 12);
-    const pick = (this.pick ??= { teamId: offers[0].teamId, rounds: 12, length: "short" });
+    const pick = (this.pick ??= { teamId: offers[0].teamId, style: "sport", rounds: 12, length: "short" });
     const cards = offers.map((o) => {
       const t = resolveTeamLivery(o.teamId), card = button("", () => { pick.teamId = o.teamId; this.draw(); }, { kind: "csOffer" });
       card.style.setProperty("--team", hex(t.primaryHex)); card.style.setProperty("--accent2", hex(t.accentHex));
@@ -139,9 +144,9 @@ export class Championship {
       card.append(make("b", t.name), make("span", `Goal: ${o.goal.text}`), make("small", plural(o.seasons, "season")));
       return card;
     });
-    const choice = (label, key, list) => {
+    const choice = (label, key, list, after) => {
       const row = make("div.rcPills", ...list.map(([value, text]) => {
-        const b = button(text, () => { pick[key] = value; this.draw(); });
+        const b = button(text, () => { pick[key] = value; after?.(value); this.draw(); });
         b.setAttribute("aria-pressed", String(pick[key] === value));
         return b;
       }));
@@ -152,13 +157,15 @@ export class Championship {
     return [
       make("p.csLead", "Twenty-two drivers, eleven teams, twelve circuits. Four teams have a seat for a newcomer."),
       make("div.csOffers", ...cards),
+      choice("Rules", "style", Object.entries(STYLES).map(([id, s]) => [id, s.name]), (id) => { pick.rounds = SEASONS[id].rounds; pick.length = SEASONS[id].length; }),
+      make("p.csNote.csUnder", SEASONS[pick.style].words),
       choice("Races", "rounds", [[6, "6"], [12, "12"], [24, "24"]]),
       choice("Length", "length", LENGTHS.map(([k, text]) => [k, text])),
       make("p.csNote", `About ${km} km a race. The rivals drive at the level you chose on the race page.`),
       make("div.csActions", button("Sign the contract", () => {
         const offer = offers.find((o) => o.teamId === pick.teamId), share = LENGTHS.find(([k]) => k === pick.length)[2];
         const circuits = this.circuits.map(({ id, name, venue, lengthM, turns, rainShare }) => ({ id, name, venue, lengthM, turns, rainShare }));
-        this._keep(newCampaign({ seed, name: this.nameOf() || "You", number: resolveTeamLivery(pick.teamId).number, teamId: offer.teamId, circuits, rounds: pick.rounds, raceKm: Math.round(share * GRAND_PRIX_M / 1000) }));
+        this._keep(newCampaign({ seed, name: this.nameOf() || "You", number: resolveTeamLivery(pick.teamId).number, teamId: offer.teamId, circuits, rounds: pick.rounds, raceKm: Math.round(share * GRAND_PRIX_M / 1000), care: { ...SEASONS[pick.style].care }, book: cleanBook({ style: pick.style }) }));
         this.draw();
       }, { kind: "primary" })),
     ];
@@ -220,8 +227,9 @@ export class Championship {
     return make("section.csAffairs", make("h3", ...team(a.teamId)), make("ul",
       line("Goal", a.goal.text), line("Reached", `${a.goal.done ?? 0} of ${a.goal.times}`),
       line("Contract", a.until > a.season ? `until season ${a.until}` : "ends this season"),
-      line("Engine", part(a.engine), a.engine.wear > 0.85), line("Gearbox", part(a.gearbox), a.gearbox.wear > 0.85),
-      a.penaltyPoints ? line("Penalty points", `${a.penaltyPoints}, ban at ${a.banAt}`, a.penaltyPoints >= a.banAt - 3) : null));
+      line("Rules", bookName(this.book)),
+      a.care.parts ? line("Engine", part(a.engine), a.engine.wear > 0.85) : null, a.care.parts ? line("Gearbox", part(a.gearbox), a.gearbox.wear > 0.85) : null,
+      a.care.bans && a.penaltyPoints ? line("Penalty points", `${a.penaltyPoints}, ban at ${a.banAt}`, a.penaltyPoints >= a.banAt - 3) : null));
   }
 
   _calendar(rounds, now) {

@@ -127,6 +127,9 @@ sim_set_wear(rate: f32)                   // 0 none, 1 normal, 2 twice that. On 
                                           // (§8) it is the one factor of tyre life: 1 real life, what a
                                           // loaded track starts with and what ranked laps use; up to 6
                                           // in a short race; 0 switches the life off. Hashed there
+sim_set_damage(scale: f32)                // ABI 1.20: share of a hit's damage the selected car keeps: 1 all, 0
+                                          // none. The push of the hit, the objects and tyre wear stay as they
+                                          // are. Kept by a reset, back to 1 on loading a track. Not hashed
 sim_tire_wear(wheel: u32) -> f32          // 0 new .. 1 worn out (bit 6: the zone that is furthest gone)
 sim_tire_flat(wheel: u32) -> f32          // flat spot, 0..1 (bit 6: its depth against 4 mm)
 sim_tire_texture(wheel: u32) -> f32       // ABI 1.16: how rough the ground under a tyre is to the hand on a
@@ -820,3 +823,5 @@ track with the bit and without a weather drives and hashes like one without it.
 ABI 1.19 adds further cars on the same road, `sim_cars*`, `sim_select_car` and
 `sim_car_*`, additive: a kernel with one car drives and hashes as before
 (`tools/golden-laps.mjs`, `tools/cars-check.mjs`).
+ABI 1.20 adds `sim_set_damage`, additive: without the call, and with 1, the car
+drives and hashes as before. The referee never calls it.

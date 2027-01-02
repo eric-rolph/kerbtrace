@@ -110,7 +110,8 @@ try {
       await page.waitForFunction(() => window.__sttr && !document.body.classList.contains("loading"));
       const press = async locator => skip ? locator.tap() : locator.click();
       await press(page.locator("#raceTab"));
-      const button = page.locator('#rcStart button[data-val="'+mode+'"]');
+      await page.evaluate(() => { document.querySelector("#rcMore").open = true; });
+      const button = page.locator('#rcRules [data-rule=start] button[data-val="'+mode+'"]');
       await press(button);
       assert.equal(await button.getAttribute("aria-pressed"),"true");
       await page.evaluate(() => __sttr.input.setLevel("easy"));

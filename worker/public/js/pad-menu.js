@@ -53,9 +53,9 @@ export class PadMenu {
     this.mark(true);
     if (dx && this.change(now, dx)) return true;
     const all = [...root.querySelectorAll(PICK)].filter((el) => el !== now && seen(el));
-    // Up and down follow the settings column before crossing to adjacent controls.
-    // At either end, or on a horizontal move, the whole menu remains available.
-    const column = dy && now.closest("[data-pad-column]");
+    // Every move stays in the settings column while it can: in a narrow window a row that scrolls sideways, like the
+    // colours of the cars, goes on unseen beneath it. At an end the whole menu is available.
+    const column = now.closest("[data-pad-column]");
     const from = now.getBoundingClientRect();
     const nearest = items => items[nextBox(from, items.map(el => el.getBoundingClientRect()), dx, dy)];
     return this.take((column && nearest(all.filter(el => column.contains(el)))) || nearest(all));

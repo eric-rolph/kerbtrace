@@ -460,6 +460,17 @@ float sim_boost( void ); // 0..1, how hard the motor pushes right now
 // of its grip in 12 laps), 2 twice that.
 void sim_set_compound( uint32_t compound );
 void sim_set_wear( float rate );
+// ABI 1.20 (additive): how much of the damage of a hit the car keeps. 1 = all of
+// it, what a loaded track starts with and ranked laps use; 0 = nothing bends,
+// breaks or comes off; 0.25 = light damage. It scales what stays behind from
+// walls, objects, other cars and the ground: body zones, wings, wheels and hubs
+// with their punctures, toe, camber, steering, engine, and so which parts come
+// off. The push of a hit, the objects themselves and tyre wear stay as they are.
+// For the selected car (sim_select_car) and hits from now on. Kept by sim_reset,
+// sim_set_grid_pose, sim_rejoin and a pit stop; back to 1 on sim_load_track and
+// for the new cars of sim_cars_create. Not in the state hash: keep it with the
+// inputs of a local race. Values beyond 0..1 are cut off, NaN changes nothing.
+void sim_set_damage( float scale );
 float sim_tire_wear( uint32_t wheel ); // 0 new .. 1 worn out
 float sim_tire_flat( uint32_t wheel ); // flat spot, 0..1
 
