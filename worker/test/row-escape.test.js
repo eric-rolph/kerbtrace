@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { RowEscape, ROW_SLOTS } from '../public/js/row-escape.js';
+const F={PERSON:4,MODE:3,WHEELS:8192,BANNER:2048};
+const rings = () => Array.from({length:4},()=>({x:0,y:0,z:0,w:0}));
+function rig(mode=0, rows=3, cols=32) {
+  const t={image:{data:new Float32Array(4)},dispose(){}}, m=new RowEscape(t,F,20);
+  const items=Array.from({length:cols*rows},(_,i)=>{
+    const rec=Array(20).fill(0);
+    const along=(i%cols+.5-cols/2)*.655;
+    const z=1.8+Math.floor(i/cols)*.9;
+    rec[0]=-along;rec[1]=0;rec[2]=z;rec[3]=0;rec[4]=((i+21)*.61803)%1;
+    rec[6]=4|mode;rec[7]=1;rec[13]=along;rec[14]=along>0?-2:-1;rec[15]=2048*4097;
+    return {kind:'body',rec}
+  });
+  m.link(items);
+  const a=Float32Array.from(items.flatMap(o=>o.rec));
+  const v={v:{yaw:0},array:a,count:items.length,x:0,z:0,r:18};
+  const circles=rings();
+  const advance=(dt)=>m.update([v],circles,dt);
+  const value=(i,k=0)=>{
+    const key=-a[20*i+14], b=Math.floor(key)-1,s=(key-b-1)*ROW_SLOTS;
+    const data=t.image.data;
+    if(!m.active||!(data[4*b]>0))return 0;
+    return data[4*(data[4*b]+s-1)+k];
+  }
+  return {m,a,t,v,circles,items,advance,value}
+}
+
+describe("movement in a threatened row", () => {
+  for (const fps of [24, 60, 120]) it("cannot follow a car sideways at "+fps+" Hz", () => {
+    const { v,a,advance,value,circles,m } = rig(3);
+    const last = new Float64Array(v.count);
+    let closest = Infinity, speed = 0, distance = 0, late = 0, start = Infinity;
+    for (let frame = 1; frame <= 12*fps; frame++) {
+      const s = frame/fps;
+      Object.assign(circles[0], { x:-8 + Math.min(.5,s)*34, y:2, z:6.8, w:s < 1.9 ? 1 : 0 });
+      advance(1/fps);
+      for (let i = 0; i < v.count; i++) {
+        const p = value(i);
+        if (i%32) closest = Math.min(closest, p + a[i*20+13] - value(i-1) - a[i*20-7]);
+        if (Math.abs(p) > .01) start = Math.min(start, s);
+        speed = Math.max(speed, Math.abs(p - last[i])*fps);
+        distance = Math.max(distance, Math.abs(p));
+        if (s < .12) late = Math.max(late, Math.abs(p));
+        last[i] = p;
+      }
+    }
+    expect(start).toBeGreaterThan(.12);
+    expect(late).toBe(0);
+    expect(closest).toBeGreaterThan(.42);
+    expect(speed).toBeLessThan(4.1);
+    expect(distance).toBeGreaterThan(2);
+    expect(m.active).toBe(0);
+  });
+
+  it("reuses the sorted neighbours while a warning falls just short of the row", () => {
+    const { m, v, circles, advance } = rig();
+    Object.assign(circles[0], { x: 0, y: -5, z: 1, w: 1 });
+    advance(1/60);
+    const page = m.neighbours.get(v);
+    expect(page).toBeDefined();
+    for (let i = 0; i < 90; i++) advance(1/60);
+    expect(m.active).toBe(0);
+    expect(m.neighbours.get(v)).toBe(page);
+    m.reset();
+    expect(m.neighbours.get(v)).toBeUndefined();
+  });
+  it("keeps moving out of damaged seats, then resets for a fresh race", () => {
+    const { advance, value, m, circles, items } = rig();
+    expect(items[16].rec[14]).toBeLessThan(-2);
+    expect(Math.trunc(items[16].rec[14])).toBe(-2);
+    Object.assign(circles[2], { x:0, y:2, z:5, w:1 });
+    let step = 0, distance = 0;
+    for (let frame = 0; frame < 360; frame++) {
+      advance(1/60);
+      const x = value(16);
+      step = Math.max(step, Math.abs(x - distance));
+      distance = x;
+    }
+    expect(step).toBeLessThan(.045);
+    expect(distance).toBeGreaterThan(4.6);
+    m.reset();
+    expect(m.active).toBe(0);
+    expect(m.pages.size).toBe(0);
+  });
+
+  it("leaves a row blocked behind a chair instead of forcing people through it", () => {
+    const { advance, value, circles } = rig(8193);
+    Object.assign(circles[0], { x:0, y:2, z:6.8, w:1 });
+    for (let frame = 0; frame < 80; frame++) advance(1/60);
+    expect(value(15)).toBe(0);
+    expect(value(16)).toBe(0);
+  });
+});

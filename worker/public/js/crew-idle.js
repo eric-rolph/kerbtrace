@@ -9,6 +9,8 @@
 //
 // A small job takes 6 to 15 s. Whoever has had none for half a minute, and is not needed later, goes back to the vehicle.
 
+import { interval, reaction } from "./crew-reaction.js";
+
 export const JOB = Object.freeze({ NONE: 0, PICK: 1, GROUND: 2, CROWD: 3, WARN: 4, CAR: 5, NOTES: 6, LINE: 7, TRIAGE: 8 });
 export const GESTURES = 5;
 const M1 = 0, M2 = 1, F1 = 2, F2 = 3, D1 = 4, D2 = 5, A1 = 9, A2 = 10, R1 = 11, M3 = 13, T4 = 15, RC = 18; // jobs of rescue.js
@@ -36,6 +38,7 @@ class Errand {
   start(h) {
     this.h = h; this.kind = 0; this.last = 0; this.n = 0; this.arg = 0; this.over = false; this.rest = 1; this.spare = 0; this.fails = 0;
     this.got = 0; this.want = 1; this.s = 0; this.dir = 1; this.time = 8; this.item = -1; this.free = 0;
+    this.relief = -1; this.handover = -1; this.responseSeed = 0; this.window = 0; this.arriveBy = -1;
     this.gest = -1; this.gestT = 0; this.held = 0; this.was = -1; this.rests = -1; this.q = null; this.key = 0;
   }
 }
@@ -58,7 +61,7 @@ export class CrewIdle {
     if (b.spare > SPARE && this._spared(c, sc)) return T_HOME;
     if ((b.rest -= 0.2) > 0) return task;
     if ((c.prop === "BAG" || c.prop === "EXTINGUISHER") && R.space.thing(c.px, c.pz, 0.9) < 0.85) return task; // hemmed in with it
-    const k = this._pick(c, sc, b);
+    const k = this._pick(c, sc, b, task);
     if (!k) { b.rest = 1.5; return task; }
     b.kind = k; b.held = 0; b.n++; b.arg = (b.arg | 0) + 1; b.over = false; b.got = 0; b.item = -1; b.s = k === JOB.PICK ? sc.s + 12 * R._rand() - 4 : c.s; b.dir = R._rand() < 0.5 ? -1 : 1;
     b.want = k === JOB.PICK ? 2 + (R._rand() * 2 | 0) : k === JOB.LINE ? 3 : 1; b.time = 7 + 5 * R._rand(); b.spare = Math.max(0, b.spare - 8);
@@ -73,7 +76,7 @@ export class CrewIdle {
     return !sc.burning && sc.driver >= 3 && (c.job === F2 ? sc.lift > 0 || !sc.canLift : sc.driverDone && !(D && D.wants === "medic" && !D.done));
   }
 
-  _pick(c, sc, b) {
+  _pick(c, sc, b, task) {
     const R = this.R, n = this.count, full = c.prop === "BAG" || c.prop === "EXTINGUISHER", medic = isMedic(c.job);
     n.fill(0); let flag = false, doctor = medic;
     for (const o of R.crew) if (o !== c && o.scene === sc) { const e = this.book[o.id]; if (e.h === o.h && o.phase === 3) n[e.kind]++; if (o.task === T_FLAG) flag = true; if (isMedic(o.job) && o.phase === 3 && o.task === T_WAIT && e.fails < 3) doctor = true; }
@@ -82,6 +85,14 @@ export class CrewIdle {
       if (q && (medic || !doctor)) { b.q = q; b.key = q.carIndex * 2 + (q.byPlayer ? 1 : 0) + 3; return JOB.TRIAGE; }
     }
     if (medic && sc.hasCar && sc.level > 1 && sc.driver < 2 && !sc.driverDone) return 0; // a doctor has eyes for the driver only, as long as he sits in there
+    // Only a genuine wait, after checking the neighbouring wreck.
+    // Let a person finish walking to the waiting spot before offering
+    // another optional errand. No emergency assignment is delayed.
+    if (task === T_WAIT && !R._p && this._clear(c, sc)) {
+      this._remember(b, c, sc, R.time, sc.condition?.level);
+      const end = b.relief < 0 ? b.arriveBy : b.relief + b.window;
+      if (b.window && R.time < end) return 0;
+    }
     const D = sc.drv, beside = !!D && D.out && !D.done && (D.x - sc.pos.x) ** 2 + (D.z - sc.pos.z) ** 2 < 16;
     let sum = 0, best = 0;
     for (let k = 1; k < JOB.TRIAGE; k++) {
@@ -274,6 +285,54 @@ export class CrewIdle {
     }
   }
 
+  _clear(c, sc) {
+    const R = this.R;
+    return c.phase === 3 && sc?.medicalDone > 0 && sc.medicalDone <= sc.t &&
+      sc.driverDone && sc.driverOut && sc.medDone && !sc.staged && !sc.burning &&
+      !(sc.damp > 0) && !sc.upside && !sc.pack && !sc.standDown && !R.medical?.live &&
+      !c.prop && !c.carry && !c.slingHands && !c.kitGrip && !c.latch && !c.heat && !(c.hold > 0) &&
+      !R.litter.holds(c) && !R.cast.casualties?.response?.careFirst;
+  }
+
+  _remember(b, c, sc, now, severity) {
+    if (b.handover === sc.medicalDone && b.relief <= now) return;
+    b.handover = sc.medicalDone;
+    b.relief = -1;
+    b.arriveBy = now + 6;
+    b.responseSeed = Math.imul(c.h, 7919) ^ Math.imul(c.job + 1, 137) ^
+      Math.floor(sc.pos.x * 7) ^ Math.imul(Math.floor(sc.pos.z * 7), 31);
+    b.window = interval(b.responseSeed, c.job, severity);
+  }
+
+  _afterHandover(c, now, severity) {
+    const R = this.R, sc = c.scene, active = c.act === "COMPOSE";
+    if (c.task !== T_WAIT || !c.there || c.moving || !severity || !this._clear(c, sc)) {
+      if (active) { R._act(c, "IDLE"); c.idle = 0; }
+      return false;
+    }
+    const b = this._of(c);
+    this._remember(b, c, sc, now, severity);
+    if (b.relief < 0) b.relief = now;
+    // Keep the original clock through interruptions. Do not interrupt
+    // a radio call or an exchange that is still in progress.
+    if (!active && c.idle > 0 && c.act !== "REST" && c.act !== "IDLE") return false;
+    if (!reaction(b.responseSeed, c.job, severity, now - b.relief, c.P)) {
+      if (!active) {
+        if (!b.window || now - b.relief > b.window) return false;
+        if (c.act !== "REST") this.rest(c);
+        return true;
+      }
+      this.rest(c);
+      c.idle = 1;
+      return true;
+    }
+    if (!active && !R.space.free(c.id, c.px, c.pz, c.yaw, "stand", 0, true)) return false;
+    c.eyes = 0; c.kind = "stand"; c.idle = 0;
+    R._look(c, 0);
+    this._pose(c, "COMPOSE", .46);
+    return true;
+  }
+
   /** Begin something small that nobody beside them is doing; false if they had one a moment ago. */
   begin(c) {
     const b = this._of(c), R = this.R; let g = R._rand() * GESTURES | 0;
@@ -281,7 +340,11 @@ export class CrewIdle {
     b.gest = b.was = g; b.gestT = 0; c.idle = 2.6 + R._rand();
     return g;
   }
-  gesture(c, dt) {
+  // Sampled from the wait loop even between ordinary gestures. A
+  // handover is the medical team's completed handover, never a timer
+  // on a damaged car, an empty seat or a prediction of the outcome.
+  gesture(c, dt, now, severity) {
+    if (now !== undefined) return this._afterHandover(c, now, severity);
     const b = this.book[c.id], P = c.P, full = c.prop === "BAG" || c.prop === "EXTINGUISHER", t = b.gestT += dt, on = smooth(0, 0.6, t) * (1 - smooth(1.9, 2.6, t));
     P.fill(0); P[5] = 0.04; P[8] = 0.04; P[6] = P[9] = 0.10; P[7] = 0.25; P[10] = full ? 0.12 : 0.25; P[0] = 0.02;
     switch (b.gest) {

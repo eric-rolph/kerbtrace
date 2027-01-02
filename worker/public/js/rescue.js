@@ -3816,6 +3816,7 @@ void main() {
    */
   _linger(c, sc, dt, f, host = false) {
     if (this._comesBy(c)) { if (c.act !== "IDLE" && c.act !== "LOAD") this._act(c, "IDLE"); return; } // arms down while somebody squeezes past
+    if (this.idle.gesture(c, dt, this.time, sc.condition?.level)) return;
     if ((c.idle -= dt) > 0) {
       if (c.act === "SMALL") this.idle.gesture(c, dt);
       else if (c.act === "WORD") { if (Math.floor(this.time * 6) === Math.floor((this.time - dt) * 6) || this.space.free(c.id, c.px, c.pz, c.yaw, "talk", BAG_OUT)) this._talk(c); else { c.kind = "stand"; this._act(c, "IDLE"); } } // the hand comes down when something gets in its way

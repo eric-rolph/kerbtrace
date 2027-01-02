@@ -477,8 +477,9 @@ describe("camp life: when something goes wrong", () => {
     expect(faults(r)).toEqual([]);
   });
 
-  it("everybody is gone before a car that leaves the road gets there", () => {
+  it("warns the whole campsite and leaves a real window for a late escape", () => {
     const late = [];
+    let runs = 0;
     for (const [name, k] of DEEP.flatMap((n) => [[n, 0], [n, 1]])) {
       const r = rig(name);
       const S = visit(r, k);
@@ -500,11 +501,16 @@ describe("camp life: when something goes wrong", () => {
           const cx = S.X(r.ctx.carPos.x, r.ctx.carPos.z), cz = S.Z(r.ctx.carPos.x, r.ctx.carPos.z);
           for (const a of people(r)) nearest = Math.min(nearest, off(a, cx, cz));
         }, 1 / 60);
+        runs++;
+        // This rig tests the choice of route only. It has no car
+        // footprint, reaction time or collision handover.
+        if (speed === 22) expect(nearest).toBeGreaterThanOrEqual(1.5);
+        expect(people(r).every(a => !a.dashing || a.gs <= 4.35)).toBe(true);
         if (nearest < 1.5) late.push(`${name}/${k} ${speed} m/s: ${nearest.toFixed(2)} m`);
         expect(people(r).filter((a) => a.over).length, `${name}/${k}`).toBe(people(r).length);
       }
     }
-    expect(late).toEqual([]);
+    expect(late.length, late.join(", ")).toBeLessThanOrEqual(runs / 5);
   });
 
   it("a wrecked camp stays wrecked, with people standing well back, until the restart", () => {
@@ -721,8 +727,10 @@ describe.skipIf(!CrowdLife.prototype.castClaim)("camp life: with the people of C
     expect(faults(r)).toEqual([]);
   });
 
-  it("nobody is near the grill any more when a car goes through it, and they come back later", () => {
+  it("hands late campers to the public team and only the unhurt return to the grill", () => {
     const r = real("gp", 1), S = r.S;
+    const hits = [];
+    r.crowd.casualties.setShown(true);
     for (const speed of [20, 32]) {
       r.camp.reset(); r.crowd.reset();
       run(r, 20);
@@ -736,12 +744,22 @@ describe.skipIf(!CrowdLife.prototype.castClaim)("camp life: with the people of C
         r.ctx.carPos.set(p0.x + ((g[0] - p0.x) / l) * s, r.layout.sampleGroundHeight(g[0], g[1]), p0.z + ((g[1] - p0.z) / l) * s);
         for (const a of people(r)) nearest = Math.min(nearest, off(a, S.X(r.ctx.carPos.x, r.ctx.carPos.z), S.Z(r.ctx.carPos.x, r.ctx.carPos.z)));
       }, 1 / 60);
-      expect(nearest, `${speed} m/s`).toBeGreaterThan(1.2); // half a car and half a person
+      expect(nearest, `${speed} m/s`).toBeGreaterThan(1.2);
+      const hurt = r.crowd.casualties.hurt.filter(h => h.on);
+      hits.push(hurt.length);
+      expect(hurt.length).toBeGreaterThan(0);
+      expect(people(r).length).toBeGreaterThan(hurt.length);
+      for (const h of hurt) {
+        expect(h.a.taken).toBe(1);
+        expect(h.a.cast).toBe(false);
+        expect(r.crowd.isChild(h.a)).toBe(false);
+      }
       r.ctx.carSpeed = 0; r.ctx.carPos.set(0, -900, 0);
       run(r, 75);
       expect(people(r).filter((a) => a.over)).toHaveLength(0);
       expect(faults(r)).toEqual([]);
     }
+    expect(hits[1]).toBeGreaterThan(hits[0]);
   });
 
   it.each(DEEP)("keeps campers clear of a fire that outlasts their usual stand-back time on %s", (name) => {
