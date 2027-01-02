@@ -1,0 +1,65 @@
+# Classes: roadster cup and GT
+
+Two classes beside the single-seater. The names of the cars are ours, and so are their shapes; no make, model, badge or livery of a real car appears anywhere. What we take from the real classes is what makes them race the way they do: weights, sizes, layouts, tyres, what a driver may adjust.
+
+Marks: **S** from a public rule book, homologation sheet or specification, in our own words; **E** our estimate, to be checked; **B** set by our own balancing.
+
+## Roadster cup
+
+All cars alike, sealed, light, little power, no aids. The racing comes from slipstream and from carrying speed.
+
+| | | |
+|---|---|---|
+| Body | open two-seater with a hard top over a welded cage, door bars on both sides, window nets, tow hooks, brake ducts where the fog lights were | S |
+| Length, width, height, wheelbase | 3.91, 1.73, 1.22, 2.31 m | E |
+| Track | 1.49 m in front, 1.50 m behind | E |
+| Weight with driver | 1,130 kg, 52 % in front | E |
+| Engine | four in line, 2.0 l, in front; 135 kW at 7,000, 205 Nm at 4,000; limit 7,500 rpm | S (power, limit), E |
+| Gearbox | six gears in sequence, paddle or stick, rear-wheel drive, limited-slip differential | S |
+| Tyres | slick 215/610 R17 on 7.5 x 17 wheels; a grooved one for rain | S |
+| Springs | 88 N/mm in front, 53 N/mm behind | S |
+| A team may change | tyre pressures, ride height and rake, camber, toe, links of the front bar, clicks of the dampers | S |
+| Aids | no traction control; brakes without lock control | E |
+| Downforce | almost none: lift area 0.10 m², drag area 0.66 m² | E |
+| Target for a lap | corners at 1.25 to 1.35 g, top speed about 225 km/h | E |
+
+## GT
+
+Closed cars derived from road cars, all different, made equal by a balance of performance: each car gets its weight, its power and its ride height so that all of them can win, each on other circuits and in another way.
+
+Common to all: 2,000 to 2,050 mm wide, slicks 300/680 R18 in front and 310/710 R18 behind (S), six gears in sequence with paddles, steel brakes with lock control in 12 steps, traction control in 12 steps, double wishbones, rear wing and splitter, air jacks, tank 110 to 120 l (E).
+
+| id | car | layout, engine | wheelbase | in front | weight with driver | power | what it is good at |
+|---|---|---|---|---|---|---|---|
+| `falken` | Aurach 6R | flat six 4.2 l in the tail | 2.51 m | 40 % | 1,345 kg | 400 kW | braking, traction out of slow corners; the front washes out |
+| `lupo` | Tessaro T6 | V6 turbo 3.0 l amidships | 2.66 m | 43 % | 1,345 kg | 405 kW | quick changes of direction |
+| `toro` | Vantor V10 | V10 5.2 l amidships | 2.65 m | 42 % | 1,340 kg | 405 kW | fast corners, a narrow window of balance |
+| `bison` | Stratton GT | V8 5.4 l in front | 2.72 m | 49 % | 1,370 kg | 410 kW | straights, kind to its tyres |
+| `lance` | Carrow Lance | V8 5.5 l flat-plane amidships | 2.72 m | 42 % | 1,355 kg | 405 kW | traction, calm over kerbs |
+| `sabre` | Norwick Sabre | V8 turbo 4.0 l in front | 2.70 m | 49 % | 1,360 kg | 405 kW | torque, stable under braking |
+| `isen` | Isenau 30 | six in line, turbo 3.0 l in front | 2.86 m | 49 % | 1,365 kg | 410 kW | kerbs, long corners; slow to turn in |
+
+Names are provisional until somebody has checked that no car maker uses them. All numbers E until the balancing (B).
+
+- Downforce: lift area 2.5 to 2.8 m², drag area 1.05 to 1.20 m², 38 to 46 % on the front axle: about a tonne at 260 km/h. Top speed 275 to 290 km/h.
+- Target for a lap: 1.5 g in slow, 2.0 g in fast corners, 1.7 g on the brakes from 250 km/h.
+- No boost button, no movable wing.
+
+## In the kernel
+
+Today one table `kTuning` holds one car, and the car of 2026 lies over it behind a feature bit of the circuit.
+
+1. `kTuning` becomes the first entry of a list. Each `Vehicle` carries the number of its car; the step of a vehicle sets the table it reads. Car 0 must stay the same to the last bit: old laps replay, every golden run ends in the same state.
+2. A car other than 0 switches the feature of the car of 2026 off for itself (battery, movable wing, its brake maps) and keeps tyre, water, rubber, surface and driveline.
+3. Lock control and traction control are part of the kernel, with their steps as live controls, so that the referee sees the same car.
+4. `sim_set_car(car)` before the first tick; the number goes into the log of a run, into the key of an event and into the hash.
+5. `tools/car_table.mjs` writes one table per car. Rivals, guide, pit wall, sound (`engine`) and help read it.
+
+## On the screen
+
+`gt-build.js` builds the bodies with the tools of the rescue vehicles (`fleet-kit.js`, `fleet-body.js`, `fleet-tyres.js`): doors, glass, cage, seat, wing, splitter, diffuser, lamps. Seven GT shapes that one can tell apart by their outline alone; one roadster with many liveries. First person: the cockpit of each class, with the wheel, the display and the hands that exist already.
+
+## Order of work
+
+1. List of cars in the kernel, car 0 unchanged. 2. Roadster: handling, then model. 3. Lock and traction control. 4. GT handling for the seven cars, then the balance: same driver, all circuits, within 0.3 %. 5. The seven models. 6. Choice of class in the game, rivals, online, campaign.
+Done when each class has been driven in full races against full fields and looks right from the cockpit and on television.
