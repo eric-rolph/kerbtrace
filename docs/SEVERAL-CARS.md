@@ -64,3 +64,17 @@ Adding cars may grow the kernel's memory: take views of it (`roadState()`, `wate
 ## Rules of the calls
 
 `sim_load_track` leaves one car. Weather belongs to car 0; wetness on older circuits holds for all.
+
+## Last result
+
+1 January 2027, kernel `89b0bc14`, circuit rot-970009 with every feature, `tools/cars-check.mjs` in node on a desktop computer with nothing else in its job queue:
+
+| | |
+|---|---|
+| 21 cars, a lap each, against the same car alone in a kernel | 1,813 of 1,813 hashes equal in the dry, 2,238 of 2,238 in rain, in two orders |
+| Memory for each further car | 0.55 MB |
+| Adding 21 cars | 1.7 ms |
+| A tick of 21 cars | 167 µs (151 to 175) |
+| A tick of one car | 7.65 µs, older kernel 8.88; on a busy computer in 40 turns the middle ratio was 0.99 and 1.01. No difference that can be measured |
+
+Not measured: browsers, phones, and 21 cars in a crash together.
