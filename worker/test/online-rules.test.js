@@ -51,8 +51,8 @@ describe("the rules of a room", () => {
     expect(R.gridOf("reversed", [2, 0, null, 1], null)).toEqual([0, 2, 3, 1]);
     expect(R.gridOf("reversed", [null, null], null)).toEqual([0, 1]);
     const places = new Set();
-    for (let seed = 1; seed < 200; ++seed) {
-      let x = seed;
+    let x = 1;
+    for (let i = 0; i < 300; ++i) {
       const order = R.gridOf("random", Array(4).fill(null), (n) => (x = x * 48271 % 2147483647, Math.floor(x / 2147483647 * n)));
       expect([...order].sort()).toEqual([0, 1, 2, 3]);
       places.add(order.join());
