@@ -110,6 +110,9 @@ export function offerSeat(v, escape, row, calling) {
     const cost = Math.abs(dx) + (calling ? Math.abs(rise - 2) * 1.8 : 0) + .42 * fract(seed * 71.7);
     if (cost >= price) continue;
     const sitting = !(fl & 1) && Math.abs(drift) < .14;
+    // An adult already standing in the footwell near the head has
+    // to step clear too. Choose a volunteer with room for a first step.
+    if (!calling && !sitting && dx < 1.41) continue;
     const back = sitting ? .265 : -.234;
     price = cost;
     best = { seat: i, level, along, calling, sitting,

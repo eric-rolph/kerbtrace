@@ -311,6 +311,7 @@ const CAST_ACT = Object.freeze({
 /** Things castProp() can put in somebody's hands: [prop mesh, shape, attachment]. */
 const CAST_PROP = Object.freeze({
   EXTINGUISHER: [P_EXT, 0, AT_HAND_R], FLAG: [P_FLAG, 0, AT_HAND_R], BROOM: [P_KIT, T_BROOM, AT_BOTH], BAG: [P_KIT, T_BAG, AT_HAND_R],
+  BAG_LEFT: [P_KIT, T_BAG, AT_HAND_L],
   SCREEN: [P_KIT, T_SCREEN, AT_ROOT], CLOTH: [P_KIT, T_CLOTH, AT_ROOT], CUTTER: [P_KIT, T_CUTTER, AT_BOTH], SACK: [P_KIT, T_SACK, AT_BOTH], MAP: [P_KIT, T_MAP, AT_BOTH],
   PHONE: [P_PHONE, 0, AT_HAND_R], CUP: [P_CUP, 0, AT_HAND_R], LAPTOP: [P_LAPTOP, 0, AT_ROOT],
 });

@@ -2719,11 +2719,12 @@ export class Casualties {
       // Find the same handle before standing, then transfer the prop
       // to the glove. The case travels back with the third clinician.
       const C = this.crowd, p = C._props[w.h.bagAt];
-      if (p?.active && p.owner < 0 && a.propR < 0) {
-        armTo(w.P, -1, a.x, a.y, a.z, a.yaw, a.scale, p.x, p.y, p.z, .37);
+      const left = w.h.row.bagLeft;
+      if (p?.active && p.owner < 0 && (left ? a.propL : a.propR) < 0) {
+        armTo(w.P, left ? 1 : -1, a.x, a.y, a.z, a.yaw, a.scale, p.x, p.y, p.z, .37);
         if (t >= .38) {
           p.placed = false; p.pickedUp = C._time;
-          C._attachProp(w.h.bagAt, a.i, this.props.BAG[2]);
+          C._attachProp(w.h.bagAt, a.i, (left ? this.props.BAG_LEFT : this.props.BAG)[2]);
           w.bag = w.h.bagAt; w.h.bagAt = -1;
         }
       }
@@ -2774,7 +2775,10 @@ export class Casualties {
   }
   _withBag(w, dt) {
     w.P.set(LEADS);
-    w.P[RR] = .06; w.P[RE] = .18; w.P[RA] = .2;
+    const left = w.h.row?.bagLeft;
+    w.P[left ? LR : RR] = .06;
+    w.P[left ? LE : RE] = .18;
+    w.P[left ? LA : RA] = .2;
     w.P[HP] = w.a.moving ? .24 : .08;
     this._show(w, dt, 9, true);
   }
@@ -2782,9 +2786,12 @@ export class Casualties {
     const C = this.crowd, a = w.a, h = w.h, gi = w.bag; w.bag = -1;
     const p = C._props[gi]; if (!p || !p.active || p.owner !== a.i) return;
     if (h.bagAt >= 0) C._freeProp(C._props[h.bagAt]);
-    a.propR = -1; p.owner = -1; p.attach = 0; p.sim = 9; h.bagAt = gi;
-    const x = w.sx - Math.sin(w.gyaw) * 0.05 + Math.cos(w.gyaw) * -0.62, z = w.sz - Math.cos(w.gyaw) * 0.05 + Math.sin(w.gyaw) * 0.62;
-    p.ry = w.gyaw + .3;
+    const side = h.row?.bagLeft ? 1 : -1;
+    if (side > 0) a.propL = -1; else a.propR = -1;
+    p.owner = -1; p.attach = 0; p.sim = 9; h.bagAt = gi;
+    const x = w.sx - Math.sin(w.gyaw) * .05 + Math.cos(w.gyaw) * .62 * side;
+    const z = w.sz - Math.cos(w.gyaw) * .05 - Math.sin(w.gyaw) * .62 * side;
+    p.ry = w.gyaw - side * .3;
     C._placeKit(gi, x, (h.row ? a.y : C._ground(x, z, a.y)) + 0.40, z, p.ry, 0, 0);
   }
   /** Both hands on the poles of the stretcher. */

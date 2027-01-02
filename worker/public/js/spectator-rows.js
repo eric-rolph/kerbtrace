@@ -72,7 +72,10 @@ export function rowPlan(C, h) {
     : null;
   const front = buffer(i - 1), back = buffer(i + 1);
   const release = system?.reserveRow && ud.raceDayWorld?.stairs?.reserve(s, { i, head, foot }, system);
-  return h.row = { s, i, x, feet, to, exit, turn, head, foot,
+  // Keep the case at the head. The foot end is the volunteer's way
+  // out and the space for the folded board, on either side of an aisle.
+  const bagLeft = Math.cos(h.yaw) * s.fx - Math.sin(h.yaw) * s.fz < 0;
+  return h.row = { s, i, x, feet, to, exit, turn, head, foot, bagLeft,
     release() { close?.(); front?.(); back?.(); release?.(); this.releasePanel?.(); },
   };
 }
@@ -140,7 +143,10 @@ export function rowTeam(d, h, medic, second, bearer) {
         w.rowDuty = job === medic ? "medic" : job === bearer ? "foot" : "head";
         w.rowRank = rank; w.entrance = x;
         w.rowWait = rank * (oneSide ? 3.18 : 1.83) + (job === second && rank ? 1.16 : 0);
-        if (job === medic) { C._handProp(a, d.props.BAG, false); w.bag = a.propR; }
+        if (job === medic) {
+          const kit = row.bagLeft ? d.props.BAG_LEFT : d.props.BAG;
+          w.bag = C._allocProp(kit[0], a.i, kit[2], kit[1]);
+        }
         continue;
       }
       C._giveBack(a, true);
@@ -239,7 +245,9 @@ export function rowSpot(w, who, raise) {
       const fromFeet = (r.head - x) * feet > 0;
       // The head end needs the corner at 1.8 m clear for the medic
       // to turn in. Wait a full step beyond it, even for a small person.
-      walk = work = x + feet * (w.rowDuty === "support" || fromFeet ? -2.32 : .84 * k);
+      // Stand beside the clinician at the hip, on the bench side of
+      // the row. The carrier still needs the space behind the calves.
+      walk = work = x + feet * (w.rowDuty === "support" || fromFeet ? -2.32 : .379 * k);
       for (const lane of s.aisleXs) if (Math.abs(walk - lane) < .97) {
         // Use the far bench if the near one is beside the head
         // or inside the turn on to the stairs.
@@ -426,7 +434,7 @@ export function rowBed(C, h, B, loading, arrived) {
   const long = (.55 + .45 * open) * k;
   const lateral = (.33 - .036 * drop) * (1 - h.bedAt);
   const start = (r.setDown.x - h.px) * sn + (r.setDown.z - h.pz) * cs;
-  const centre = (start + (.99 * k - start) * drop) * (1 - open);
+  const centre = (start + (1.634 * k - start) * drop) * (1 - open);
   const d = centre + .90 * long;
   const height = .72 + (.267 * k - .72) * drop;
   const y = height + (.115 - height) * level;

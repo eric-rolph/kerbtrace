@@ -72,10 +72,10 @@ export function laySheet(C, h, elapsed) {
 
 const pinched = new Float32Array([.88, .46, .56, .65, .42]);
 const relaxed = new Float32Array([.31, .12, .39, .46, .24]);
-const grip = [pinched, pinched], rightOnly = [relaxed, pinched];
+const grip = [pinched, pinched], rightOnly = [relaxed, pinched], leftOnly = [pinched, relaxed];
 
 export function freeSheet(a) {
-  if (a?.hands === grip || a?.hands === rightOnly) a.hands = null;
+  if (a?.hands === grip || a?.hands === rightOnly || a?.hands === leftOnly) a.hands = null;
 }
 
 export function drawSheet(d, w, h, rest) {
@@ -105,24 +105,25 @@ export function drawSheet(d, w, h, rest) {
   const k = h.a.scale;
   const onEnd = upper || lower;
   const q = !onEnd && elapsed < 3.84 ? unfold(d.crowd, h, elapsed + .13, w.sheet ??= {}) : null;
+  const first = h.row.bagLeft ? 1 : -1;
   if (!onEnd) {
     const fetch = 1 - ease((elapsed - 1.67) / 1.12);
-    P[SY] = (.17 * facing - .6 * fetch) * lean;
-    P[SR] -= .09 * fetch;
+    P[SY] = (.17 * facing + first * .6 * fetch) * lean;
+    P[SR] += first * .09 * fetch;
   }
-  if (take > .46) w.a.hands = onEnd || elapsed > 2.38 ? grip : rightOnly;
+  if (take > .46) w.a.hands = onEnd || elapsed > 2.38 ? grip : first > 0 ? leftOnly : rightOnly;
   for (const hand of [1, -1]) {
     const towardHead = upper || !lower && hand * facing > 0;
     const edge = towardHead ? headEdge(next) : footEdge(next);
     const along = onEnd ? edge - .90 : Math.min(.50, Math.max(-.27, edge - .90));
     const side = onEnd ? hand * facing * .149 : -(towardHead ? .20 : .115) * facing;
     if (q) {
-      const joining = hand > 0 ? ease((elapsed - 1.66) / .89) : 1;
+      const joining = hand !== first ? ease((elapsed - 1.66) / .89) : 1;
       const end = towardHead ? q.high : Math.max(.63, q.low);
       const at = end - .90;
-      const bound = hand > 0 ? Math.min(.5, Math.max(-.27, at)) : Math.min(.82, Math.max(-.27, at));
+      const bound = hand !== first ? Math.min(.5, Math.max(-.27, at)) : Math.min(.82, Math.max(-.27, at));
       d._reach(w, h, hand, bound, (q.x + side * q.width) * k, (.431 + q.up) / k, .42);
-      if (joining < 1) for (const i of [LR, LA, LE, LT]) P[i] = rest[i] + (P[i] - rest[i]) * joining;
+      if (joining < 1) for (const i of hand > 0 ? [LR, LA, LE, LT] : [RR, RA, RE, RT]) P[i] = rest[i] + (P[i] - rest[i]) * joining;
     } else {
       d._reach(w, h, hand, along, k * side, (.431 - .082 * (1 - raisedEdge(next))) / k, .44);
     }

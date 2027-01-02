@@ -768,6 +768,49 @@ describe("CrowdLife access to occupied tiers", () => {
     cl.reset(); cl.dispose();
   });
 
+  it("leaves the volunteer clear of the rails and the medical bag as the team takes over", () => {
+    const { cl, ctx, C, s } = start();
+    const p = cl._standPt(0, s.aisleXs[0] + 5.3975, 8 * s.stepH, 7 * s.stepD + .87, {});
+    C._parts([{ serial: 115, mass: 19, r: .24, vx: 32 * s.fx, vy: 0, vz: 32 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
+    const h = C.hurt.find(q => q.on), helper = new Person();
+    const inverse = new THREE.Matrix4(), scale = new THREE.Vector3();
+    const point = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    let caseGap = Infinity, distance = Infinity, settled = 0;
+    run(cl, ctx, 55, () => {
+      const w = C.help.find(w => w.on && w.h === h && w.seat && !w.seat.calling);
+      if (!w?.a.posed || h.bed < 0 || h.phase !== K.LIE) return;
+      const bed = cl._props[h.bed], bag = cl._props[h.bagAt];
+      const body = readPerson(cl, w.a, helper).C;
+      inverse.fromArray(cl._propArr[bed.kind], bed.idx * 16);
+      scale.setFromMatrixScale(inverse);
+      inverse.invert();
+      // The end of the board can touch a boot even if it misses the
+      // hips. Include the turn while the volunteer is still walking.
+      for (let i = 0; i < helper.n * 7; i += 7) {
+        a.fromArray(body, i).applyMatrix4(inverse);
+        b.fromArray(body, i + 3).applyMatrix4(inverse);
+        for (let j = 0; j <= 8; j++) {
+          point.lerpVectors(a, b, j / 8);
+          const separation = Math.hypot(
+            scale.x * Math.max(0, Math.abs(point.x) - .285),
+            scale.y * Math.max(0, Math.abs(point.y + .016) - .036),
+            scale.z * Math.max(0, -2.23 - point.z, point.z - .39));
+          distance = Math.min(distance, separation - body[i + 6]);
+        }
+      }
+      if (bag?.active && h.row.setDown && w.phase === K.DO) {
+        settled++;
+        caseGap = Math.min(caseGap, Math.hypot(w.a.x - bag.x, w.a.z - bag.z));
+      }
+    }, 1 / 30);
+    expect(settled).toBeGreaterThan(150);
+    expect(distance).toBeGreaterThan(.01);
+    expect(caseGap).toBeGreaterThan(.9);
+    cl.reset(); cl.dispose();
+  });
+
   it("keeps a witness with the person until the handover, then carries them up the stairs", () => {
     const { cl, ctx, C, s, patient } = start();
     const h = patient(3, 2.86, 5, 1, false);
@@ -911,7 +954,7 @@ describe("CrowdLife access to occupied tiers", () => {
       const data = cl._propKit[sheet.kind].array, offset = sheet.idx * 4;
       const high = data[offset + 1], low = data[offset + 2];
       if (!t) {
-        // First the right glove lifts the small fold from the bag.
+        // First the nearer glove lifts the small fold from the bag.
         // Neither end may jump when the hand changes direction.
         local.fromArray(cl._propArr[sheet.kind], sheet.idx * 16);
         const span = Math.hypot(...local.elements.slice(0, 3)) / h.a.scale;
@@ -926,8 +969,8 @@ describe("CrowdLife access to occupied tiers", () => {
         }
         if (span < .09) {
           p.set(0, .391, -(high + low) * .5).applyMatrix4(local);
-          const f = h.who[K.MEDIC].a.fr;
-          reach = Math.max(reach, Math.hypot(f[69] - p.x, f[70] - p.y, f[71] - p.z));
+          const f = h.who[K.MEDIC].a.fr, i = h.row.bagLeft ? 57 : 69;
+          reach = Math.max(reach, Math.hypot(f[i] - p.x, f[i+1] - p.y, f[i+2] - p.z));
           fetched++;
         } else if (span < .99) opening++;
         last = { high, low, span };
