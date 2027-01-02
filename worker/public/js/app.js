@@ -105,6 +105,7 @@ import { DroneCamera, courseDrones } from "./broadcast-drone.js";
 import { ChaseDrone } from "./chase-drone.js";
 import { PLAYER_ID } from "./race-story.js";
 import { Cutter, cutRace, lensPlaces, moments, readRace } from "./replay-director.js";
+import { chooseShots, grab } from "./race-photos.js";
 import { PitExitTraffic } from "./pit-traffic.js";
 import { PitLaneManager, PIT_SERVICE_DURATION_SEC, pitRepairs } from "./pit-lane.js";
 import { WheelWork, wheelImpulse } from "./pit-work-timing.js";
@@ -6323,7 +6324,16 @@ if ($("rcGearQuick")) {
 }
 if (launchRaceBtnEl) {
   launchRaceBtnEl.addEventListener("click", () => {
-    if (championship.done) { if (menu.open) menu.close(); leaveTrack(); void championship.open(); return; }
+    if (championship.done) {
+      launchRaceBtnEl.disabled = true;
+      void photographRace().then((shots) => championship.keepPhotos(shots)).finally(() => {
+        launchRaceBtnEl.disabled = false;
+        if (menu.open) menu.close();
+        leaveTrack();
+        void championship.open({ paper: true });
+      });
+      return;
+    }
     if (isWeekend() && weekend.qualifying) { // the next round
       if (menu.open) menu.close();
       qualifyingForRace = true;
@@ -7440,6 +7450,53 @@ function openRaceReplay(review = null, incident = null) {
   setStatus(incident?.description ?? `Race replay. Tab: next car. ${input.bindings.label("camera") || "C"}: camera`);
 }
 
+let _press = null; // the photographer waits for this time of the replay: { at, done }
+/**
+ * After a race of the championship: the moments of the player, photographed in the replay from beside the road. Takes a few
+ * seconds, and the pictures appear as they are taken. Any fault or a click leaves it at the pictures there are.
+ */
+async function photographRace() {
+  const shots = [], room = $("pressRoom"), rows = championship.finished;
+  if (!rows || raceReplayViewer || raceReplayRec.getFrameCount() < 50) return shots;
+  const directed = tvDirectorMode, loud = audio.ctx?.state === "running";
+  let stop = false;
+  tvDirectorMode = true;
+  room.replaceChildren(Object.assign(document.createElement("h2"), { textContent: "The photographers hand in their pictures" }), Object.assign(document.createElement("div"), { className: "strip" }));
+  room.hidden = false;
+  room.onclick = () => { stop = true; _press?.done(null); _press = null; };
+  try {
+    openRaceReplay();
+    if (loud) audio.ctx.suspend().catch(() => {});
+    const rv = raceReplayViewer;
+    if (!rv || !raceCutter(rv)) return shots;
+    const id = (i) => (i === 0 ? "player" : aiRace.cars[i - 1]?.profile?.id ?? "");
+    console.info("[photos] DBG", rv.events.length, _lensPlaces.length, rv.race.n, [...rv.race.cars[0].v].filter((_, i) => i % 5 === 0).map(Math.round).join(","), chooseShots(rv.events, rv.race, _lensPlaces, {}).map((e) => [e.kind, e.t, !!e.shot]).join(" "));
+    for (const e of chooseShots(rv.events, rv.race, _lensPlaces, { out: !rows.place })) {
+      if (stop || raceReplayViewer !== rv) break;
+      // Half a second of film before it: smoke, spray and the camera need it
+      const at = Math.min(rv.endTime - 0.05, e.t + (e.kind === "crash" ? 0.25 : e.kind === "pass" ? 0.1 : e.kind === "finish" ? -0.15 : 0));
+      rv.timeSec = Math.max(rv.startTime, at - 0.5);
+      if (e.shot) rv.cutter = new Cutter([{ t0: rv.startTime - 1, t1: rv.endTime + 1, rate: 1, again: false, car: e.car, other: e.other, cam: "tower", shot: e.shot, why: e.kind, wide: e.other >= 0 ? 1.15 : 0.9 }]); else { rv.cutter = undefined; raceCutter(rv); }
+      rewindRaceWorld();
+      snapCamera = snapLens = true;
+      rv.playing = true;
+      const blob = await new Promise((done) => { _press = { at, done }; setTimeout(() => { if (_press?.done === done) { _press = null; done(null); } }, 6000); });
+      if (!blob) continue;
+      shots.push({ kind: e.kind, by: id(e.car), other: e.other >= 0 ? id(e.other) : "", place: e.kind === "finish" ? rows.place : 0, blob });
+      const img = new Image(), src = URL.createObjectURL(blob);
+      img.src = src; img.alt = ""; img.onload = () => URL.revokeObjectURL(src);
+      room.lastElementChild.append(img);
+    }
+  } catch (e) { console.warn("[photos]", e); }
+  finally {
+    _press = null;
+    tvDirectorMode = directed;
+    if (raceReplayViewer && !raceReplayViewer.review) exitRaceReplay();
+    if (loud) audio.ctx.resume().catch(() => {});
+    room.hidden = true;
+  }
+  return shots;
+}
 function exitRaceReplay() {
   if (!raceReplayViewer) return;
   const { fromMenu, returnFocus, seat, inspector: panel, rivalMeta, liveTyres, road } = raceReplayViewer;
@@ -10986,7 +11043,8 @@ function raceCutter(rv) {
       const notes = home.filter((q, i) => !i || !q.car).map((q) => ({ kind: "finish", t: q.ms / 1000, car: q.car, weight: q === home[0] ? 96 : 90 }));
       for (const e of aiRace.story.events) if (e.type === "pass") notes.push({ kind: "pass", t: e.t, car: seat(e.who), other: seat(e.other), place: e.place });
       const race = readRace(rv.recording, track, _raceReplaySamplePool);
-      rv.cutter = new Cutter(cutRace(race, moments(race, notes), _lensPlaces, { calm: lighting.wetness < 0.55 }));
+      rv.events = moments(race, notes);
+      rv.cutter = new Cutter(cutRace(race, rv.events, _lensPlaces, { calm: lighting.wetness < 0.55 }));
       rv.race = race;
     } catch (e) { console.warn("[replay] the director stays at home:", e); }
   }
@@ -11571,6 +11629,7 @@ function drawRaceReplayFrame(now, dtMs) {
   _minimapExtras.pitRejoinS = null;
   _minimapExtras.drsActive = false;
   minimap.draw(_carMinimapPos, 0, null, Math.atan2(_camA.z, _camA.x), _rrDotsActive, _minimapExtras);
+  if (_press && raceReplayViewer?.timeSec >= _press.at) { const { done } = _press; _press = null; done(grab(renderer.domElement)); }
 }
 
 function renderFrame(now) {

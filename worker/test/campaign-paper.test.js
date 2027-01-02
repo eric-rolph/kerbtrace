@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { decide, duel, event, finishRound, inbox, newCampaign, nextSeason, readCampaign, skipRound, standings, workOut, writeCampaign } from "../public/js/campaign.js";
 import { caption, frontPage } from "../public/js/campaign-paper.js";
+import { chooseShots, PhotoShelf } from "../public/js/race-photos.js";
 
 const circuits = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, name: `Course ${i}`, venue: `Place ${i}`, lengthM: 4300 + 190 * i, turns: 20 - ((i * 7) % 9), rainShare: 0.15 }));
 const start = (seed, more = {}) => newCampaign({ seed, name: "Alex Example", number: 7, teamId: "rosmarrow", circuits, rounds: 12, ...more });
@@ -99,5 +100,25 @@ describe("the rival", () => {
       expect(standings(c).drivers.length).toBeGreaterThan(20);
     }
     expect(home).toBeGreaterThan(0);
+  });
+});
+
+describe("the photographer", () => {
+  const n = 400, L = 2000, line = (v) => ({ s: Float64Array.from({ length: n }, (_, k) => (v * k) / 5), v: new Float32Array(n).fill(v), lat: new Float32Array(n), flags: new Uint8Array(n) });
+  const race = { t0: 0, t1: n / 5, n, L, cars: [line(50), line(48)] }, places = Array.from({ length: 40 }, (_, i) => ({ s: i * 50, from: 90, to: 60, bend: (i % 5) / 5 }));
+  it("stands where the car comes by, takes what happened first and never goes home without a picture", () => {
+    const events = [{ t: 20, kind: "pass", car: 0, other: 1, weight: 90 }, { t: 30, kind: "pass", car: 1, other: 0, weight: 90 }, { t: 60, kind: "finish", car: 0, other: -1, weight: 96 }];
+    const shots = chooseShots(events, race, places);
+    expect(shots.map((s) => s.kind)).toEqual(["finish", "pass", "car"]);
+    for (const s of shots) { const d = (((s.shot.s - 50 * s.t) % L) + L) % L; expect(d).toBeGreaterThan(3); expect(d).toBeLessThan(76); }
+    expect(chooseShots([], race, places)).toHaveLength(3);
+    expect(chooseShots([], race, [])).toEqual([]);
+    expect(chooseShots([{ t: 40, kind: "crash", car: 1, other: 0, weight: 90 }], race, places, { out: true })[0].kind).toBe("crash");
+  });
+  it("keeps its pictures for the page also where the browser keeps nothing", async () => {
+    const shelf = new PhotoShelf(null);
+    await shelf.put("a", [1]);
+    expect(await shelf.get("a")).toEqual([1]);
+    expect(await shelf.get("b")).toEqual([]);
   });
 });

@@ -92,6 +92,6 @@ function write(c, n, used) {
 export function caption(c, { kind, by = PLAYER, other = "", place = 0 }) {
   const a = called(c, by), b = other ? called(c, other) : "";
   return kind === "crash" ? (b ? `${a} and ${b}, a moment too close.` : `The moment the race turns for ${a}.`)
-    : kind === "pass" ? `${a} goes past ${b}.` : kind === "start" ? "The field leaves the grid."
+    : kind === "pass" ? `${a} goes past ${b}.` : kind === "car" ? `${a} at work.`
     : place === 1 ? `${a} takes the flag.` : place ? `${a} reaches the line, ${nth(place)}.` : `${a} on the way home.`;
 }
