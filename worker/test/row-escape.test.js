@@ -27,6 +27,26 @@ function rig(mode=0, rows=3, cols=32) {
 }
 
 describe("movement in a threatened row", () => {
+  it("steps aside in turn and gives a new threat priority over access", () => {
+    const { v, advance, value, m, circles } = rig(0, 1, 28);
+    m.reserve(v, { floor: 0, lo: -2, hi: 2, split: 0 }, true);
+    const start = new Map();
+    for (let frame = 1; frame <= 90; ++frame) {
+      advance(1 / 30);
+      for (let i = 0; i < v.count; ++i) {
+        if (Math.abs(value(i)) < .003 || start.has(i)) continue;
+        start.set(i, frame);
+        expect(value(i, 2)).toBe(-1);
+      }
+    }
+    expect(start.size).toBeGreaterThan(5);
+    expect(Math.min(...start.values())).toBeGreaterThan(14);
+    expect(new Set(start.values()).size).toBeGreaterThan(3);
+    Object.assign(circles[0], { x: 0, y: 1.8, z: 1, w: 1 });
+    advance(1 / 30);
+    expect(value(14, 2)).toBeGreaterThanOrEqual(0);
+  });
+
   for (const fps of [24, 60, 120]) it("cannot follow a car sideways at "+fps+" Hz", () => {
     const { v,a,advance,value,circles,m } = rig(3);
     const last = new Float64Array(v.count);

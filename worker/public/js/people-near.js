@@ -358,6 +358,7 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
   }
   if (kind == 7 || kind == 8) {
     float closed = max(fract(iN.y) * 4.0, nFrom == 1 ? nWrist.x : 0.0);
+    if (nCurl < 0.0) closed = max(closed, -.19 * nCurl);
     show = closed > 0.008;
     edge = nEx.z;
     arm = closed; leg = 0.0;
@@ -388,7 +389,7 @@ void nearVertex(out vec3 oPos, out vec3 oNrm) {
       if (kind == 1 && leg < 1.0) l.xz *= .78 + .22 * smoothstep(.77, .98, leg);
     }
     vec3 ln = vec3(dot(b0.xyz, n), dot(b1.xyz, n), dot(b2.xyz, n));
-    if (k == 2 && (kind == 0 || kind == 9) && nFrom != 2 && nCurl > 0.001) moveJaw(nCurl, iN.y, nUv.zw, l, ln);
+    if (k == 2 && (kind == 0 || kind == 9) && nFrom != 2 && abs(nCurl) > 0.001) moveJaw(nCurl, iN.y, nUv.zw, l, ln);
     // When the arm lifts overhead the arm and chest move in
     // opposite directions. Carry the fabric between them around
     // the shoulder. Use the same arc on both sides of each seam.
@@ -1525,6 +1526,19 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
 
   function dress(L, a) {
     const i = a.mi, o = i * INSTANCE, R = life.rec, c = (m) => L._body[m].instanceColor.array, t = (m) => L._trim[m].array, j = i * 6, seed = fract(a.seed * 7.31 + a.i * 0.137 + 0.01);
+    if (a.seatAppearance) {
+      // Keep the same portrait, build, hair, hat and fabric pattern
+      // when a seated person starts using the articulated skeleton.
+      fromCrowd(0, a.seatAppearance);
+      person[1] = (person[1] & ~F.CUP) | F.OPEN_GROUND;
+      person[12] = -(i + 1);
+      R.set(person, o);
+      life.face[i] = person[13];
+      a.skinBody = life.body[i] = person[10] >> 4;
+      a.skinGirth = person[11];
+      lifeLip(a.skinBody, person[0], a);
+      return;
+    }
     const shirt = c(1), pants = c(0), skin = c(2), hair = c(3), fore = c(5), shin = c(7), band = t(1);
     const kid = a.role === KID, mech = a.role === MECH || a.role === ENGINEER || a.role === RACER, slight = kid || (!mech && fract(seed * 13.7) < 0.46);
     const bare = same(fore, j, skin, i * 3), p = (arr, k, f = 1) => pack(arr[k] * f, arr[k + 1] * f, arr[k + 2] * f);
@@ -1629,8 +1643,8 @@ export function createNearPeople({ atmosphere, crowdVertex, uniforms: crowd, poo
     stats.triangles += r.triangles; stats[level > 1 ? "coarse" : level ? "plain" : "fine"]++;
   }
   const person = new Float32Array(INSTANCE);
-  function fromCrowd(i) {
-    const A = pool.array, o = i * REC, kinds = Math.round(A[o + 17]), head = (kinds >> 6) & 7, fl = A[o + 6], kid = fl & F.KID, slight = fl & F.SLIGHT, skin = A[o + 11], hair = A[o + 12], seed = A[o + 4];
+  function fromCrowd(i, A = pool.array) {
+    const o = i * REC, kinds = Math.round(A[o + 17]), head = (kinds >> 6) & 7, fl = A[o + 6], kid = fl & F.KID, slight = fl & F.SLIGHT, skin = A[o + 11], hair = A[o + 12], seed = A[o + 4];
     const mark = (kinds >> 10) & 31, grey = isGrey(hair), face = mark ? mark - 1 : pickFace({ kid, slight, skin, beard: (kinds >> 9) & 1, grey, seed }), design = kinds & 15, girth = A[o + 18];
     const body = mark ? (kinds >> 15) & 7 : bodyOf({ kid, slight, girth, design, flags: fl, grey, gown: slight && fl & F.SHORTS && A[o + 10] === A[o + 8] });
     hairAndHat(head, { kid, slight, face, tone: toneOf(skin), seed, dark: luma(hair) < 0.05 }, pair);

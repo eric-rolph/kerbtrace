@@ -704,7 +704,9 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(C.n).toBe(1);
     expect(wheel.hit).toBe(true);
     expect(pick()).toBeNull();
-    const scale = C.hurt[0].a.scale;
+    const scale = C.hurt[0].a.scale, look = C.hurt[0].a.seatAppearance;
+    expect(look[7]).toBe(scale);
+    expect((look[17] >> 10) & 31).toBeGreaterThan(0);
     run(cl, ctx, 3);
     C.replaying = true;
     cl.reset();
@@ -713,6 +715,7 @@ describe("CrowdLife access to occupied tiers", () => {
     C._again();
     expect(C.hurt[0].e.seat).toBe(seat.seat);
     expect(C.hurt[0].a.scale).toBe(scale);
+    expect(C.hurt[0].a.seatAppearance).toEqual(look);
     expect(pick()).toBeNull();
     C.replaying = false;
     cl.reset(); cl.dispose();

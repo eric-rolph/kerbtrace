@@ -241,7 +241,7 @@ export class RowEscape {
       const seed = r[o + 4];
       const pos = a[k];
       let goal = a[k + 2], age = a[k + 3];
-      let stay = a[k + 4], brace = a[k + 5];
+      let stay = a[k + 4], brace = Math.max(0, a[k + 5]);
       let wanted = 0;
       for (let j = 0; j < circles.length; j++) {
         const s = circles[j];
@@ -258,7 +258,9 @@ export class RowEscape {
       }
       const lane = path && path[i];
       if (!lane && !wanted && !age && !pos) continue;
-      const delay = .14 + .18 * fract(seed * 57.31) + (fl & 1 ? 0 : .08);
+      const yielding = lane && !wanted;
+      const delay = yielding ? .28 + .85 * fract(seed * 71.6) + (fl & 1 ? 0 : .22)
+        : .14 + .18 * fract(seed * 57.31) + (fl & 1 ? 0 : .08);
       age += dt;
       if (wanted) {
         // Hold a gap behind a passing car. Crossing the centre of the
@@ -272,13 +274,16 @@ export class RowEscape {
         stay = Math.max(0, stay - dt);
         if (!stay) goal = 0;
       }
-      const limit = lane && !wanted ? 1.17 : goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
+      const limit = yielding ? .87 + .24 * fract(seed * 34.19) : goal ? (chair ? 1.64 : open ? 3.78 : 2.46) * (.91 + .14 * fract(seed * 19.81)) : 1.37;
       const step = limit * clamp(age - delay, 0, dt);
       const next = a[k + 6];
       a[k + 7] = next + clamp(goal - next, -step, step);
       const guard = age > .68 * delay && stay && (!lane || wanted) && Math.abs(pos) < .34 ? 1 : 0;
       brace += clamp(guard - brace, -3.1 * dt, 6.4 * dt);
-      a[k + 2] = goal; a[k + 3] = age; a[k + 4] = stay; a[k + 5] = brace;
+      a[k + 2] = goal; a[k + 3] = age; a[k + 4] = stay;
+      // Negative marks a voluntary step. A real intrusion takes
+      // priority even when it needs less room than the old goal.
+      a[k + 5] = yielding && !brace ? -1 : brace;
     }
     // Limit the next foot placement by the room left by the next
     // person. Pass through the row once in each direction. Nobody is

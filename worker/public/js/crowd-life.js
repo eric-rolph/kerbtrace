@@ -3309,6 +3309,7 @@ export class CrowdLife {
     if (!q) { this._freeActor(a); return null; }
     if (volunteer) volunteer.restore = q.release;
     a.stand = si; a.scale = q.scale; a.seed = q.seed;
+    a.seatAppearance = q.appearance;
     if (a.capProp >= 0) { this._freeProp(this._props[a.capProp]); a.capProp = -1; }
     // Same packed colour conversion as cUnpack in the seat shader.
     const pal = new Float32Array(15);
@@ -4524,6 +4525,7 @@ export class CrowdLife {
     a.fixation = null;
     if (a.saleExit) a.saleExit.start = -1;
     a.sale = null; a.sip = a.toss = a.spillStart = a.sipDelay = 0;
+    a.seatAppearance = null;
     a.lipY = 0.112; a.lipZ = 0.108; a.skinBody = -1; a.skinGirth = 0; a.coarseHand = false;
     a.fig = -1; a.hands = null; a.simple = false; a.look = this._variant ?? -1;
     for (let s = 0; s < MAX_ACTORS; s++) if (!this._slotUsed[s]) { a.mi = s; this._slotUsed[s] = 1; break; }
