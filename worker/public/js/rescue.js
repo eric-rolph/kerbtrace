@@ -737,10 +737,10 @@ function inFront(v, sy, cy, x, z, wide, gap) {
   return f > 0 && f < 20 && Math.abs(dx * cy - dz * sy) < wide ? Math.max(0, f - gap) : 1e3;
 }
 
-/** Does somebody stand beside it, clear of its flank? Then he is not in front of it, however close: what swings out toward him is seen by reaches(). */
+/** Does somebody stand beside it, clear of its flank and not where the mirror comes at his head? Then he is not in front of it, however close: what swings out toward him is seen by reaches(). */
 function alongside(v, sy, cy, x, z) {
-  const dx = x - v.x, dz = z - v.z, far = Math.abs(dx * cy - dz * sy) - v.spec.W / 2;
-  return far > 0.24 && far < 0.45 && Math.abs(dx * sy + dz * cy) < v.spec.L / 2;
+  const dx = x - v.x, dz = z - v.z, far = Math.abs(dx * cy - dz * sy) - v.spec.W / 2, f = dx * sy + dz * cy, hinge = v.pivots?.[5];
+  return far > 0.24 && far < 0.45 && Math.abs(f) < v.spec.L / 2 && !(hinge && Math.abs(f - hinge[2]) < 0.65);
 }
 
 /** One step of what hangs from the boom tip: a pendulum of length `len` whose upper end moves. C.swX, C.swZ is how far it hangs out. */
@@ -1739,7 +1739,7 @@ void main() {
       if (a >= hw + 0.6) { if (!stands && (waiting || away < -0.02)) return true; continue; }
       if (d < hl) { if (!stands && away < 0.1) return true; continue; }
       if (this._byside(v, c)) { this._aside = true; return true; }
-      if (v.v > 0.4 && a > hw + 0.15) return true; // no way out: still, it brakes
+      if (v.v > 0.4 && (a > hw + 0.15 || (c.x - c.px) * (v.x - c.px) + (c.z - c.pz) * (v.z - c.pz) > 0)) return true; // no way out: still, it brakes, and nobody runs on toward its bumper meanwhile
     }
     return false;
   }
@@ -2949,6 +2949,7 @@ void main() {
         this._sit(c);
         if (this._deep(c) && (v.kind === "rescueTruck" || c.job === J_T4) && (sc.pack || sc.driverDone || sc.driver >= 2 && !(c.job === J_T4 && this.unseenWreck(sc)))) { c.sat = true; return; } // not needed any more: stays on board
         if (this._deep(c) > 1) { if (!this._taken(v, MIDDLE, c)) this._slide(c, MIDDLE); else if (this._stays(v, MIDDLE)) c.sat = true; return; }
+        if (c.at === MIDDLE && !(c.slideT > 0) && v.doors[c.door] < 0.05 && this._taken(v, c.door ^ 1, c) && !this._taken(v, c.door, c)) { this._slide(c, c.door); return; } // over to the door first: out of the middle the legs would swing into whoever still sits on the far side
         if (c.slideT > 0 || !this._turnIs(c, C_OUT)) return;
         if (v.doors[c.door] < 0.92) return;
         if (this._traffic(c)) { c.wait = 0.4; return; } // one more look: something may have come up while the door opened
