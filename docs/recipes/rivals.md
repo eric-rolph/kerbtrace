@@ -101,7 +101,7 @@ Race setting `realRivals`, **off** by default, local races only. Three parts, ke
 
 - **Pace.** He compares every eighth of a lap with his plan and shifts one number, his share of the plan's speeds (0.94 to 1.14). In traffic he does not learn.
 - **Limits.** Above the plan stands a second table, what tyres and brakes hold at the most. He goes beyond it only by mistake.
-- **Mistakes** are wishes: braking seven metres too late, too much speed, throttle too early. Spin, locked wheel or nothing at all: the tyres decide. Not with somebody close ahead or beside him.
+- **Mistakes** are wishes: braking seven metres too late, too much speed, throttle too early. Spin, locked wheel or nothing at all: the tyres decide. Not with somebody close ahead or beside him, and brake lights right ahead end one.
 - **Trouble.** A spin he brakes out, then he turns with full lock, to and fro if need be, and waits for a gap. After 20 s marshals put him back on the road, three times at most; without a wheel he is out.
 - **Still on the old movement along the road:** the pit lane from its entry to its exit, and a car that is out of the race.
 
@@ -135,6 +135,30 @@ Cost of 21 rivals, three runs with other work on the computer, so rather too hig
 
 **Open:** touches are about half of what they were, the target is under 0.1. Nine cars out of 126 on rot-970009 are too many; most lost a wheel at the wall behind a short run-off. Not seen in a browser yet, not with a person in the race. For online races the plan itself (`solvePace`, `ownPlan` through `lapMsOn`) still uses `**` and `Math.hypot`; only the driver is free of them.
 
+### Two circuits that went wrong (1 January 2027, 21 pros, five laps, `race_batch.mjs --real`)
+
+Two championship circuits with hard braking into slow corners and walls or tyre stacks 1 to 8 m behind the edge of the road had 0.55 and 0.28 touches and 6 and 5 of 21 out. Causes, in the order of their weight:
+
+1. One locked front wheel made the driver brake at under half of what the car can do, with the wheel still locked. He arrived 5 to 15 m/s too fast: into the car ahead, or straight on into the stacks, where a wheel came off.
+2. Racecraft retired both cars of a hard contact by closing speed, though the kernel had hardly damaged them. On the full physics only the kernel decides now.
+3. Attackers braked late before they were clear of the car ahead, and pulled out too late for a car that needs a second and a half to get across.
+4. Mistakes were on top of the very limit, and went on with brake lights ahead.
+5. In bends the gap was measured along the middle of the road (see the traps).
+
+| Circuit | Seeds | Touches a car and lap | Passes | Out by accident |
+|---|---|---|---|---|
+| f0f95adddfa49ade | 1, 2, 3, 4 | 0.25, 0.21, 0.19, 0.24 (before, seed 1: 0.55) | 0.34 to 0.52 | nobody (before 6) |
+| a9f3406a62806832 | 1, 2 | 0.20, 0.10 (before, seed 1: 0.28) | 0.86, 0.36 | nobody (before 5) |
+| ff39b61f49354c8d | 1, 2, 3 | 0.12, 0.11, 0.21 | 0.35 to 0.54 | nobody |
+| 28cfb7857db57929 | 1 | 0.15 | 0.53 | nobody |
+| rot-970009 | 1 | 0.14 | 0.52 | nobody |
+| rot-916940 | 1 | 0.15 (0.44 before cause 5 was mended) | 0.42 | nobody |
+| f0f95adddfa49ade, rain | 6 | 0.00 | 0.02 | nobody |
+
+Up to two more a race were out with a breakdown. Almost any change of the code, however small, moves a single race by 0.1 touches or more: judge by several seeds. Easing the brake after the first lift already, and not only when the wheel stands again, looked harmless on two circuits and gave 0.46 touches on a third.
+
+**Open:** f0f95adddfa49ade stays a little above 0.2. In the rain nobody passes. A car with a bent front wheel still drives the plan of a healthy one and locks that wheel in every corner. On his own a pro now lets the brake go in 0.68 s, just outside the people's range (0.70 to 2.20 s).
+
 ### Larger grids on the old movement (1 January 2027, rot-916939, five laps, one race each)
 
 | Rivals | Level | Passes a car and lap | Company | Touches a car and lap | Length at the flag |
@@ -151,7 +175,7 @@ Nobody got stuck, also with two stops each and shared pit boxes (rot-970009, eig
 - **He may brake only when he has reached the plan.** Following the slope of the plan from afar makes him brake early and softly, costs 2 % of a lap and looks like nobody's braking.
 - **Full throttle on a straight needs no feeling.** Feeding the throttle in by grip belongs to the corner. Done everywhere it cost three seconds a lap in traffic, after every lift.
 - **Look at brake lights, not only at speeds.** A speed limit behind the car ahead comes too late for a driver with a reaction time. Deceleration, closing speed and gap together brought the touches down by half.
-- **One standing wheel is not a locked axle.** The unloaded inside wheel stops early; a driver who lets the brake go for it runs off.
+- **One standing wheel is not a locked axle.** The unloaded inside wheel stops early; a driver who halves the brake for it and keeps it there runs off, for the wheel stays locked and does not steer. Off the brake for a moment, then a little less of it: that gets him round.
 - Much too fast for a bend: first slower, then round. But only when the bend asks for it. The same rule behind a slow car sends him straight on into the grass.
 - The tables of `car-data.js` are for a flat road. On circuits of version 3 the cars corner with up to 1.2 times as much, in the rain with no more than the table.
 - Mistakes are believable when they come from a wish that is too much (too late, too fast, too early on the throttle), not from a dice roll that moves the car.
@@ -166,4 +190,5 @@ Nobody got stuck, also with two stops each and shared pit boxes (rot-970009, eig
 - Who starts, who breaks down and who is classified is in `entries.js`; its odds are estimates.
 - A kernel car cannot be given a speed. `rival-field.js` pushes it, half above and half below the centre of mass: one push at the height of its place dips the nose and the car hops a quarter of a metre.
 - Floating-point sums in `ai-race.js`: `a * b * c` is not `a * (b * c)`. To show that a switched-off path changes nothing, compare `race_batch.mjs --json` to the last digit.
-- On the full physics the rivals mark the road themselves (`carsMarkRoad`). The page must not rub it in a second time with `roadPass`.
+- On the full physics the kernel could mark the road itself (`carsMarkRoad`); it is off, for the page reports where the rivals drive with `roadPass`, and a replay needs that list. Never both.
+- Distance along the road is not distance between cars. On the inside of a hairpin six metres of road are four and a half: a queue behind a yellow flag nudged itself all the way round.
