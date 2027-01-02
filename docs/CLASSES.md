@@ -14,7 +14,7 @@ All cars alike, sealed, light, little power, no aids. The racing comes from slip
 | In the cockpit | bucket seat, six belts, wheel with a quick release, mirror across the cage, camera on the right of the cage, crash recorder flat on the tunnel, box for ballast or the cooling suit where the passenger sat, fire extinguisher, two main switches (one can be reached from outside) | S |
 | Length, width, height, wheelbase | 3.915, 1.735, 1.24, 2.310 m | S (not the height) |
 | Track | 1.495 m in front, 1.505 m behind | S |
-| Weight with driver, without fuel | at least 1,123 kg (2,475 lb), 52 % in front | S, E |
+| Weight with driver, fuel and ballast | at least 1,123 kg (2,475 lb), ours 1,140 kg, 52 % in front | S, E |
 | Ride height | at least 102 mm between the axles on slicks | S |
 | Refuelling | none while a session runs | S |
 | Engine | four in line, 2.0 l, in front; 135 kW at 7,000, 205 Nm at 4,000; limit 7,500 rpm | S (power, limit), E |

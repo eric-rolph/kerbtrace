@@ -667,6 +667,7 @@ class Vehicle {
     }
     for (let k = 0; k < 4; k++) this.poseDoor(k);
     if (S.crane) this._skinCrane();
+    if (S.cockpit) { this._hand(9, S.cockpit.wheel, this.helm ?? 0); this._hand(10, S.cockpit.lever, this.pull ?? 0); }
     const c = this.mesh.boundingSphere.center;
     c.x = this.x; c.y = this.y + S.H / 2; c.z = this.z;
   }
@@ -682,6 +683,12 @@ class Vehicle {
   /** out = parent, turned about pivot p by the angles in A[0..2] and moved by A[3..5]. */
   _joint(out, parent, p) { out.multiplyMatrices(parent, turn(this.dir._m0, p)); }
 
+  /** Steering wheel (turns about its column) and lever (about its foot, forwards) of a car of the classes. */
+  _hand(k, at, angle) {
+    const B = this.bones[k]; if (!B) return; B.matrixWorld.copy(this.body); if (!at || !angle) return;
+    const c = Math.cos(at[3] ?? 0), s = Math.sin(at[3] ?? 0), T = this.dir.T, m = (this._m2 ??= new T.Matrix4()), v = (this._v2 ??= new T.Vector3());
+    B.matrixWorld.multiply(m.makeTranslation(at[0], at[1], at[2])).multiply(k === 9 ? m.makeRotationAxis(v.set(0, -s, c), angle) : m.makeRotationX(angle)).multiply(m.makeTranslation(-at[0], -at[1], -at[2]));
+  }
   _skinCrane() {
     const C = this.crane, B = this.bones, K = this.spec.crane, pv = this.pivots, tip = K.tip, m = this.dir._m0;
     // outriggers: out on their beam, then the foot down to the ground

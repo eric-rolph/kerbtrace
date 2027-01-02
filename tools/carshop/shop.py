@@ -241,10 +241,11 @@ def _sky(V, N, G, lo, h, D, far):
     return out
 class Car:
     """Collects parts: a mesh, its paint by name, the bone it hangs on. small: left out from some way off. see: whether it keeps light from others."""
-    def __init__(s): s.parts = []
+    def __init__(s): s.parts = []; s.on = 0 # s.on: the bone of everything that names none (9 steering wheel, 10 lever of the gearbox)
     def add(s, m, paint, bone=0, small=False, see=True, lr=False):
+        if len(m) and not np.isfinite(m.V).all(): raise ValueError('a part without a place: ' + paint)
         for q in ([m, m.mirror()] if lr else [m]):
-            if len(q): s.parts.append((q.tidy(), paint, bone, small, see))
+            if len(q): s.parts.append((q.tidy(), paint, bone or s.on, small, see))
         return s
     def count(s):
         c = {}

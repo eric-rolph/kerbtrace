@@ -1,12 +1,12 @@
-	// The roadster cup (docs/CLASSES.md): 1158 kg with its
-	// driver and 35 kg of fuel (1123 kg without fuel at least [S]), 135 kW, six
+	// The roadster cup (docs/CLASSES.md): 1140 kg with its
+	// driver and fuel (1123 kg at the least, all included [S]), 135 kW, six
 	// gears, slicks 215/610 R17, hardly any downforce, no aids. S: from a public
 	// homologation sheet or specification, E: our estimate.
 	[SIM_CAR_ROADSTER] = {
 	.half_extent_x = 0.8675f,
 	.half_extent_y = 0.50f,
 	.half_extent_z = 1.9575f,
-	.mass = 1158.0f,
+	.mass = 1140.0f,
 
 	// Force over speed squared (N s²/m²): a drag area of 0.66 m², a lift area of 0.10 m² [E].
 	.drag_coef = 0.400f,
@@ -48,11 +48,11 @@
 	.toe_in_front = -8.7266462e-4f,
 	.toe_in_rear = 2.2689280e-3f,
 	.toe_bump_gain_rear = 0.045f,
-	// 1038 kg of sprung mass, 52 % on the front: 2648 N a wheel in front, 2443 N behind.
-	.settle_comp_front = 0.057565f,
-	.settle_comp_rear = 0.074030f,
-	.ride_front = 0.543435f,
-	.ride_rear = 0.527931f,
+	// 1020 kg of sprung mass, 52 % on the front: 2602 N a wheel in front, 2400 N behind.
+	.settle_comp_front = 0.056565f,
+	.settle_comp_rear = 0.072730f,
+	.ride_front = 0.544430f,
+	.ride_rear = 0.529230f,
 	.com_height = 0.470f,
 	.camber_thrust = 0.10f,
 
@@ -63,7 +63,7 @@
 	.brush_cp = 6.1e6f,
 	.brush_a0 = 0.074f,
 	.brush_fz0 = 2800.0f,
-	.brush_mu_s = 1.545f,
+	.brush_mu_s = 1.575f,
 	.mu_front = 1.025f,
 	.mu_rear = 1.000f,
 	.stiff_front = 1.00f,
@@ -159,7 +159,7 @@
 	.ffb_scrub_radius = 0.010f,
 	.ffb_steering_ratio = 13.5f,
 
-	.box_mass = 658.0f,
+	.box_mass = 640.0f,
 	.box_y = -0.314f,
 	.parts = {
 		{ 170.0f, { 0.0f, -0.32f, 0.70f } },  // engine behind the front axle

@@ -31,6 +31,10 @@ int32_t car2_control( const Vehicle* v, uint32_t which )
 	{
 		return v->bias;
 	}
+	if ( which == SIM_CTL_ABS || which == SIM_CTL_TC )
+	{
+		return v->aid[which - SIM_CTL_ABS];
+	}
 	return which > 0u && which < SIM_CTL_COUNT ? v->ctl[which] : 0;
 }
 
@@ -54,6 +58,23 @@ void car2_command( Vehicle* v, uint32_t flags )
 		return; // held, or nothing asked
 	}
 	uint32_t which = ( field & SIM_FLAG_CTL_WHICH ) >> SIM_FLAG_CTL_SHIFT;
+	if ( v->car != SIM_CAR_FORMULA )
+	{
+		// Of the other cars only those with aids let their driver change something: brake balance and the two aids.
+		if ( !vehicle_has_aids( v ) || ( which != SIM_CTL_BRAKE_BALANCE && which != SIM_CTL_ABS && which != SIM_CTL_TC ) )
+		{
+			return;
+		}
+		if ( which != SIM_CTL_BRAKE_BALANCE )
+		{
+			int32_t step = v->aid[which - SIM_CTL_ABS] + ( ( field & SIM_FLAG_CTL_DOWN ) != 0u ? -1 : 1 );
+			if ( step >= -7 && step <= 5 )
+			{
+				v->aid[which - SIM_CTL_ABS] = (int8_t)step;
+			}
+			return;
+		}
+	}
 	if ( which == 0u || which >= SIM_CTL_COUNT )
 	{
 		return;
@@ -104,6 +125,7 @@ void car2_reset( Vehicle* v )
 	{
 		v->ctl[which] = 0;
 	}
+	v->aid[0] = v->aid[1] = 0;
 	v->car2_ramp = 0.0f;
 	v->car2_charge = 0.0f;
 	v->car2_clip = 0.0f;
@@ -119,6 +141,8 @@ void car2_rejoin( Vehicle* v, const Vehicle* before )
 	{
 		v->ctl[which] = before->ctl[which];
 	}
+	v->aid[0] = before->aid[0];
+	v->aid[1] = before->aid[1];
 	// The reset cleared the last tick's flags. A command the driver is still
 	// holding must not count as a new one. Only where commands are read at
 	// all: version 1 and 2 tracks keep their reset as it is.
@@ -135,7 +159,8 @@ uint64_t car2_hash( uint64_t h, const Vehicle* v )
 	{
 		block[which] = (int8_t)car2_control( v, which );
 	}
-	return gen3_fnv( h, block, sizeof( block ) );
+	h = gen3_fnv( h, block, sizeof( block ) );
+	return v->car != SIM_CAR_FORMULA ? gen3_fnv( h, v->aid, sizeof( v->aid ) ) : h;
 }
 
 void car2_diff( const Vehicle* v, float* preload, float* power_lock, float* coast_lock )

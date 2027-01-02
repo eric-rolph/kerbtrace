@@ -167,6 +167,7 @@ typedef struct VehicleTuning
 	float clutch_min;		 // launch floor of the clutch torque factor [0..1]
 	float creep_throttle;	 // minimum effective throttle in the slip zone (idle creep)
 	float limiter_omega;	 // nominal redline (7500 rpm, rad/s)
+	float rev_soft, rev_hard; // where the limiter begins and ends (rpm), 0: 7350 and 7550
 	float overrev_omega;	 // downshift protection ceiling (7800 rpm, rad/s)
 	float eb_torque_idle;	 // engine braking at idle (Nm, negative)
 	float eb_torque_red;	 // engine braking at redline (Nm, negative)
@@ -426,6 +427,7 @@ static const VehicleTuning kCars[SIM_CAR_COUNT] = {
 	.gears = 8,
 	},
 #include "car_roadster.inc"
+#include "car_gt.inc"
 };
 
 // The table of the car that is being worked on. Whoever works on a Vehicle
@@ -439,6 +441,12 @@ static float sAid( float slip, float aim )
 {
 	float u = b3ClampFloat( ( slip - 0.80f * aim ) / ( 0.55f * aim ), 0.0f, 1.0f );
 	return 1.0f - 0.94f * u * u * ( 3.0f - 2.0f * u );
+}
+
+// A step up takes a fourteenth off the slip an aid lets through, a step down adds as much; seven down is off.
+static float sAidAim( float aim, int8_t step )
+{
+	return step <= -7 ? 0.0f : aim * ( 1.0f - 0.07f * (float)step );
 }
 
 static void sCar( const Vehicle* v )
@@ -729,6 +737,34 @@ void vehicle_reset( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw )
 	v->draft_drag_scale = 1.0f;
 	v->draft_front_aero_scale = 1.0f;
 	v->in_pit_lane = 0;
+}
+
+int vehicle_has_aids( const Vehicle* v )
+{
+	sCar( v );
+	return kTuning.abs_slip > 0.0f || kTuning.tc_slip > 0.0f;
+}
+
+int vehicle_roll( Vehicle* v, float speed )
+{
+	sCar( v );
+	const b3Vec3 fwd = b3RotateVector( b3Body_GetRotation( v->chassis ), ( b3Vec3 ){ 0.0f, 0.0f, 1.0f } );
+	b3Body_SetLinearVelocity( v->chassis, b3MulSV( speed, fwd ) );
+	const float spin = speed / kTuning.wheel_radius;
+	for ( int i = 0; i < SIM_WHEEL_COUNT; ++i )
+	{
+		v->wheels[i].omega = spin;
+	}
+	// The lowest gear that leaves the engine below three quarters of its limit.
+	int gear = 1;
+	while ( gear < kTuning.gears && spin * kTuning.gear_ratios[gear] > 0.75f * kTuning.limiter_omega )
+	{
+		++gear;
+	}
+	v->gear = v->shift_target = gear;
+	v->shift_ticks = 0;
+	v->engine_omega = b3MaxFloat( kTuning.idle_omega, spin * kTuning.gear_ratios[gear] );
+	return gear;
 }
 
 // A driver on the grid holds the engine at its launch revs with the clutch in.
@@ -2368,8 +2404,9 @@ static void sDrivetrainAndRearSpin( Vehicle* v, int handbrake, float throttle, f
 
 	// Smooth soft-cut rev limiter over 7350..7550 RPM.
 	float rpm_now = v->engine_omega * W_TO_RPM;
-	float rev_cut = 1.0f - sSmoothstep( 7350.0f, 7550.0f, rpm_now );
-	const float soft_ceil_omega = 7550.0f / W_TO_RPM;
+	const float rev_lo = kTuning.rev_soft > 0.0f ? kTuning.rev_soft : 7350.0f, rev_hi = kTuning.rev_soft > 0.0f ? kTuning.rev_hard : 7550.0f;
+	float rev_cut = 1.0f - sSmoothstep( rev_lo, rev_hi, rpm_now );
+	const float soft_ceil_omega = rev_hi / W_TO_RPM;
 
 	if ( v->shift_ticks > 0 || handbrake || both_rear_off )
 	{
@@ -2507,9 +2544,10 @@ static void sDrivetrainAndRearSpin( Vehicle* v, int handbrake, float throttle, f
 		// Track version 3: the motor as a generator on the crank.
 		car2_crank( v, beta, th_eff, rev_cut * sGearTorque( v, rpm_now ) * eng_scale, omega, eb_keep, dt, &t_comb, &t_eb );
 	}
-	if ( t->tc_slip > 0.0f && v_fwd > 2.5f )
+	const float tc_aim = sAidAim( t->tc_slip, v->aid[1] );
+	if ( tc_aim > 0.0f && v_fwd > 2.5f )
 	{
-		t_comb *= sAid( b3MaxFloat( v->wheels[2].sigma_x_rel, v->wheels[3].sigma_x_rel ), t->tc_slip );
+		t_comb *= sAid( b3MaxFloat( v->wheels[2].sigma_x_rel, v->wheels[3].sigma_x_rel ), tc_aim );
 	}
 	float t_eng = t_comb + t_eb;
 
@@ -2818,6 +2856,7 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 		front_brake *= TYRE2_BRAKE;
 		rear_brake *= TYRE2_BRAKE;
 	}
+	const float abs_aim = sAidAim( t->abs_slip, v->aid[0] );
 	int static_hold = ( brake > 0.1f && chassis_speed < 0.15f && throttle <= 0.05f );
 	if ( ( features & SIM_FEATURE_CAR2 ) != 0u )
 	{
@@ -3552,9 +3591,9 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 				continue;
 			}
 			float brk_hyd = v->brake_pressure * front_brake * vehicle_brake_pad_bite( w->t_brake );
-			if ( t->abs_slip > 0.0f && v_fwd > 2.5f )
+			if ( abs_aim > 0.0f && v_fwd > 2.5f )
 			{
-				brk_hyd *= sAid( -w->sigma_x_rel, t->abs_slip );
+				brk_hyd *= sAid( -w->sigma_x_rel, abs_aim );
 			}
 			vehicle_brake_thermal( w, brk_hyd, w->omega, chassis_speed, sub_dt );
 			float brake_trq = brk_hyd + rr_trq_k[i];
@@ -3593,9 +3632,9 @@ void vehicle_update( b3WorldId world, Vehicle* v, const Road* road, float steer,
 			const WheelRuntime* wr = &v->wheels[2 + r_i];
 			brk_rear[r_i] =
 				b3MinFloat( v->brake_pressure * rear_brake, hold ) * vehicle_brake_pad_bite( wr->t_brake );
-			if ( t->abs_slip > 0.0f && v_fwd > 2.5f )
+			if ( abs_aim > 0.0f && v_fwd > 2.5f )
 			{
-				brk_rear[r_i] *= sAid( -wr->sigma_x_rel, 0.85f * t->abs_slip ); // the rear a little earlier: it keeps the car straight
+				brk_rear[r_i] *= sAid( -wr->sigma_x_rel, 0.85f * abs_aim ); // the rear a little earlier: it keeps the car straight
 			}
 		}
 		float motor_brake = vehicle_recover_rear_brake( v, handbrake, brk_rear, sub_dt );

@@ -7,7 +7,8 @@ import { flatOval } from "./car_table.mjs";
 
 const HZ = 400, G = 9.81, car = Number(process.argv[2] ?? 1), at = process.argv.indexOf("--wasm");
 const module = new WebAssembly.Module(readFileSync(at > 0 ? process.argv[at + 1] : new URL("../physics/out/sim.wasm", import.meta.url))), oval = flatOval();
-const TARGET = { 1: { mass: 1130, front: 0.52, limit: 7500, gears: 6, top: [215, 232], t100: [5.6, 7.2], stop100: [31, 37], g: { 15: [1.15, 1.35], 25: [1.20, 1.38], 40: [1.22, 1.42] } } }[car];
+const GT = (mass, front, limit) => ({ mass, front, limit, gears: 6, top: [272, 292], t100: [2.9, 4.0], stop100: [25, 33], g: { 15: [1.40, 1.65], 25: [1.48, 1.75], 40: [1.65, 1.95], 60: [1.95, 2.45] } });
+const TARGET = { 2: GT(1395, 0.40, 9200), 3: GT(1395, 0.43, 7500), 4: GT(1390, 0.42, 8500), 5: GT(1420, 0.49, 7600), 6: GT(1405, 0.42, 8200), 7: GT(1410, 0.49, 7200), 8: GT(1415, 0.49, 7200), 1: { mass: 1140, front: 0.52, limit: 7500, gears: 6, top: [215, 232], t100: [5.6, 7.2], stop100: [31, 37], g: { 15: [1.15, 1.35], 25: [1.20, 1.38], 40: [1.22, 1.42] } } }[car];
 const axis = (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535);
 
 async function fresh(speed = 0) {

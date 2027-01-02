@@ -143,6 +143,13 @@ enum
 {
 	SIM_CAR_FORMULA = 0, // the single-seater
 	SIM_CAR_ROADSTER,	 // the roadster cup: all alike (docs/CLASSES.md)
+	SIM_CAR_FALKEN,		 // the GT class: seven cars, tools/gt_tables.py
+	SIM_CAR_LUPO,
+	SIM_CAR_TORO,
+	SIM_CAR_BISON,
+	SIM_CAR_LANCE,
+	SIM_CAR_SABRE,
+	SIM_CAR_ISEN,
 	SIM_CAR_COUNT
 };
 
@@ -218,6 +225,7 @@ typedef struct Vehicle
 	// on reset. Brake balance lives in `bias`, so ctl[1] is unused.
 	uint32_t features;
 	int8_t ctl[SIM_CTL_COUNT];
+	int8_t aid[2]; // steps of lock and traction control away from stock (SIM_CTL_ABS, SIM_CTL_TC), cars that have them
 	// Package 2 (car2.c), on tracks with SIM_FEATURE_CAR2 only. Like the engine
 	// and the store they follow from the inputs and are not hashed themselves.
 	float car2_ramp;   // share of the deployment map let in, 0..1
@@ -306,6 +314,8 @@ void vehicle_reset( b3WorldId world, Vehicle* v, b3Vec3 pos, float yaw );
 
 // Place the hubs for the first snapshot after a recovery, before any solver tick.
 void vehicle_grid_revs( Vehicle* v );
+int vehicle_has_aids( const Vehicle* v ); // whether its driver may change lock and traction control
+int vehicle_roll( Vehicle* v, float speed ); // already rolling ahead at this speed; returns the gear
 void vehicle_seed_wheel_centers( Vehicle* v );
 
 // ABI 1.7 (AI Race pit stop): clear mechanical/aero/wheel damage & fit new, warm slicks.

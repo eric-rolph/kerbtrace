@@ -65,6 +65,9 @@ extern "C" {
 #define SIM_CTL_RECOVERY 6u		   // -3..3 how hard the motor holds the car back off the throttle (SIM_FEATURE_CAR2)
 #define SIM_CTL_DEPLOY 7u		   // -2..2 how much of the deployment map is asked for (SIM_FEATURE_CAR2)
 #define SIM_CTL_COUNT 8u
+// Only for cars with these aids (the GT class). 0 is the stock step 7 of 12, +5 the step that helps most, -7 off.
+#define SIM_CTL_ABS 8u
+#define SIM_CTL_TC 9u
 
 // ---------------------------------------------------------------------------
 // SimStateV1 (CONTRACTS §1.2) — packed little-endian, fixed offsets, 200 bytes
@@ -434,6 +437,9 @@ float sim_drs_open( void );
 // vehicle.h, docs/CLASSES.md). Before the first tick; the car then stands on the
 // grid as after sim_reset(). Returns 1 on success.
 int32_t sim_set_car( uint32_t model );
+// Lets the chosen car roll ahead at `speed` (m/s, 0 to 120) from where it stands: body, wheels, gear and engine
+// together, as a formation lap hands it over. After sim_set_grid_pose, before its next step. Returns the gear, 0 if refused.
+int32_t sim_set_rolling( float speed );
 uint32_t sim_car( void );
 
 // ABI 1.10: signed setup detents. Only before the first tick, after reset/grid placement.
