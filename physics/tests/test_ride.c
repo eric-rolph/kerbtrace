@@ -241,7 +241,7 @@ static int load_road( const Shape* h, uint32_t features )
 	{
 		// road.c raises teeth where the road bends hard. Here the straight has
 		// them: a kerb is met at every speed, not only at the speed of a hairpin.
-		Road* r = &g_sim.track.road;
+		Road* r = &g_track.road;
 		for ( uint32_t i = 0; i < n; ++i )
 		{
 			double x = i * step - ENDS;

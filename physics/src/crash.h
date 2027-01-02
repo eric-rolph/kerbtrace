@@ -97,7 +97,7 @@ typedef struct CrashWorld
 	CrushContact contacts[SIM_MAX_CRUSH];
 	CrushPulse pulses[SIM_MAX_PULSES];
 
-	SimMovedObject moved[SIM_MAX_WORLD_COLLIDERS];
+	SimMovedObject* moved; // the owner's, one for each movable
 	uint32_t moved_count;
 } CrashWorld;
 
