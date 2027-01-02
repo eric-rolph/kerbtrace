@@ -11671,6 +11671,7 @@ export class CrowdLife {
     r.panicIntensity = intensity;
     r.glad = this.joy; r.gladRadius = GLAD_R; r.gladX = this._clapX; r.gladZ = this._clapZ;
     r.mourn = this._mourn; r.mournRadius = this._mournR; r.mournPos = this._mournAt;
+    r.concernAge = Math.max(this._inc.hurt ? this._inc.hurtT : 0, this._quiet.on ? this._quiet.t : 0);
     r.lossAge = this._inc.hurt > 1 ? Math.max(0, this._time - this._inc.lossAt) : 0;
     r.lossX = this._inc.lossX; r.lossZ = this._inc.lossZ;
     r.wavePhase = this._wavePhase;

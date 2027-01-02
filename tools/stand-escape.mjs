@@ -17,7 +17,7 @@ function texture(gl, program, name, unit) {
 
 // Compare two otherwise identical renders at the very same time.
 // Silence can begin well before a public loss is confirmed.
-function observe(stand, count) {
+function observe(stand, count, items) {
   stand.uniform("uCrowdMourn", 0, 0, 250, 1.5);
   stand.uniform("uCrowdWatch", 0, .45, 0, .8);
   const at = (age, loss) => {
@@ -38,7 +38,48 @@ function observe(stand, count) {
     }
     changed.push(n);
   }
-  return { count, changed, hands: hands.size, heads: heads.size };
+  // Seat 0 faces seat 1 and so on. Leave the last sixteen unpaired.
+  const bits = [], look = [], crowd = [];
+  for (let i = 0; i < count; ++i) {
+    const r = items[i].rec;
+    const pair = ((1 + (i >> 1)) * .4298) % 1;
+    bits.push(r[4], pair, r[6] | (i % 2 ? 65536 : 0), r[7]);
+    look.push(0, i < count - 16 ? 1 << 18 : 0, 0, 0);
+    crowd.push(0, 0, 0, 0);
+  }
+  stand.set("iB", bits);
+  function exchanges(loss) {
+    const met = new Set(), first = new Map();
+    let alone = 0, late = 0, peak = 0;
+    for (let step = 0; step < 144; ++step) {
+      const age = step * .5;
+      stand.uniform("uCrowdConcern", loss ? 79 + age : age);
+      stand.set("iE", crowd); const a = at(age, loss ? age : 0);
+      stand.set("iE", look); const b = at(age, loss ? age : 0);
+      let n = 0;
+      for (let i = 0; i < count; i++) {
+        const k = i * 4;
+        if (Math.abs(a[k] - b[k]) < .12) continue;
+        if (i >= count - 16) ++alone;
+        if (age > 68) ++late;
+        if (!first.has(i)) first.set(i, age);
+        if (i % 2 === 0 && Math.abs(a[k + 4] - b[k + 4]) >= .12 && b[k] < -.62 && b[k + 4] > .62) {
+          met.add(i);
+          n++;
+        }
+      }
+      peak = Math.max(peak, n);
+    }
+    let left = 0, right = 0;
+    for (const i of met) {
+      const gap = first.get(i + 1) - first.get(i);
+      if (gap > 0) left++;
+      if (gap < 0) right++;
+    }
+    return { met: met.size, left, right, alone, late, peak };
+  }
+  return { count, changed, hands: hands.size, heads: heads.size,
+    before: exchanges(false), later: exchanges(true) };
 }
 
 export function readRows(gl, probe, source, mode, fps, old = false, news = false) {
@@ -76,7 +117,7 @@ export function readRows(gl, probe, source, mode, fps, old = false, news = false
   if (news) {
     upload(page.image);
     gl.uniform1i(active, 0);
-    return observe(stand, count);
+    return observe(stand, count, items);
   }
   let prev = null, top = 0, first = 10, gap = Infinity, distance = 0, gone = 0, last = 0;
   const c = { x: -9, y: 2, z: 6.8, w: 0 }, circles = [c];

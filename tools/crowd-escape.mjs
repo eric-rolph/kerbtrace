@@ -221,6 +221,11 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
     assert(changed[0] === 0 && changed[1] > 0 && changed[2] > changed[1], "news travels through a row");
     assert(hands > 0 && hands < heads && heads < count, "some look away, fewer cover their mouths");
     assert(changed[4] < changed[3] && changed[6] === 0, "one reaction settles without a loop");
+    for (const q of [report.news.before, report.news.later]) {
+      assert(q.met >= 2 && q.met < count / 3 && q.peak < q.met, "exchange looks at different times");
+      assert(q.left && q.right && q.left + q.right > q.met / 2, "both sides can initiate, the other answers");
+      assert(!q.alone && !q.late, "no invented partner or repeating exchange");
+    }
     for (const r of report.camps) {
       assert(r.first > .12 && r.first < .55 && r.distance > 1.6, "notice, plant and move away");
       assert(r.peak < 3.85 && r.last < .005, "turning car and moving circles cannot fling campers");
