@@ -258,7 +258,7 @@ class Hurt extends Walker {
 }
 class Helper extends Walker {
   constructor(i) { super(ID_HELP + i); this.i = i; }
-  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.entering = this.yieldTo = null; this.trailing = this.refuge = this.bench = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.caseTime = 0; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
+  clear() { super.clear(); this.on = false; this.h = null; this.job = 0; this.phase = GO; this.t = 0; this.k = 0; this.kx = this.kz = 0; this.sx = this.sz = 0; this.act = ""; this.mode = 0; this.mate = null; this.u = 0; this.from = 0; this.service = false; this.lent = null; this.no = 0; this.fetch = false; this.bag = -1; this.slide = 0; this.settled = 0; this.omega = this.vx = this.vz = 0; this.edge = this.relieve = this.scout = this.retarget = false; this.phone = this.panel = this.seat = this.rowDuty = this.station = this.entering = this.yieldTo = null; this.trailing = this.refuge = this.bench = this.aside = false; this.noPhone = this.briefed = false; this.reserve = false; this.helped = this.stepUp = false; this.caseTime = 0; this.thinkAt = 0; this.pause = null; this.hold = this.bank = this.alternate = this.pauseUntil = 0; }
 }
 
 const _q = [0, 0], _way = new Float64Array(28), _cost = new Float64Array(WAYS);
@@ -919,6 +919,10 @@ export class Casualties {
     // Do not spend the pre-impact fraction of the frame falling.
     if (h.elapsed > 0) { dt = Math.max(0, dt - h.elapsed); h.elapsed = 0; }
     this._exposure(h, dt);
+    // Dispatch runs only a few times a second. Check each step
+    // before either helper moves or claims work for this frame.
+    if (h.team === 1 && h.row && !h.unsafe && h.row.head !== h.row.foot && h.who[AID])
+      this._handover(h, h.who[MEDIC]);
     h.a.press *= Math.exp(-28 * dt);
     if (h.a.press < .0001) h.a.press = 0;
     h.t += dt; h.age += dt;
@@ -1631,6 +1635,13 @@ export class Casualties {
     if (h.row) {
       if (!medic || !medic.a || Math.abs(medic.a.y - first.a.y) > .68 ||
           Math.hypot(medic.a.x - first.a.x, medic.a.z - first.a.z) > (working ? 1.02 : 1.75)) return;
+      const cross = working && first.seat && first.k > .92 && medic.rowDuty === "medic" &&
+        h.row.head !== h.row.foot && (h.row.head - h.row.x) * h.row.feet < 0;
+      // Finish the stairs and come round the head before sending
+      // the neighbour away. Straight-line distance includes people
+      // still on the next step in an aisle.
+      if (cross && (Math.abs(medic.a.y - first.a.y) > .02 ||
+          Math.hypot(medic.gx - medic.a.x, medic.gz - medic.a.z) > .76)) return;
       // At a bench only one side is accessible. Leave the last step
       // open until the bystander has risen and moved out of the way.
       // Everyone behind the first clinician on that stair waits too.
@@ -1642,6 +1653,13 @@ export class Casualties {
       }
       this._standBack(first);
       first.stepUp = working && first.k > .92;
+      if (cross && Math.hypot(first.gx - first.kx, first.gz - first.kz) < .93) {
+        // Move onto the hip-side boot as we rise. This leaves the
+        // place at the shoulder free while the second boot comes up.
+        first.aside = true;
+        first.sx = first.kx + (first.gx - first.kx) * .847;
+        first.sz = first.kz + (first.gz - first.kz) * .847;
+      }
       first.mode = 7;
       return;
     }
@@ -2037,7 +2055,7 @@ export class Casualties {
       if (h.row && h.who[AID] && h.row.head === h.row.foot) {
         const leading = (h.row.foot - h.row.x) * h.row.feet > 0 ? N : h.who[BEARER];
         this._handover(h, leading);
-      } else if (clear || near(M, 3.2)) this._handover(h, M);
+      } else if (!h.row && (clear || near(M, 3.2))) this._handover(h, M);
       const assist = h.who[HOLD];
       if (assist && (clear || (h.row ?
           near(M, 6.3) || near(N, 5.1) || near(h.who[BEARER], 4.6) : near(N, 3.2)))) this._standBack(assist);
@@ -2768,6 +2786,19 @@ export class Casualties {
       // The two-hand screen pose also allows a normal gait on the stairs.
       if (w.job === SCREEN && w.panel) { this._does(w, this.acts.SCREEN); return; }
       if (h.row && h.over && w.rowDuty === "medic" && w.bag >= 0) { this._withBag(w, dt); return; }
+      if (w.rowWait > 0 && w.seat?.sitting && w.bench && !w.refuge) {
+        // Take the weight on the balls of the feet. A fully upright
+        // pose would straighten both knees against the lifting pan.
+        const crouch = ease(w.rowWait / .31);
+        w.P.set(LEADS);
+        w.P[SB] = .28 + .29 * crouch;
+        w.P[BOB] = .066 * ease((w.rowWait - .42) / .31);
+        w.P[HL] = w.P[HR] = .55 * crouch;
+        w.P[KL] = w.P[KR] = .91 * crouch;
+        w.P[HP] = .25;
+        this._show(w, dt, 6);
+        return;
+      }
       if (a.moving && !free) { a.own = false; w.own = false; this.crowd._setAct(a, a.speed > 2.4 ? this.acts.RUN : this.acts.WALK); }
       else if (w.rowDuty === "medic" && w.bag >= 0) {
         // Look to the first helper while the last step is occupied.
@@ -2816,7 +2847,7 @@ export class Casualties {
     const e = ease(w.stepUp ? w.k * time / .75 : w.k);
     // Shift to the back foot before bringing one knee forward. At
     // the ends the standing mark is further out than the kneeling one.
-    const back = beside ? ease(t / .47) : 1 - e;
+    const back = w.aside ? ease((t - .17) / .85) : beside ? ease(t / .47) : 1 - e;
     let clear = 0;
     if (beside && w.rowDuty === "medic") clear = SHEET_BACK + .119 * ease(t / .39) - .135 * ease((t - .78) / .46);
     if (beside && w.rowDuty === "head") clear = .052 * back * ease((time - t) / .58);
@@ -2836,19 +2867,21 @@ export class Casualties {
         w.P[SY] += clamp(toward, -.23, .23) * glance;
       }
       const step = ease(t / .3) * (1 - ease((t - .49) / .61));
-      if (beside) {
+      if (beside || w.aside) {
         // Tuck one boot under the hip while the other knee bears
         // weight, then extend against that boot. Avoid asking both
         // heels to pull through at the last instant of the rise.
         a.tread.fixedLift = a.tread.liftingBed = true;
         const swing = ease((t - .082) / .408), stand = ease((t - .49) / .72);
-        const left = w.rowDuty === "medic" ? !w.h.row.bagLeft : w.rowDuty === "foot";
+        const left = w.aside ? (x - w.gx) * Math.cos(a.yaw) - (z - w.gz) * Math.sin(a.yaw) < 0 :
+          w.rowDuty === "medic" ? !w.h.row.bagLeft : w.rowDuty === "foot";
         const g = a.tread;
         const rise = w.rise ??= { start: new Float64Array(10) };
         if (t <= dt + .00001 || !rise.t) {
           rise.x = w.sx - (w.rowDuty === "medic" ? .092 * Math.sin(a.yaw) : 0);
           rise.z = w.sz - (w.rowDuty === "medic" ? .092 * Math.cos(a.yaw) : 0);
           rise.first = left ? 0 : 1;
+          rise.side = w.aside;
           for (let i = 0; i < 2; i++) {
             const j = i * 5;
             rise.start[j] = g.X[i]; rise.start[j + 1] = g.Z[i];
@@ -2997,6 +3030,7 @@ export class Casualties {
     if (kneels) {
       if (h.phase === RISES || h.phase === STAND) { if (w.k > 0) { this._rise(w, dt); if (w.k <= 0) { w.sx = a.x; w.sz = a.z; } return; } P.set(LEADS); this._reachOut(w, h); this._show(w, dt, 6); return; }
       w.k = Math.min(1, w.k + dt / 0.8);
+      if (w.bench && h.row && w.k < .68) a.tread.curb = h.row;
       // Make room for the drape at the shoulder. Ease back onto the
       // heels after letting go and before putting a boot down.
       let clear = 0;

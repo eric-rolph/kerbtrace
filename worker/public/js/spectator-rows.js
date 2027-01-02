@@ -114,7 +114,7 @@ export function rowVolunteer(d, h, job, calling) {
   if (!w) { seat.restore(); C._freeActor(a); return; }
   w.v = 1.12;
   // Allow time to rise before stepping into the row.
-  if (seat.sitting) w.rowWait = .64;
+  if (seat.sitting) w.rowWait = .78;
 }
 
 // Stagger access to a shared stair. While one team descends, another
@@ -396,6 +396,8 @@ export function walkRow(d, w, dt) {
       if (w.entering.open < 1) return false;
     }
   }
+  if (w.bench && !w.refuge && Math.abs(floor(s, w.h.row.i) - a.y) < .025 &&
+      Math.hypot(a.x - w.gx, a.z - w.gz) < .88) a.tread.curb = w.h.row;
   const other = w.yieldTo;
   let wait = false;
   if (other) {
@@ -406,7 +408,11 @@ export function walkRow(d, w, dt) {
     const way = w.rowDuty === "foot" ? r.foot : r.head;
     const opposite = (along(s, other.gx, other.gz) - r.x) * (way - r.x) < 0;
     if (!other.on || other.h !== w.h || other.phase !== 0 || w.h.unsafe) w.yieldTo = null;
-    else wait = !opposite || other.k > .05 ||
+    else if (other.aside && w.bench) {
+      // Follow the departing knee across the row. The first boot
+      // must already be planted before the medic takes that step.
+      wait = other.k > .59 || Math.hypot(a.x - other.a.x, a.z - other.a.z) < .535;
+    } else wait = !opposite || other.k > .05 ||
         Math.hypot(a.x - other.a.x, a.z - other.a.z) < .63;
   }
   // Somebody further down may have stopped to let a spectator get up.
@@ -417,6 +423,13 @@ export function walkRow(d, w, dt) {
       Math.hypot(a.x - p.a.x, a.y - p.a.y, a.z - p.a.z) < .69);
   if (w.rowWait > 0 || wait || behind) {
     w.rowWait = Math.max(0, w.rowWait - dt);
+    if (w.rowWait && w.bench && w.seat?.sitting && !w.refuge) {
+      // Bring the hips forward over the feet before the pan tips up.
+      const shift = .034 + .214 * ease((.78 - w.rowWait) / .43);
+      a.x = w.seat.x - s.fx * shift;
+      a.z = w.seat.z - s.fz * shift;
+      d.space.body(w.id, a.x, a.z, .31);
+    }
     if (a.moving && w.route) w.route.paused = true;
     a.moving = false;
     return false;
@@ -483,7 +496,14 @@ export function walkRow(d, w, dt) {
   }
   if (a.moving) {
     let target = Math.atan2(a.tx - a.x, a.tz - a.z);
-    if (w.panel && !w.panel.returning && route.n === route.points.length) {
+    if (w.bench && (route.n === route.points.length && w.seat || w.yieldTo?.aside)) {
+      // Take the last pace side-on so that neither pair of boots
+      // swings across the patient's head.
+      const near = 1 - ease((Math.hypot(w.gx - a.x, w.gz - a.z) - .105) / .71);
+      target += wrap(w.gyaw - target) * near;
+    } else if (w.aside && !w.refuge) {
+      target = w.gyaw;
+    } else if (w.panel && !w.panel.returning && route.n === route.points.length) {
       // Carry across the body on the last pace, so that the far
       // upright never sweeps a witness in the row behind this one.
       const near = 1 - ease(Math.hypot(a.tx - a.x, a.tz - a.z) / .93);

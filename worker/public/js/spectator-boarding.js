@@ -20,7 +20,7 @@ export function freeRails(w) {
   const a = w.a;
   if (a) {
     a.loadingSteps = false;
-    if (a.tread) { a.tread.pushDoor = 0; a.tread.rise = null; }
+    if (a.tread) { a.tread.pushDoor = 0; a.tread.rise = a.tread.curb = null; }
     if (w.rowDuty && a.tread) a.tread.fixedLift = a.tread.liftingBed = false;
   }
   if (!a?.railGrip) return;

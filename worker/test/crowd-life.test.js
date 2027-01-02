@@ -730,6 +730,8 @@ describe("CrowdLife access to occupied tiers", () => {
       x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz }], 1 / 30);
     const h = C.hurt.find(q => q.on), person = new Person(), helper = new Person();
     let gap = Infinity, last = 0, next = 0, steps = 0, worst = 0, exit = 0, falseAlarm = false;
+    const relief = new Person();
+    let near = Infinity, change = 0, rising = 0, pan = Infinity;
     const up = new Map(), seen = new Set();
     run(cl, ctx, 120, () => {
       if (h.age < 3 && cl._wreck.active) falseAlarm = true;
@@ -747,6 +749,30 @@ describe("CrowdLife access to occupied tiers", () => {
           gap = Math.min(gap, segSeg(r, i, v, 0) - r[i+6] - v[6]);
           support = Math.min(support, Math.min(r[i+1], r[i+4]) - a.y - r[i+6]);
         }
+        if (w.seat?.sitting && !w.seat.calling && w.bench) {
+          // Move the same sprung pan the renderer draws, measuring
+          // both thighs against the lip while the neighbour stands.
+          rising ||= C.time;
+          const t = Math.min(1, Math.max(0, (C.time - rising - .48) / .58));
+          const angle = 1.42 * t * t * (3 - 2 * t), c = Math.cos(angle), b = Math.sin(angle);
+          if (t < 1) for (const i of [70, 91]) for (let k = 0; k <= 8; k++) {
+            const u = k / 8, x = r[i] * (1-u) + r[i+3] * u - s.ox;
+            const y = r[i+1] * (1-u) + r[i+4] * u - w.seat.y - .435;
+            const z = r[i+2] * (1-u) + r[i+5] * u - s.oz;
+            const side = x * s.rx + z * s.rz - w.seat.along;
+            const fore = (w.seat.level + .56) * s.stepD + .44 - x * s.fx - z * s.fz;
+            const d = y * b + fore * c, e = y * c - fore * b;
+            pan = Math.min(pan, Math.hypot(Math.max(0, Math.abs(side) - .225),
+              Math.max(0, -d, d - .313), Math.max(0, -e - .042, e - .015)) - r[i+6]);
+          }
+        }
+        const m = h.who[K.MEDIC];
+        if (w.aside && m?.a.posed && !next) {
+          const q = readPerson(cl, m.a, relief).C;
+          for (let i = 0; i < 112; i += 7) for (let j = 0; j < 112; j += 7)
+            near = Math.min(near, segSeg(r, i, q, j) - r[i+6] - q[j+6]);
+          if (a.x !== w.kx && w.k > 0 && m.a.moving) change++;
+        }
         if (w.phase === K.GO && w.k > 0 && w.k < 1) {
           steps++;
           worst = Math.max(worst, support);
@@ -762,7 +788,11 @@ describe("CrowdLife access to occupied tiers", () => {
     expect(falseAlarm).toBe(false);
     expect(gap).toBeGreaterThan(.01);
     expect(next - last).toBeGreaterThan(0);
-    expect(next - last).toBeLessThan(4.2);
+    expect(next - last).toBeLessThan(2.6);
+    expect(rising).toBeGreaterThan(0);
+    expect(pan).toBeGreaterThan(-.015);
+    expect(change).toBeGreaterThan(4);
+    expect(near).toBeGreaterThan(.025);
     expect(up.get("medic") - up.get("head")).toBeGreaterThan(.3);
     expect(steps).toBeGreaterThan(100);
     expect(worst).toBeLessThan(.025);
