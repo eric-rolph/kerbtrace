@@ -17,12 +17,15 @@ export class TyreWarmth {
     this.seed = seed;
     this.who = who;
     const u = (k) => habit(seed, who, k);
-    this.keen = 0.4 + 0.5 * u(0);            // how much of the time there is something to do
+    this.keen = 0.55 + 0.4 * u(0);           // how much of the time there is something to do
     this.pace = TAU * (0.30 + 0.24 * u(1));  // one swerve there and back takes 1.9 to 3.3 s
-    this.width = 1.0 + 1.2 * u(2);           // m to either side
+    this.width = 1.4 + 1.5 * u(2);           // m to either side
     this.brakes = 0.15 + 0.3 * u(3);         // how often the brakes are tested instead
     this.turn = TAU * u(4);
     this.push = TAU * u(5);
+    this.stray = TAU * u(7);                 // nobody keeps exactly to the same line or the same gap either
+    this.strayW = TAU / (9 + 8 * u(8));
+    this.ease = 0;
     this.n = 10;
     this.left = 1 + 6 * u(6);
     this.kind = "roll";
@@ -41,21 +44,24 @@ export class TyreWarmth {
     this.goalSwing = this.width * (0.7 + 0.5 * u());
   }
 
-  /** v: m/s; room: m free on either side; calm: 1 on a straight with nobody beside, 0 in a bend or a tight place. */
-  step(dt, v, room, calm = 1) {
+  /** v: m/s; room: m free on either side; calm: 1 on a straight with nobody beside, 0 in a bend or a tight place;
+   *  loose: 1 in a single file, 0 where the place on the road is given. */
+  step(dt, v, room, calm = 1, loose = 0) {
     if ((this.left -= dt) <= 0) this._next();
     const k = 1 - Math.exp(-dt / 0.6), fast = 1 - Math.exp(-dt / (calm < 0.5 ? 0.35 : 0.6));
     this.w += ((this.goalW ?? this.w) - this.w) * k;
     // Never a sharper angle than a car takes at this speed
-    const swing = this.kind === "weave" ? Math.min(this.goalSwing, 0.15 * v / this.w, Math.max(0, room)) * calm : 0;
+    const swing = this.kind === "weave" ? Math.min(this.goalSwing, 0.22 * v / this.w, Math.max(0, room)) * calm : 0;
     const surge = this.kind === "brakes" ? Math.min(0.85, 0.05 * v) * calm : 0;
     this.swing += (swing - this.swing) * fast;
     this.surge += (surge - this.surge) * k;
     this.turn = (this.turn + this.w * dt) % TAU;
     this.push = (this.push + 2.1 * dt) % TAU;
-    this.lat = clamp(this.swing * Math.sin(this.turn), -room, room);
-    this.along = this.surge * Math.sin(this.push);
-    this.bend = -this.w * this.w * this.lat;
+    this.stray = (this.stray + this.strayW * dt) % TAU;
+    this.ease += (loose * Math.min(1, v / 12) - this.ease) * fast;
+    this.lat = clamp(this.swing * Math.sin(this.turn) + 0.65 * this.ease * Math.sin(this.stray), -room, room);
+    this.along = this.surge * Math.sin(this.push) + 0.6 * this.ease * Math.cos(this.stray * 2);
+    this.bend = -this.w * this.w * this.swing * Math.sin(this.turn);
     return this;
   }
 }

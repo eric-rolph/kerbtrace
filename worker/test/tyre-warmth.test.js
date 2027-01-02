@@ -36,12 +36,12 @@ describe("warming the tyres", () => {
     expect(Math.max(...pairs)).toBeLessThan(0.5);
     // Everybody does something, and not everybody equally much
     const much = f.move.map((m) => Math.sqrt(mean(m.map((x) => x * x))));
-    expect(Math.min(...much)).toBeGreaterThan(0.1);
+    expect(Math.min(...much)).toBeGreaterThan(0.15);
     expect(Math.max(...much) / Math.min(...much)).toBeGreaterThan(1.5);
     // Room to the car ahead, never backwards, never sideways like a crab, and back in the box at the end
     expect(f.gap).toBeGreaterThan(7.2);
     expect(f.back).toBeGreaterThan(-0.01);
-    expect(f.fast).toBeLessThan(0.3);
+    expect(f.fast).toBeLessThan(0.36);
     for (const p of f.rows) { expect(Math.abs(p.car.lat - p.grid.lat)).toBeLessThan(0.02); expect(Math.abs(p.d - p.box)).toBeLessThan(0.05); }
   });
   it("is the same for everybody who watches, rests in bends and keeps to the road", () => {

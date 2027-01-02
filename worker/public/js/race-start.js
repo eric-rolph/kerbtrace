@@ -461,8 +461,8 @@ export class RaceStart {
       if (dt && p.warm) {
         // Not beside the player while he is out of his place, and not in two columns
         const you = this.you, near = Math.abs(d - you.d) < 34 && Math.abs(you.target - you.d) > 2;
-        const calm = p.dodge || p.open || near || c.pitPhase !== "track" ? 0 : this.straight[r.idxAt(wrap(d, L))] * (1 - smooth(side*4));
-        const w = p.warm.step(dt, this.v, room, calm);
+        const loose = p.dodge || p.open || near || c.pitPhase !== "track" ? 0 : 1 - smooth(side*4);
+        const w = p.warm.step(dt, this.v, room, loose * this.straight[r.idxAt(wrap(d, L))], loose);
         line = clamp(line + w.lat, -room, room);
         d += w.along;
         bend = w.bend;
