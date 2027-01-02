@@ -108,7 +108,10 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
     }
     if (race) {
       const { checkRaceCrowds } = await import("/reactions.js");
-      return { race: await checkRaceCrowds(gl, probe, CROWD_VERTEX) };
+      const { checkGestures } = await import("/gestures.js");
+      const race = await checkRaceCrowds(gl, probe, CROWD_VERTEX);
+      const grass = await checkGestures(gl, probe, CROWD_VERTEX, lod, false, guests, false, true);
+      return { race, grass };
     }
     if (feet) {
       const { footing } = await import("/footing.js");
@@ -200,13 +203,17 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
   }, { race: process.argv.includes("--race"), feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
   console.log(JSON.stringify(report, null, 2));
   if (report.race) {
-    const { seats, routine, leader, comeback, winner, close } = report.race;
+    const { seats, routine, leader, comeback, winner, bank, close } = report.race;
+    const { cheering, claps } = report.grass;
+    assert(cheering.samples && !cheering.self && !cheering.neighbour, "keep hands out of shirts on the grass bank");
+    assert(claps.people > 10 && claps.contact === claps.people && claps.maxOverlapMm < 6,
+      "bring the palms together on the bank");
     const rank = [routine,leader,comeback,winner];
     for (let i = 1; i < rank.length; i++) {
       for (const key of ["totalUp","totalRaised","totalClaps"])
         assert(rank[i][key] > rank[i-1][key], key + " grows with support");
     }
-    for (const run of [leader,comeback,winner,close]) {
+    for (const run of [leader,comeback,winner,bank,close]) {
       const places = run.people.slice(0,-1), remote = run.people.at(-1);
       assert(places.every(row => row.standing > seats/10 && row.standing < .86*seats &&
         row.hands > 10 && row.claps > 10 && !row.tail), "every section rises, cheers, claps and settles");

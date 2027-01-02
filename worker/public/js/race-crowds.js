@@ -225,9 +225,9 @@ export class Audience {
       // A person on a blanket has to complete the effort of getting
       // up. Keep the commitment through the trailing cars in a pack.
       if (quiet) s.hold = 0;
-      else if (loudest > .77) s.hold = event === HONOUR ? 1.85 : 1.22;
+      else if (loudest > .77) s.hold = event === HONOUR ? 2.15 : 1.61;
       else s.hold = Math.max(0, s.hold - dt);
-      s.rise = clamp(s.rise + (s.hold ? dt / 1.09 : -dt / 1.28));
+      s.rise = clamp(s.rise + (s.hold ? dt / 1.60 : -dt / 1.68));
       const surge = event === CHARGE ? smooth((loudest - .28) / .67) : 0;
       const salute = event === HONOUR ? smooth((loudest - .22) / .74) : 0;
       s.charge += (surge - s.charge) * (quiet || surge > s.charge ? rise : fade);

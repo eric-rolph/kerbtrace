@@ -527,6 +527,14 @@ export async function checkRaceCrowds(gl, probe, source) {
     gClose = true;
     crowdDrive(iB.x, int(iB.z), iB.w);
     result = vec4(gHip.y, max(gArmR.x,gArmL.x), gHeadYaw+gTwist+gTurn, gJoin > .60 && gHands.y > .235 ? 2.0 : gRecord);
+    // On a bank the planted ankle stays at sole height. Measure in
+    // row space so a turn of the body cannot hide a sliding foot.
+    if ((int(iB.z) & 3) == 2) {
+      vec3 planted = cMy(gTurn) * (fract(iB.x * 73.19) > .5 ? gAnkL : gAnkR);
+      vec3 plane = vec3(2175.0 / 2047.5 - 1.0, 1.0, 2396.0 / 2047.5 - 1.0);
+      bool slip = abs(planted.z - .152) > .001 || abs(dot(plane, planted) - .07) > .001;
+      if (slip) result.x = -9.0;
+    }
   `, count);
   const a = new Audience();
   const row = { base: [0, 0, 0], right: [1,0,0], fwdOut: [0,0,-1], halfL: 48, items: [] };
@@ -572,6 +580,7 @@ export async function checkRaceCrowds(gl, probe, source) {
         let n = 0, arms = 0, rise = 0, claps = 0, filming = 0;
         for (let i = j*seats; i < (j+1)*seats; i++) {
           const y = sample[i*4];
+          if (!(y > 0 && y < 1.1)) throw Error("displaced ankle or invalid pose");
           if (previous) neck = Math.max(neck, Math.abs(sample[i*4+2] - previous[i*4+2]));
           if (previous) jump = Math.max(jump, Math.abs(y-previous[i*4]));
           if (y > .7) {
@@ -595,7 +604,14 @@ export async function checkRaceCrowds(gl, probe, source) {
     }
     return { power, speed, people, together, jump, neck, totalClaps: clapping.size, totalRaised: loud.size, totalUp: up.size };
   }
-  const answer = { seats, routine: run(68, 55), leader: run(132, 55), comeback: run(159 | 256, 55), winner: run(192 | 512, 18), close: run(132, 55, true) };
+  const answer = { seats, routine: run(68, 55), leader: run(132, 55),
+    comeback: run(159 | 256, 55), winner: run(192 | 512, 18) };
+  p.set("iB", all.flatMap(i => [seed(i), seed(i >> 2), 6, 1]));
+  p.set("iD", all.flatMap(i => [0, pitch(i), -1 - Math.floor(i / seats), 2175 * 4096 + 2396]));
+  answer.bank = run(192 | 512, 18);
+  p.set("iB", all.flatMap(i => [seed(i), seed(i >> 2), 4, 1]));
+  p.set("iD", all.flatMap(i => [0, pitch(i), -1 - Math.floor(i / seats), 2048 * 4097]));
+  answer.close = run(132, 55, true);
   gl.deleteTexture(t);
   gl.activeTexture(gl.TEXTURE0);
   return answer;

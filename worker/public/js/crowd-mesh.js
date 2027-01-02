@@ -1112,9 +1112,11 @@ void crowdDrive(float seed, int fl, float scl) {
   if (mode == 2) {
     // Rising from a blanket takes a whole effort, even when the car
     // has already passed. Most people watch from where they are.
-    float beginRise = .012 + .265 * h1;
+    float beginRise = .012 + .221 * h1;
     if ((h4 < .32 && interest > .48) || (fl & ${F.FLAG}) != 0)
-      seatRise = smoothstep(beginRise, beginRise + .71, standUp);
+      // The planted hip and swinging ankle each ease their own
+      // part of this motion. Keep the shared clock linear.
+      seatRise = clamp((standUp - beginRise) / .76, 0.0, 1.0);
   } else seatRise = max(seatRise, smoothstep(.08 + eager * .58, .77 + eager * .58, max(follow * .55 * yellow * (1.0 - still), cheer * .85)));
   // Give the legs a longer lead than the hands. At full speed the
   // crest travels 11.5 metres per second and is four metres wide.
@@ -1201,15 +1203,28 @@ void crowdDrive(float seed, int fl, float scl) {
   gKneeOut = mix(openGround ? 0.35 : 0.22 + 0.25 * h6, 0.12, seatRise);
   float lean = mix(openGround ? 0.10 + 0.25 * h7 : h7 < 0.35 ? 0.34 : h7 < 0.75 ? 0.06 : -0.10, 0.02 + 0.05 * h7, seatRise);
   float elbowsOnKnees = !openGround && h7 < 0.35 && !wheels ? 1.0 - seatRise : 0.0;
+  if (mode == 2 && h6 >= .49) {
+    float rest = (1.0 - smoothstep(.01, .38, seatRise)) * (1.0 - max(act, afraid));
+    lean = mix(lean, -.095 - .22 * h5, rest);
+  }
   gBend = lean + 0.45 * rising * (openGround ? 1.3 : 1.0) + 0.012 * sin(t * 1.6 + h1 * 6.28);
-  gTwist = clamp(ly * mix(0.30, 0.42, seatRise), -0.62, 0.62);
+  float leadEyes = .33 * smoothstep(.08, .58, section.z) * (1.0 - smoothstep(.19, .77, section.y)) * (.53 + .47*h4);
+  gTwist = clamp(ly * mix(0.30, 0.42, seatRise) * (1.0 - leadEyes), -0.62, 0.62);
   gRoll = 0.022 * sway * (1.0 + seatRise) - gHip.x * 0.6;
-  gTurn = clamp(ly, -1.2, 1.2) * 0.28 * seatRise * (openGround ? 1.5 : 1.0);
+  gTurn = clamp(ly, -1.2, 1.2) * 0.28 * seatRise * (openGround ? 1.5 : 1.0) * (1.0 - leadEyes);
 
   // ---- Arms at rest
   float v = 0.12 * sin(h8 * 50.0);
-  vec4 sitL = vec4(0.62 + v, 0.10, 0.80, 0.30), sitR = vec4(0.62 - v, 0.10, 0.80, 0.30);
-  if (openGround) { sitL = h6 < 0.5 ? vec4(0.95, 0.10, 0.55, 0.45) : vec4(-0.75, 0.22, 0.05, 0.0); sitR = h6 < 0.72 ? vec4(0.90, 0.10, 0.70, 0.45) : vec4(-0.75, 0.22, 0.05, 0.0); }
+  vec4 sitL = vec4(.28 + .24*h7 + v, .09, .84 + .42*h5, .52 + .21*h2);
+  vec4 sitR = vec4(.29 + .22*h8 - v, .10, .77 + .53*h3, .51 + .14*h1);
+  if (openGround) {
+    // A hand over the high knee or a palm propping up the trunk.
+    // Keep the silhouettes different even on the distant ribbons.
+    sitL = h6 < .49 ? vec4(.24 + .44*h2, .20, 1.21 + .45*h1, .39 + .28*h8)
+                    : vec4(-.24 - .08*h4, .21, .24, .12);
+    sitR = h6 < .78 ? vec4(.21 + .39*h3, .19, 1.09 + .48*h2, .47 + .31*h1)
+                    : vec4(-.29 - .11*h5, .20, .27, .1);
+  }
   else { sitL = mix(sitL, vec4(0.62, 0.02, 1.10, 0.55), elbowsOnKnees); sitR = mix(sitR, vec4(0.62, 0.02, 1.10, 0.55), elbowsOnKnees); }
   vec4 crossed = vec4(0.56, 0.06, 1.66, 1.20);
   if (h6 > 0.80 && !openGround) { sitL = crossed; sitR = crossed + vec4(0.13, 0.0, 0.05, 0.05); }
@@ -1227,7 +1242,7 @@ void crowdDrive(float seed, int fl, float scl) {
   gFilm = mobile ? 1.0 : 0.0;
   // ---- Joy: clap, both arms up, fist, filming, pointing. The choice lasts a few seconds.
   float jp = t / (4.5 + 3.0 * h6) + h1 * 7.0, jf = fract(jp), jh = cHash(floor(jp) + 31.0, seed);
-  float jenv = act * smoothstep(0.0, 0.10, jf) * (1.0 - smoothstep(0.92, 1.0, jf));
+  float jenv = act * smoothstep(0.0, .055 + .135*h3, jf) * (1.0 - smoothstep(.786 + .156*h8, 1.0, jf));
   float bp = t * 9.5 * (0.88 + 0.24 * h2) + h3 * 6.28, pp = t * (6.0 + 2.0 * h1) + h2 * 6.28, vigour = 0.70 + 0.30 * sin(t * 0.85 + h4 * 30.0);
   float beat = sin(bp) * vigour, pump = sin(pp) * vigour, fore = sin(pp - 1.0) * vigour, off = sin(pp - 0.5 - h3) * vigour, half2 = sin(pp * 0.5 + h5 * 6.28);   // the forearms come after the shoulders, left and right not together
   gTwist += 0.08 * jenv * half2; gRoll += 0.030 * jenv * sin(pp * 0.5 + 0.8 + h5 * 6.28); gBend += jenv * (0.030 * sin(pp - 0.4) - 0.03); lp += 0.05 * jenv * sin(pp - 1.2);
@@ -1244,7 +1259,15 @@ void crowdDrive(float seed, int fl, float scl) {
     aL = gArmL; aR = vec4(1.50, clamp(gTwist + gTurn - ly, -0.5, 1.2), 0.10, 0.0);
   } else if (jh > 0.36) {
     float hi = mix(0.62, 1.0, seatRise);
-    if (jh < 0.58) { aL = vec4(2.68 * hi + 0.20 * pump, 0.135 + 0.061 * half2, 0.36 + 0.24 * fore, 0.0); aR = vec4(2.68 * hi + 0.18 * off, 0.135 - 0.061 * half2, 0.36 + 0.22 * sin(pp - 1.5 - h3) * vigour, 0.0); }
+    if (jh < 0.58) {
+      // Wrists follow the lift. The less active arm comes up last.
+      float height = 2.29 + .52 * h4, late = .15 + .85 * smoothstep(.12, .71, jenv);
+      aL = vec4(height * hi + .22 * pump, .105 + .11 * h5 + .064 * half2, .32 + .34 * h8 + .26 * fore, .1);
+      aR = vec4((height + .34 * (h1 - .5)) * hi + .21 * off, .104 + .07 * h7 - .055 * half2,
+        .46 + .31 * sin(pp - 1.5 - h3) * vigour, .07);
+      if (h3 > .57) aR = mix(vec4(.73, .17, 1.61, .31), aR, late * (.47 + .53 * h7));
+      else aL = mix(vec4(.68, .13, 1.55, .29), aL, late * (.55 + .45 * h8));
+    }
     else { aR = vec4(2.25 + 0.40 * pump, 0.14, 1.10 - 0.62 * fore, 0.2); aL = vec4(0.7, 0.10, 1.6, 0.4); }
   }
   if (!mobile && !holder && jh >= .36) {
@@ -1575,9 +1598,13 @@ void crowdDrive(float seed, int fl, float scl) {
   } else {
     gFilm *= (1.0 - max(crouch, run)) * (1.0 - smoothstep(0.02, 0.25, shift));
   }
-  if (gClose || (uCrowdKind == 1.0 && jh < .36 && jenv > .0)) {
+  // Resolve hand contacts on the medium body too. Leg and torso
+  // vertices do not need the arm solve at that distance.
+  bool showHands = gClose || (uCrowdKind != 2.0 &&
+    (aPart.x == ${CH.ARM_L}.0 || aPart.x == ${CH.ARM_R}.0));
+  if (showHands) {
     gGrip.y = mix(gGrip.y, 0.64, gFilm);
-    if (gClose && !openGround && !holder) {
+    if ((mode == 0 || mode == 2 || wheels) && !holder) {
       // Let hands settle separately. A drink or a phone occupies the
       // right hand only. Rising and bracing take priority over rest.
       float settle = (1.0 - smoothstep(0.0, 0.61, seatRise)) * (1.0 - smoothstep(0.0, 0.12, afraid))
@@ -1599,14 +1626,14 @@ void crowdDrive(float seed, int fl, float scl) {
                       * (1.0 - smoothstep(0.0, 0.23, max(afraid, shift)))
                       * (1.0 - smoothstep(0.0, 0.47, max(max(gFilm, fetch), phoneLow)));
       float applause = jh < 0.36 ? jenv : 0.0;
-      float clasp = h7 < 0.35 && h4 < 0.62 ? min(gLap.x, gLap.y) : 0.0;
+      float clasp = !openGround && h7 < 0.35 && h4 < 0.62 ? min(gLap.x, gLap.y) : 0.0;
       gJoin = handsFree * min(1.0, applause + clasp);
       if (gJoin > 0.0) {
         float open = smoothstep(0.13, 1.0, abs(sin(bp * 0.85 + 0.24 * sin(pp * 0.63))));
         float up = applause / max(0.001, applause + clasp);
         gHands = mix(vec3(0.0, 0.174, 0.287),
-          vec3(open * (0.095 + h6 * 0.051), 0.272 + 0.096 * h2 + 0.022 * pump,
-               0.343 + 0.031 * h8 - 0.042 * open), up);
+          vec3(open * (.084 + h6 * .063), .271 + .117 * h2 + .023 * pump,
+               .345 + .032 * h8 - .037 * open), up);
       }
     }
   }
@@ -1698,7 +1725,7 @@ void crowdDrive(float seed, int fl, float scl) {
     float hold = 1.0 - smoothstep(.0, .40, max(max(afraid, shift), max(crouch, run)));
     float width = .098 + .034 * h6, lead = h3 < .5 ? -1.0 : 1.0;
     float tuck = smoothstep(.015, .39, seatRise);
-    float up = smoothstep(.25, .99, seatRise);
+    float up = smoothstep(.20, .99, seatRise);
     float lz = lead > 0.0 ? .152 : mix(.38 + .26*h7, .028, tuck);
     float rz = lead < 0.0 ? .152 : mix(.38 + .26*h6, .028, tuck);
     float stepUp = sin(tuck * 3.14159) * .074;
@@ -2140,7 +2167,26 @@ void crowdVertex(out vec3 oPos, out vec3 oNrm) {
       vec3 K = H + ax * (C_THIGH * ck) + kd * (C_THIGH * sqrt(1.0 - ck * ck)), E = H + ax * L;
       vec2 cuff = vec2(0.0);
       float lap = sg > 0.0 ? gLap.x : gLap.y;
-      if (lap > 0.0 && (chain == ${CH.ARM_L} || chain == ${CH.ARM_R})) {
+      bool onGrass = (fl & ${F.MODE}) == 2;
+      bool armSide = chain == ${CH.ARM_L} || chain == ${CH.ARM_R};
+      if (lap > 0.0 && onGrass && armSide) {
+        // Keep the support in the frame of the ground while the head
+        // follows a car. Lay the other hand over the bent leg.
+        float offset = fract(seed * (sg > 0.0 ? 73.19 : 97.51));
+        bool prop = fract(seed * 171.3) >= (sg > 0.0 ? .49 : .78);
+        vec3 target, pole;
+        if (prop) {
+          vec3 palm = vec3(sg * (0.294 + .028 * offset), .058, -0.127 - .038 * offset);
+          palm.y -= palm.x * su + palm.z * so;
+          target = cMy(-gTurn) * palm;
+          pole = vec3(sg * 1.32, -.27, -.7);
+        } else {
+          target = K + vec3(-sg * (0.028 + .015 * offset), 0.033 + .015 * offset, 0.084);
+          pole = C * vec3(sg * .74, -.72, -.50);
+        }
+        cRestArm(shoulder, target, pole, .335, C[0], lap, UA, FA, elbow);
+        gCurl = mix(gCurl, prop ? .04 : .16, lap);
+      } else if (lap > 0.0 && armSide) {
         // Use the actual upper surface of this thigh. This includes its
         // outward turn, so the wrist stays planted as the chest turns.
         int body = (kinds >> 15) & 7;
