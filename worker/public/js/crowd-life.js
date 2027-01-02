@@ -1532,7 +1532,7 @@ else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
   float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
   transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
 }
-else if (aAux.x == ${T_SHEET}.0 && iKit.w > 0.0) {${sheetVertex}}
+else if (aAux.x == ${T_SHEET}.0 && iKit.w != 0.0) {${sheetVertex}}
 else if (aAux.y > 8.5) {
   // Hinge each outer leaf at its own upright. The centre and both
   // handles stay rigid. A folded panel is lifted clear of the ground.

@@ -1160,6 +1160,11 @@ void crowdDrive(float seed, int fl, float scl) {
     float glance = (fl & ${F.PARTNER_LEFT}) == 0 ? afterPass : catchUp;
     chatWindow = max(chatWindow, glance * (1.0 - max(max(busy, afraid), still)));
   }
+  // Witnesses lower drinks and timing phones as they notice the team.
+  // Keep the conversation clock running for anyone who missed it.
+  float interrupted = smoothstep(.055, .51, concernHere);
+  busy *= 1.0 - interrupted;
+  chatWindow *= 1.0 - interrupted;
   if (holder) { busy = 0.0; chatWindow = 0.0; }
   // Most people are watching the track. Food stays in its owner's hand
   // between bites. Vary the wait, look down, lift, pause and recovery.
@@ -1177,6 +1182,7 @@ void crowdDrive(float seed, int fl, float scl) {
     float lower = uCrowdLook.w > 0.0 && uCrowdBeat.z < 0.0
       ? max(timing.y, smoothstep(0.0, 0.62, hush)) : smoothstep(0.0, 0.62, still);
     float free = (1.0 - lower) * (1.0 - smoothstep(0.0, 0.38, max(afraid, shift)));
+    free *= 1.0 - interrupted;
     gSip *= free;
     attention *= free;
     // Expose the next bite from the sleeve while lowering the hand.

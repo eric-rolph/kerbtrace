@@ -481,6 +481,7 @@ describe("who comes and what they do", () => {
     camera(R, p, 14); run(R, .2);
     const h = C.place(STATE.DEAD, p.x, p.z, { vx: 0, vz: 0, seed: 18, ais: 6 });
     let pair = null, early = 0, contact = 0, nearest = Infinity, longest = 0;
+    let mutual = 0, breath = 0, release = 0;
     run(R, 138, () => {
       const w = C.help.find(w => w.on && w.pause && w.pause.lead === w);
       if (!w) return;
@@ -491,6 +492,15 @@ describe("who comes and what they do", () => {
       if (pair.start < 0) return;
       longest = Math.max(longest, elapsed);
       nearest = Math.min(nearest, Math.hypot(a.x - b.x, a.z - b.z));
+      if (elapsed > 3 && elapsed < 5 && a.lids > .95 && !a.fixation && b.fixation) breath++;
+      if (elapsed > 6 && elapsed < 11 && a.fixation && b.fixation) {
+        const looking = (a, b) => {
+          const dx = b.fr[45] - a.fr[45], dz = b.fr[47] - a.fr[47];
+          return dx * a.fr[42] + dz * a.fr[44] > .85 * Math.hypot(dx, dz) * a.scale;
+        };
+        if (looking(a, b) && looking(b, a)) mutual++;
+      }
+      if (elapsed > 10 && elapsed < 12 && b.hands?.every(r => r[0] < .3)) release++;
       if (elapsed < 3.4 || elapsed > 7.3 || !a.posed || !b.posed) return;
       const f = a.fr, g = b.fr, hand = pair.side > 0 ? 69 : 57;
       const target = i => f[33 + i] + .247 * pair.side * f[24 + i] + .352 * f[27 + i] - .061 * f[30 + i];
@@ -503,10 +513,15 @@ describe("who comes and what they do", () => {
     expect(longest).toBeLessThan(26);
     expect(nearest).toBeGreaterThan(.55);
     expect(contact).toBeGreaterThan(180);
+    expect(breath).toBeGreaterThan(30);
+    expect(mutual).toBeGreaterThan(72);
+    expect(release).toBeGreaterThan(80);
     for (const w of [pair.lead, pair.peer]) {
       expect(w.pause).toBeNull();
       expect(w.pauseUntil).toBe(0);
       expect(w.a.hands).toBeNull();
+      expect(w.a.fixation).toBeNull();
+      expect(w.a.lids).toBe(0);
     }
   });
   it("calls for help at once and leaves confirmation to the attending team", () => {

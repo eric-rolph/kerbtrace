@@ -17,12 +17,66 @@ export const sheetVertex = `
   float edge = clamp(at, iKit.z, iKit.y);
   float extra = at - edge;
   float pull = smoothstep(-.17, .0, max(at - iKit.y, iKit.z - at));
-  float hold = iKit.w * pull;
+  float hold = (abs(iKit.w) - 1.0) * pull;
   float roll = abs(extra) * 35.0;
   float high = .391 - .042 * smoothstep(.1, .32, abs(transformed.x));
   transformed.z = -edge - .025 * sin(roll) * sign(extra) * hold;
   transformed.y = mix(transformed.y, high + .021 * (1.0 - cos(roll)), hold);
+  // Fold the hem up into the narrow gap instead of letting it pass
+  // through the seat back in front or the stowed frame behind.
+  float limitX = transformed.x * iKit.w < 0.0 ? .212 : .245;
+  // Drape over both elbows. Bring the outside edge back in as
+  // it descends past the arm on the way down to the tread.
+  float arm = smoothstep(.54, .81, at) * (1.0 - smoothstep(1.38, 1.54, at));
+  limitX += .084 * arm * (1.0 - hold) * smoothstep(-.04, .097, transformed.y);
+  float tuck = max(0.0, abs(transformed.x) - limitX);
+  transformed.x -= sign(transformed.x) * .87 * tuck;
+  transformed.y += (.76 - .51 * arm) * tuck * (1.0 - .74 * hold);
 `;
+
+// During the first lift a narrow folded bundle comes from the bag.
+// Share the same coordinates between the two wrists and the prop.
+// The moving ends are in the sheet's own frame, with zero at the feet.
+function unfold(C, h, elapsed, out) {
+  const k = h.a.scale, r = h.row, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
+  const side = Math.sign(c * r.s.fx - s * r.s.fz) || 1;
+  const start = elapsed - 1.54;
+  const lift = ease(start / 1.34), spread = ease((start - .34) / 1.84);
+  const bag = C._props[h.bagAt];
+  let along = .19, across = side * .43;
+  if (bag?.active && spread < 1) {
+    // Take the nearer end, where the top of the bag can be reached.
+    const x = (bag.x - h.px) / k, z = (bag.z - h.pz) / k;
+    along = .32 - .71 * (x * s + z * c + .32);
+    across = x * c - z * s;
+  }
+  const at = .90 + along;
+  out.high = headEdge(h.cover) + (at + .009 - .95) * (1 - spread);
+  out.low = footEdge(h.cover) + (at - .009 - .36) * (1 - spread);
+  out.side = side;
+  out.x = across * (1 - lift) + side * .21 * (lift - spread);
+  out.width = .045 + .955 * spread;
+  out.up = .18 * Math.sin(Math.PI * ease(start / 2.15));
+  return out;
+}
+
+export function laySheet(C, h, elapsed) {
+  const a = h.a, k = a.scale;
+  const q = unfold(C, h, elapsed, h.row.fold ??= {});
+  const x = q.x * k;
+  C._placeKit(h.kit, a.x + Math.cos(h.yaw) * x, h.y + h.lift + .004 + q.up,
+    a.z - Math.sin(h.yaw) * x, h.yaw, h.pitch, h.roll, k, q.width * k);
+  // The sign marks the bench side, the magnitude the height in hand.
+  C._setKit(C._props[h.kit], q.high, q.low, q.side * (1 + raisedEdge(h.cover)));
+}
+
+const pinched = new Float32Array([.88, .46, .56, .65, .42]);
+const relaxed = new Float32Array([.31, .12, .39, .46, .24]);
+const grip = [pinched, pinched], rightOnly = [relaxed, pinched];
+
+export function freeSheet(a) {
+  if (a?.hands === grip || a?.hands === rightOnly) a.hands = null;
+}
 
 export function drawSheet(d, w, h, rest) {
   const P = w.P, t = h.cover;
@@ -30,9 +84,9 @@ export function drawSheet(d, w, h, rest) {
   const elapsed = d.time - h.cared;
   const begin = .29;
   const finish = upper ? .995 : lower ? .66 : .615;
-  const take = (upper ? ease((t - begin) / .16) : ease((elapsed - 2.74) / 1.04))
+  const take = (upper ? ease((t - begin) / .16) : lower ? ease((elapsed - 2.74) / 1.04) : ease((elapsed - .72) / .81))
     * ease((finish - t) / (upper ? .105 : .145));
-  const offer = ease((elapsed - (upper ? 4.1 : lower ? 2.65 : 2.43)) / 1.18);
+  const offer = ease((elapsed - (upper ? 4.1 : lower ? 2.65 : .43)) / 1.18);
   const lean = offer * ease((finish + .09 - t) / .32);
   P.set(rest);
   // As the fold comes into reach, hinge forward. Follow it back
@@ -49,14 +103,29 @@ export function drawSheet(d, w, h, rest) {
   const facing = upper || lower ? (upper ? 1 : -1)
     : Math.sign(Math.sin(w.a.yaw - h.yaw)) || 1;
   const k = h.a.scale;
-  if (!upper && !lower) P[SY] = .17 * facing * lean;
+  const onEnd = upper || lower;
+  const q = !onEnd && elapsed < 3.84 ? unfold(d.crowd, h, elapsed + .13, w.sheet ??= {}) : null;
+  if (!onEnd) {
+    const fetch = 1 - ease((elapsed - 1.67) / 1.12);
+    P[SY] = (.17 * facing - .6 * fetch) * lean;
+    P[SR] -= .09 * fetch;
+  }
+  if (take > .46) w.a.hands = onEnd || elapsed > 2.38 ? grip : rightOnly;
   for (const hand of [1, -1]) {
-    const onEnd = upper || lower;
     const towardHead = upper || !lower && hand * facing > 0;
     const edge = towardHead ? headEdge(next) : footEdge(next);
     const along = onEnd ? edge - .90 : Math.min(.50, Math.max(-.27, edge - .90));
     const side = onEnd ? hand * facing * .149 : -(towardHead ? .20 : .115) * facing;
-    d._reach(w, h, hand, along, k * side, (.431 - .082 * (1 - raisedEdge(next))) / k, .44);
+    if (q) {
+      const joining = hand > 0 ? ease((elapsed - 1.66) / .89) : 1;
+      const end = towardHead ? q.high : Math.max(.63, q.low);
+      const at = end - .90;
+      const bound = hand > 0 ? Math.min(.5, Math.max(-.27, at)) : Math.min(.82, Math.max(-.27, at));
+      d._reach(w, h, hand, bound, (q.x + side * q.width) * k, (.431 + q.up) / k, .42);
+      if (joining < 1) for (const i of [LR, LA, LE, LT]) P[i] = rest[i] + (P[i] - rest[i]) * joining;
+    } else {
+      d._reach(w, h, hand, along, k * side, (.431 - .082 * (1 - raisedEdge(next))) / k, .44);
+    }
   }
   for (const j of arms) P[j] = rest[j] + (P[j] - rest[j]) * take;
 }

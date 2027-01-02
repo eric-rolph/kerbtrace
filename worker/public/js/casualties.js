@@ -25,7 +25,7 @@ import { EnclosurePosts } from "./spectator-posts.js";
 import { board, carryGrip, carryHeight, freeRails, startBoarding } from "./spectator-boarding.js";
 import { landInRow, rowPlan, rowTeam, rowAccess, rowVolunteer, rowEntry, tierPanel, holdTier, rowBed, leaveHeat, rowSpot, leadFromRow, walkRow, carryRow } from "./spectator-rows.js";
 import { sweepBody, sweepDiver } from "./spectator-contact.js";
-import { drawSheet, headEdge, footEdge, raisedEdge } from "./spectator-sheet.js";
+import { drawSheet, freeSheet, laySheet } from "./spectator-sheet.js";
 import { bearing, exchange, experience, forgetContact } from "./public-incident.js";
 import { clearSupport, recall, supportPost, supportPose } from "./responder-support.js";
 import { CrewSpace, armTo, BODY, CH } from "./crew-space.js";
@@ -306,7 +306,7 @@ export class Casualties {
     C._amb?.userData?.crowdSystem?.restorePeople?.();
     for (const w of this.help) {
       if (w.on) {
-        releaseHands(w); freeRails(w); clearSupport(w);
+        releaseHands(w); freeRails(w); freeSheet(w.a); clearSupport(w);
         lowerPanel(this, w); endCall(this, w);
       }
       w.clear();
@@ -849,6 +849,7 @@ export class Casualties {
     if (h.tip >= 1 && h.t >= h.dur && h.lift <= 0) { h.phase = LIE; h.t = 0; h.adjX = h.adjZ = 0; h.yaw = h.yawTo; this._settle(h); }
   }
   _rest(h) {
+    if (h.over && h.row) return ROW_REST[Math.floor(h.u * 2.999)];
     if (h.over || h.phase >= LOAD) return STRAIGHT;
     // Starting a roll does not put the lower shoulder on top. Fold
     // that arm from the current side before spreading it on the back.
@@ -1211,10 +1212,9 @@ export class Casualties {
     if (h.cover !== h.coverTo && !(sheet && h.unsafe))
       h.cover += clamp(h.coverTo - h.cover, -dt, dt / (sheet ? 3.78 : h.over ? 3.2 : 1.8));
     if (h.kit >= 0) {
-      if (!lying || h.cover <= 0.02) { C._placeKit(h.kit, 0, -500, 0, 0, 0, 0, 0.01, 0.01); }
+      if (!lying || !sheet && h.cover <= 0.02) { C._placeKit(h.kit, 0, -500, 0, 0, 0, 0, 0.01, 0.01); }
       else if (sheet) {
-        C._placeKit(h.kit, a.x, h.y + h.lift + .004, a.z, h.yaw, h.pitch, h.roll, a.scale, a.scale);
-        C._setKit(C._props[h.kit], headEdge(h.cover), footEdge(h.cover), raisedEdge(h.cover));
+        laySheet(C, h, (h.stopped || this.time) - h.cared);
       } else {
         C._placeKit(h.kit, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.roll, ease(h.cover) * a.scale, a.scale);
         C._setKit(C._props[h.kit], 0, 0, rise);
@@ -1850,7 +1850,7 @@ export class Casualties {
     if (w.k > 0) { w.kx = kx; w.kz = kz; }
   }
   _leave(w) {
-    releaseHands(w); freeRails(w);
+    releaseHands(w); freeRails(w); freeSheet(w.a);
     endCall(this, w);
     lowerPanel(this, w);
     clearSupport(w);
@@ -1863,7 +1863,7 @@ export class Casualties {
     w.clear();
   }
   _drop(w, now) {
-    releaseHands(w); freeRails(w);
+    releaseHands(w); freeRails(w); freeSheet(w.a);
     endCall(this, w);
     lowerPanel(this, w);
     clearSupport(w);
@@ -2020,7 +2020,9 @@ export class Casualties {
       }
     } else if (h.team === 2) { // a moment, then the sheet
       const t = this.time - h.cared;
-      if (t > 4 && h.kit < 0 && Math.abs(h.spin) < 0.1) { h.kit = C._allocProp(this.kitKind, -1, 0, this.kits.SHEET); h.coverTo = 1; }
+      if (t > (h.row ? 1.54 : 4) && h.kit < 0 && Math.abs(h.spin) < .1)
+        h.kit = C._allocProp(this.kitKind, -1, 0, this.kits.SHEET);
+      if (t > 4 && h.kit >= 0) h.coverTo = 1;
       if (t > 9 && h.cover >= 1) {
         h.team = 4;
         const released = [];
@@ -2561,7 +2563,7 @@ export class Casualties {
 
   _stepHelper(w, dt) {
     const a = w.a, h = w.h;
-    releaseHands(w);
+    releaseHands(w); freeSheet(a);
     if (h?.phase !== SLIDE) freeRails(w);
     if (!a.active) { this._drop(w, true); return; }
     if (w.pause) recall(this, w);

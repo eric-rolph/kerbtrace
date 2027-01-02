@@ -883,6 +883,7 @@ describe("CrowdLife access to occupied tiers", () => {
     const p = new THREE.Vector3(), local = new THREE.Matrix4();
     let gap = Infinity, near = 0, far = 0, width = 0, deviation = 0;
     let lowered = 0, carried = 0, bar = 0;
+    let fetched = 0, opening = 0, reach = 0, last = null;
     run(cl, ctx, 140, () => {
       if (h.team === 4) return false;
       const foot = h.who[K.BEARER];
@@ -905,10 +906,32 @@ describe("CrowdLife access to occupied tiers", () => {
           gap = Math.min(gap, Math.hypot(p.x - foot.a.x, p.z - foot.a.z));
         }
       }
-      if (!h.over || h.kit < 0 || h.cover <= .02) return;
+      if (!h.over || h.kit < 0) return;
       const sheet = cl._props[h.kit], t = h.cover;
       const data = cl._propKit[sheet.kind].array, offset = sheet.idx * 4;
       const high = data[offset + 1], low = data[offset + 2];
+      if (!t) {
+        // First the right glove lifts the small fold from the bag.
+        // Neither end may jump when the hand changes direction.
+        local.fromArray(cl._propArr[sheet.kind], sheet.idx * 16);
+        const span = Math.hypot(...local.elements.slice(0, 3)) / h.a.scale;
+        expect(Math.abs(data[offset + 3])).toBeCloseTo(2, 4);
+        if (!last) {
+          expect(high - low).toBeCloseTo(.018, 3);
+          expect(span).toBeCloseTo(.045, 3);
+        } else {
+          expect(Math.abs(high - last.high)).toBeLessThan(.04);
+          expect(Math.abs(low - last.low)).toBeLessThan(.04);
+          expect(Math.abs(span - last.span)).toBeLessThan(.03);
+        }
+        if (span < .09) {
+          p.set(0, .391, -(high + low) * .5).applyMatrix4(local);
+          const f = h.who[K.MEDIC].a.fr;
+          reach = Math.max(reach, Math.hypot(f[69] - p.x, f[70] - p.y, f[71] - p.z));
+          fetched++;
+        } else if (span < .99) opening++;
+        last = { high, low, span };
+      }
       expect(high - low).toBeGreaterThanOrEqual(width);
       width = high - low;
       const lower = t > .12 && t < .53, upper = t > .57 && t < .88;
@@ -921,6 +944,10 @@ describe("CrowdLife access to occupied tiers", () => {
         deviation = Math.max(deviation, Math.hypot(p.z + (lower ? low : high), Math.abs(p.x) - .149, p.y - .427));
       }
     }, 1 / 30);
+    expect(fetched).toBeGreaterThan(12);
+    expect(reach).toBeLessThan(.09);
+    expect(opening).toBeGreaterThan(40);
+    expect(last.span).toBeCloseTo(1, 4);
     expect(carried).toBeGreaterThan(90);
     expect(lowered).toBeGreaterThan(35);
     expect(bar).toBeLessThan(.03);

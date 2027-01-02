@@ -21,7 +21,15 @@ function reach(a, P, rest, hand, f, joint, x, y, z, twist, amount) {
 
 const SOFT = [.27, .07, .35, .45, .21];
 const FOLD = [.43, .22, .65, .72, .39];
-const SHOULDER = [.91, .38, .81, .97, .65];
+const SHOULDER = [1.31, .70, .09, .17, .28];
+
+function meetEyes(a, b) {
+  if (!b?.posed || b.zeroed) { a.fixation = null; return; }
+  const at = a.fixation ??= new Float64Array(3), f = b.fr;
+  // Height of the eyes and offset towards the face on the finished
+  // head. The iris travel limiter handles a glance ahead of the turn.
+  for (let i = 0; i < 3; i++) at[i] = f[45 + i] + .092 * f[39 + i] + .087 * f[42 + i];
+}
 
 function gloves(w, side, goal, amount) {
   const angles = w.a.hands ??= [new Float32Array(5), new Float32Array(5)];
@@ -37,7 +45,7 @@ export function clearSupport(w) {
   if (!p) return;
   for (const o of [p.lead, p.peer]) if (o.pause === p) {
     o.pause = null; o.pauseUntil = 0;
-    o.a.hands = null; o.a.lids = 0;
+    o.a.hands = null; o.a.lids = 0; o.a.fixation = null;
     o.gyaw = Math.atan2(o.h.px - o.a.x, o.h.pz - o.a.z);
   }
 }
@@ -149,13 +157,16 @@ export function supportPose(crew, w, dt, rest) {
   }
   const t = p.start < 0 ? 0 : now - p.start;
   const phase = fade((t - .4) / 1.7) * fade((p.limit - now) / 4);
+  const release = 7.25 + 1.31 * lead.u;
+  const answer = fade((t - release + 2.27) / 1.65) * fade((release + 3.7 - t) / 1.86);
+  const nod = fade((t - release - .16) / .46) * fade((release + 1.46 - t) / .81);
   P.set(rest);
   if (w === lead) {
     C._look(a, 0);
     const breath = Math.sin(t * 2.35 + .72 * Math.sin(t * 1.37));
-    const bend = fade((t - 1) / 1.8) * fade((p.duration * .65 - t) / 3.6);
+    const bend = fade((t - 1.16) / 1.8) * fade((release - t) / 2.48);
     const exhale = fade((t - 2.7) / .94) * fade((6.75 - t) / 2.3);
-    const yielding = fade((t - 2.4) / .92) * fade((p.duration * .69 - t) / 2.2);
+    const yielding = fade((t - 2.54) / .81) * fade((release - t) / 1.78);
     // Short pause with the eyes closed. Let the shoulder yield into
     // the contact, then settle the weight back over both feet.
     a.lids = fade((t - 3) / .22) * fade((4.16 + .51 * w.u - t) / .27);
@@ -172,25 +183,38 @@ export function supportPose(crew, w, dt, rest) {
     P[arm] = blend(P[arm], .17 + .064 * breath, bend);
     P[elbow] = blend(P[elbow], .75 + .11 * exhale, bend);
     P[side > 0 ? RA : LA] -= .064 * phase;
-    const settle = fade((t - p.duration * .57) / 2.4) * fade((p.limit - now) / 1.8);
-    P[SY] += side * .25 * settle;
-    P[HY] += side * .69 * settle;
-    P[HP] -= .29 * settle;
+    // Register the colleague before they reach. Look back after the
+    // first breath, acknowledge them, then look down again.
+    const first = fade(t / .67) * fade((1.85 - t) / .83);
+    const returnLook = Math.max(.69 * first, answer);
+    const recover = fade((t - release) / 3) * phase;
+    P[SY] += side * (.52 * returnLook + .19 * recover);
+    P[HY] += side * (.98 * returnLook + .24 * recover);
+    P[SB] -= .13 * returnLook + .07 * recover;
+    P[HP] += .139 * nod - (.53 + .06 * phase) * returnLook - .15 * recover;
+    meetEyes(a, returnLook > .13 && !a.lids ? peer.a : null);
   } else {
     C._look(a, 0);
     // Turn to meet the other person's gaze and then glance back toward
     // the post. Lock the nearer arm for the whole reach.
     const follow = fade((w.t - .2) / .82) * fade((p.limit - now) / 3);
-    P[HY] = .04 * Math.sin(1.5 * t) + side * .32 * follow;
-    P[HP] += follow * (.12 + .045 * Math.sin(2.4 * t));
-    P[SB] += .1 * phase;
-    const hand = -side, touch = fade((Math.min(t, w.t) - 1.4) / 1.25) * fade((p.duration * .69 - t) / 2.1);
+    P[HY] = .04 * Math.sin(1.5 * t) + side * (.32 - .23 * answer) * follow;
+    P[HP] += follow * (-.16 + .19 * phase + .035 * Math.sin(2.4 * t) - .23 * answer);
+    P[SB] += .10 * phase - .06 * answer;
+    meetEyes(a, follow > .12 && t < release + 3.5 ? b : null);
+    const hand = -side, easeOff = release - 1.33;
+    const touch = fade((Math.min(t, w.t) - 1.19) / .91) * fade((easeOff + 1.57 - t) / .99);
     const offer = touch * fade((.94 - d) / .09) * fade((d - .51) / .06);
     gloves(w, hand, SHOULDER, offer);
     if (offer > 0 && Math.abs(a.y - b.y) < .22 && b.posed && !b.zeroed) {
-      const close = fade((t - 2.8) / .74) * fade((5.2 - t) / .86);
-      reach(a, P, rest, hand, b.fr, CHEST, (.247 - .013 * close) * side,
-        .352 - .017 * close, -.061 + .009 * close, .34 + .17 * close, offer);
+      // Lift clear of the sleeve first. The palm settles over the
+      // deltoid, then the fingers soften before the hand comes away.
+      const arc = 1 - fade((t - 2.07) / .56) * fade((easeOff + .56 - t) / .56);
+      const close = fade((t - 2.99) / .74) * fade((5.42 - t) / .96);
+      // Lead the turn of the shoulder by the arm's settling time.
+      const turn = fade((t - release + 2.42) / .9);
+      reach(a, P, rest, hand, b.fr, CHEST, (.225 + .202 * arc + .006 * turn - .001 * close) * side,
+        .368 + .064 * arc + .002 * turn, -.032 - .081 * arc - .019 * turn, .365 + .01 * close, offer);
     }
   }
   crew._show(w, dt, 5);
