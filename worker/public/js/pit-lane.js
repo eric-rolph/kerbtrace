@@ -26,7 +26,7 @@ const LANE_GAP_M = 6.4; // middle to middle, behind a car that stands in the lan
 const RIVAL_PIT_BRAKE = 9.5; // m/s² in AIRaceManager's normal approach to the box
 const FOLLOW_RESPONSE = 0.25; // seconds of allowance for the limiter to build brake pressure
 // A race that is driven here helps with the stop. A driver who brakes on his own never meets the first of these.
-const STOP_AIM_M = 1.7;       // past the mark: the automatic limiter stops a car there at the latest
+const STOP_AIM_M = 1.5;       // past the mark: the automatic limiter stops a car there at the latest
 const POCKET_M = 4.2;         // along the lane, either side of the mark: the crew works there
 const POCKET_SIDE_M = 2.35;
 const PUSH_REACH_M = 14;      // the crew fetches a car back from here
@@ -491,14 +491,7 @@ export class PitLaneManager {
     // With the automatic limiter the car also keeps its distance to one that stops ahead in the lane
     let hold = 0.72;
     const reversing = this._localPitBrake > 0 && this._gear === 0; // what stands ahead is no business of a car that rolls back
-    if (this._localPitBrake && this._comesToBox()) {
-      const room = this.pitLane.playerBox.along + STOP_AIM_M - this.along;
-      if (room > 0 && !reversing) {
-        const decel = this._localPitBrake, beside = Math.abs(this.zOff - this.pitLane.playerBox.zOff) > POCKET_SIDE_M;
-        const approach = Math.sqrt(2 * decel * room), safe = Math.max(beside ? 6 : 0, approach - decel * FOLLOW_RESPONSE); // he still has to steer into it
-        if (safe < limit) { limit = safe; hold = Math.min(0.45, decel / 20 + 0.10 * Math.max(0, speedMps - approach - 1)); }
-      }
-    }
+    if (this._localPitBrake && !reversing && this._comesToBox()) this._stopAtBox(raw, speedMps);
     if (!(this._aheadGapM < LANE_GAP_M + 4)) this._round = false;
     if (this._round) { limit = Math.min(limit, 5); this.help = "round"; }
     if (this.serviceEnabled && !this.manualLimiter && this.onPitAsphalt && this._aheadGapM < 60 && !this._round && !reversing) {
@@ -550,6 +543,18 @@ export class PitLaneManager {
   _comesToBox() {
     return this.serviceEnabled && this.boxRequested && !this.servicedThisVisit && !this._through
       && !this.manualLimiter && this.inPitZone && Boolean(this.pitLane.playerBox);
+  }
+
+  /** The braking that the metres left ask for, worked out anew every tick: weak brakes or a slope only make it press harder. It holds on until he stands. */
+  _stopAtBox(raw, v) {
+    const box = this.pitLane.playerBox, past = this.along - box.along;
+    if (past > POCKET_M) return;
+    if (Math.abs(this.zOff - box.zOff) > POCKET_SIDE_M && v < 6) return; // he still has to steer into it
+    const need = v * v / (2 * Math.max(0.2, STOP_AIM_M - past)), planned = this._localPitBrake;
+    const end = past > STOP_AIM_M - 0.8;
+    if (need < 0.7 * planned && !end) return;
+    raw.throttle = 0;
+    if (need > planned || end) raw.brake = Math.max(raw.brake, clamp(need / 15, 0.3, 1));
   }
 
   /** One press of a gear paddle after the other, for the crew. */
