@@ -13,6 +13,25 @@ function draw(seed, key) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
+const rank = value => typeof value === "string" ? LEVELS.indexOf(value) : value;
+function pick(seed, role, grade) {
+  if (!Number.isFinite(seed) || !Number.isInteger(grade) || grade < 3 || grade > 5) return NaN;
+  const medic = role === "MEDIC" || role === 4 || role === 5 || role === 9 || role === 10 || role === 14 || role === 15;
+  const fire = role === "FIRE" || role === 2 || role === 3 || role === 18;
+  const key = (seed | 0) ^ Math.imul((seed % 1) * 0x1000000, 137) ^ (medic ? 53 : fire ? 83 : 127);
+  const chance = (grade === 5 ? .54 : grade === 4 ? .32 : .15) + (medic ? .07 : 0);
+  return draw(key, 313) < chance ? key : NaN;
+}
+const wait = key => .46 + 4.7 * draw(key, 251);
+const length = (key, grade) => 2.8 + 1.55 * draw(key, 397) + (grade === 5 ? 1.6 : .1);
+
+// Until when a quiet wait could be more appropriate than a new
+// optional errand. Zero for people who carry on as usual.
+export function interval(seed, role, severity) {
+  const grade = rank(severity), key = pick(seed, role, grade);
+  return Number.isNaN(key) ? 0 : wait(key) + length(key, grade);
+}
+
 /**
  * Sample once per frame with a stable person/incident seed. Role is a
  * JOB_ROLE string or crew job index, severity a confirmed LEVELS name or
@@ -21,16 +40,10 @@ function draw(seed, key) {
  * 20-channel pose (the two REST twists live at 18 and 19).
  */
 export function reaction(seed, role, severity, secondsSince, out) {
-  if (!Number.isFinite(seed) || !(secondsSince >= 0 && secondsSince < 12)) return false;
-  const grade = typeof severity === "string" ? LEVELS.indexOf(severity) : severity;
-  if (!Number.isInteger(grade) || grade < 3 || grade > 5) return false;
-  const medic = role === "MEDIC" || role === 4 || role === 5 || role === 9 || role === 10 || role === 14 || role === 15;
-  const fire = role === "FIRE" || role === 2 || role === 3 || role === 18;
-  const key = (seed | 0) ^ Math.imul((seed % 1) * 0x1000000, 137) ^ (medic ? 53 : fire ? 83 : 127);
-  const chance = (grade === 5 ? .54 : grade === 4 ? .32 : .15) + (medic ? .07 : 0);
-  if (draw(key, 313) >= chance) return false;
-  const start = .46 + 4.7 * draw(key, 251);
-  const span = 2.8 + 1.55 * draw(key, 397) + (grade === 5 ? 1.6 : .1);
+  if (!(secondsSince >= 0 && secondsSince < 12)) return false;
+  const grade = rank(severity), key = pick(seed, role, grade);
+  if (Number.isNaN(key)) return false;
+  const start = wait(key), span = length(key, grade);
   const t = (secondsSince - start) / span;
   if (!(t > 0 && t < 1)) return false;
 
