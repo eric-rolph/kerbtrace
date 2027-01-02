@@ -3649,7 +3649,6 @@ export class AIRaceManager {
       }
 
       // 2. The line this driver takes, seen a moment ahead so that he turns in on time
-      if (this.field && !real && !this._alone) { this._updateCarWorldPos(c, sample); this.field.check(c); continue; } // out of the pits: from the next tick on in the kernel
       const line = c.line, style = c.styleNow;
       c.noisePhase += dt * (0.28 + (1 - prof.smoothness) * 0.35);
       const wander = (1 - prof.consistency) * 0.9 * Math.sin(c.noisePhase) + (1 - prof.smoothness) * 0.2 * Math.sin(c.noisePhase * 2.7);
@@ -4564,7 +4563,7 @@ export class AIRaceManager {
     if (!k.told && d.error && d.errorT >= 0 && (d.off > 0 || d.doing)) { k.told = true; this._tellSlip(c, d.doing ? SLIP_SPIN : SLIP_WIDE, k.forced); }
     if (!c.slipNext || (c.s < c.slipAt && !forced)) return 0;
     if (c.s > c.slipAt + 0.3 * this.geom.totalLen) { c.slipNext = 0; return 0; }
-    if (this.vsc.active || env.lap1 || obs.localYellow || d.doing || obs.sideBlockedL || obs.sideBlockedR || obs.hunterDs < (c.slipNext === SLIP_SPIN ? 45 : forced ? 5 : 9)) return 0;
+    if (this.vsc.active || env.lap1 || obs.localYellow || d.doing || obs.sideBlockedL || obs.sideBlockedR || obs.aheadDs < 45 || obs.hunterDs < (c.slipNext === SLIP_SPIN ? 45 : forced ? 5 : 9)) return 0;
     k.forced = forced;
     this.field.slip(k, c.slipNext === SLIP_SPIN ? ERROR.GAS : c.slipNext === SLIP_APEX ? ERROR.FAST : ERROR.LATE);
     c.slipNext = 0;

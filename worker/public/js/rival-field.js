@@ -9,9 +9,10 @@ import { DOING, ERROR, EVERY, RivalDriver, Road, ownPlan, tyreFeel } from "./riv
 import { COMPOUND, PART_FLAG, compoundOf } from "./sim.js";
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-const RIDE = 0.45;            // m from the road to the point the kernel calls the car's place, as for the player in ai-race.js
+const RIDE = 0.8;             // m from the road to the point the kernel calls the place of the car
 const WHEELS = PART_FLAG.WHEEL_FR | PART_FLAG.WHEEL_FL | PART_FLAG.WHEEL_RR | PART_FLAG.WHEEL_RL;
 const HELP_SEC = 20, GIVE_UP = 3; // s after which marshals put him back on the road, and how often they do
+
 const KICK_TICKS = 24;        // in which a car that is put on the road gets the speed it had
 const SLOW_LOOK = 100;        // ticks between two looks at tyres, battery and damage
 
@@ -32,7 +33,7 @@ export class RivalField {
       c, car: cars[i], on: false, standing: false,
       driver: new RivalDriver(this.road, c.profile, race.settings.seed + 7919 * (c.idx + 1)),
       wish: { mul: 1, grip: 1, cap: Infinity, lane: NaN, quick: false, drs: false, boost: false, hold: false, late: 0, keep: Infinity },
-      feel: 1, from: null, own: null, idx: 0, fitted: null, kick: 0, kickV: 0, damage: 0, helps: 0, waited: 0, drag: 1, aero: 1, told: false, vLast: 0,
+      feel: 1, from: null, own: null, idx: 0, fitted: null, kick: 0, kickV: 0, damage: 0, helps: 0, away: 0, waited: 0, drag: 1, aero: 1, told: false, vLast: 0,
     }));
     for (const k of this.seats) { k.driver.share = CAR.topSpeed > 82 ? 1.05 : 1; this.plan(k.c); this.stand(k); }
   }
@@ -74,10 +75,10 @@ export class RivalField {
 
   /** From the movement along the road into the kernel: out of the pits, at speed. */
   enter(k) {
-    const { race, road } = this, { c, car } = k, { track, geom } = race, i = road.near(c.pos[0], c.pos[2], k.idx);
+    const { race, road } = this, { c, car } = k, i = road.near(c.pos[0], c.pos[2], k.idx);
     this._tyres(k);
     car.pitRepair();
-    car.setGridPose(c.pos[0], track.center[i][1] + geom.sideY[i] * c.lat + 0.62, c.pos[2], c.yaw);
+    car.setGridPose(c.pos[0], c.pos[1] + RIDE + 0.05, c.pos[2], c.yaw);
     k.idx = i; k.on = true; k.standing = false; k.damage = 0; k.feel = 1;
     k.driver.place(i, c.lat); k.driver.onIt = 0;
     k.kickV = k.vLast = c.v; k.kick = c.v > 2 ? KICK_TICKS : 0;
@@ -101,21 +102,22 @@ export class RivalField {
     if (this.race._alone) return null;
     const inside = !c.retired && c.pitPhase === "track";
     if (k.on && !inside) this.leave(k);
-    else if (!k.on && inside) this.enter(k);
+    else if (!k.on && inside && Math.abs(c.lat) < this.road.half[this.road.near(c.pos[0], c.pos[2], k.idx)] - 0.3) this.enter(k); // not with two wheels beside the kerb
     return k.on ? k : null;
   }
 
   /** What racecraft asks of him now. `plain` is the speed of his plan here with today's tyres, `target` what is left of it. */
   ask(k, c, env, obs, target, plain, mul, onLine) {
     const w = k.wish, { race } = this;
-    w.mul = mul; w.grip = k.feel;
+    w.mul = mul;
+    w.grip = k.feel * (1 - 0.5 * (1 - k.aero) - 0.12 * (1 - k.drag)); // in the wake of another car the wings press less, and the air brakes less
     w.cap = target < plain - 0.05 ? target : Infinity;
     w.lane = onLine ? NaN : c.targetLat;
     w.quick = obs.evadeDs < Infinity || obs.hasSqueeze;
     w.drs = c.drs; w.boost = c.boostOn;
     // Brakes later than on his own: the share of the brakes he adds, in metres
     w.late = 0;
-    if (c.late > 0) { const low = c.plan[c.apex[env.idx]] * mul; w.late = Math.min(9, c.late / 0.85 * Math.max(0, c.v * c.v - low * low) / 50); }
+    if (c.late > 0 && !(k.wish.keep < 20)) { const low = c.plan[c.apex[env.idx]] * mul; w.late = Math.min(6, c.late / 0.85 * Math.max(0, c.v * c.v - low * low) / 50); }
     // Tow and wake of the car ahead
     const ease = 8 / 400, bad = c.dirtyAirLevel;
     k.drag += (1 - 0.25 * c.draftLevel - k.drag) * ease;
@@ -145,7 +147,7 @@ export class RivalField {
       const d = ((s - c.s + 1.5 * L) % L) - L / 2;
       if (d < 3 || d > 70) return;
       const aside = lat - c.lat, soon = aside + (vLat - c.vLat) * 0.35;
-      if (Math.abs(aside) > 2.1 && Math.abs(soon) > 1.9) return;
+      if (Math.abs(aside) > 2.1 && Math.abs(soon) > 1.9 && !(d > 4.6 && Math.abs(lat - c.targetLat) < 1.8)) return; // in his way now, soon, or where he is going
       const spare = d - 5.3 - 0.06 * c.v - (race.wet ? 1 : 0), closing = c.v - v;
       const need = closing > 0 ? closing * closing / (2 * Math.max(1, d - 5.3)) : 0; // m/s² to be as slow as he is on reaching him
       if (spare > 1 + 1.2 * Math.max(0, closing) && need < 6) return;
@@ -185,9 +187,10 @@ export class RivalField {
     const { race, road, sim } = this, { geom } = race;
     this.tick++;
     for (const k of this.seats) if (k.on && k.kick > 0) {
-      // Nothing sets a speed in the kernel, so he is pushed: along his nose, at his centre, without damage
-      const s = k.car.state(), [x, y, z, w] = s.quat, fx = 2 * (x * z + y * w), fz = 1 - 2 * (x * x + y * y), miss = k.kickV - (s.linVel[0] * fx + s.linVel[2] * fz);
-      if (miss > 0.5) k.car.applyCarContact(s.pos[0], s.pos[1], s.pos[2], fx, 0, fz, 0, Math.min(16000, miss * CAR.massKg), 1);
+      // Nothing sets a speed in the kernel, so he is pushed along the road, at his centre, without damage
+      const s = k.car.state(), t = race.track.tangent[k.idx], miss = k.kickV - (s.linVel[0] * t[0] + s.linVel[1] * t[1] + s.linVel[2] * t[2]);
+      // once above the centre of mass and once as far below it, or the nose would dip
+      if (miss > 0.5) for (const up of [2, -2]) k.car.applyCarContact(s.pos[0], s.pos[1] + up, s.pos[2], t[0], t[1], t[2], 0, Math.min(16000, miss * CAR.massKg * 0.45), 1);
       k.kick--;
     }
     sim.stepCars();
@@ -226,7 +229,7 @@ export class RivalField {
     const { race } = this, { car, driver: d } = k;
     if (c.damage >= 0.85 && race.phase === "racing" && !c.finished) { race._retire(c, c.idx, 1, 0, 0, 0, true); return; }
     c.energy = car.energy(); c.wingOpen = car.drsOpen();
-    c.tireWear = clamp(Math.max(car.tireWear(0) + car.tireWear(1), car.tireWear(2) + car.tireWear(3)) / 2, 0, 1);
+    c.tireWear = clamp(Math.max(car.tireWear(0), car.tireWear(1), car.tireWear(2), car.tireWear(3)), 0, 1); // the worst one counts for the stops
     c.tireTempC = (car.tireTemp(0) + car.tireTemp(1) + car.tireTemp(2) + car.tireTemp(3)) / 4;
     k.feel = tyreFeel(car, race.wet, this.life);
     const damage = car.damage(0), parts = car.partFlags();
@@ -238,14 +241,16 @@ export class RivalField {
     }
     c.damage = damage;
     if (race.phase !== "racing" || c.finished) return;
-    const broken = (parts & WHEELS) !== 0 || damage > 0.85;
-    if (broken && c.v < 12 || (d.lostT > HELP_SEC && k.helps >= GIVE_UP)) { // three wheels, or stuck for good
+    // In trouble: turned round, or creeping about beside the road without finding back
+    k.away = c.offRoad && c.v < 8 ? k.away + SLOW_LOOK / 400 : 0;
+    const stuck = Math.max(d.lostT, k.away) > HELP_SEC, broken = (parts & WHEELS) !== 0 || damage > 0.85;
+    if (broken && c.v < 12 || (stuck && k.helps >= GIVE_UP)) { // three wheels, or stuck for good
       if (race._retire(c, c.idx, clamp(0.6 + 0.5 * damage, 0.6, 1.25), 0, 0, 0, true)) return;
     }
     // Marshals push him back on the road when he cannot get away on his own and nobody is coming
-    if (d.lostT > HELP_SEC && !this._comes(c)) {
+    if (stuck && !this._comes(c)) {
       car.rejoin(false);
-      k.helps++; this.helped++;
+      k.helps++; this.helped++; k.away = 0;
       d.place(k.idx, c.lat); k.vLast = 0;
     }
   }

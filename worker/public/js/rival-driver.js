@@ -13,8 +13,8 @@ const LOCK = CAR.steeringLockDeg * 0.017453292519943295, AXLES = 2.6; // rad; m 
 /** He thinks and acts a hundred times a second, every fourth tick. */
 export const EVERY = 4;
 const DT = EVERY / 400;
-const HOLDS = [1.2, 1], STOPS = 0.97; // shares of the grip in bends and of the brakes (dry, wet) that he never goes beyond, except by mistake
-const LATE_M = 8;         // m he brakes too late when he gets it wrong
+const HOLDS = [1.2, 1], STOPS = 0.91; // shares of the grip in bends and of the brakes (dry, wet) that he never goes beyond, except by mistake
+const LATE_M = 7;         // m he brakes too late when he gets it wrong
 
 /** What he is doing: driving, sliding with no hope of catching it, turning round, or getting away from something backwards. */
 export const DOING = Object.freeze({ DRIVE: 0, SPIN: 1, TURN: 2, BACK: 3 });
@@ -133,7 +133,7 @@ export class RivalDriver {
     this.corner = -1; this.shift = 0; this.nerve = 1;
     this.error = 0; this.errorT = -1; this.errorAt = -1; this.rash = false;
     this.doing = DOING.DRIVE; this.t = 0; this.stuck = 0;
-    this.credit = 0; this.spark = false; this.onBrake = this.over = 0;
+    this.credit = 0; this.spark = false; this.onBrake = this.over = this.straight = 0;
     this.from = -1; this.clock = 0; this.clean = true; this.sum = 0; this.steps = 0;
     this.caught = 0; this.spins = 0;
     this.lostT = 0; this.sinceT = 99; // s he has been trying to get going again: after twenty somebody has to help him
@@ -176,7 +176,9 @@ export class RivalDriver {
     // What he feels, a moment after it happens
     const feel = DT / (DT + this.late);
     this.slip += (Math.max(W[2].slipRatio, W[3].slipRatio) - this.slip) * feel;
-    this.lock += (Math.min(W[0].slipRatio, W[1].slipRatio, W[2].slipRatio, W[3].slipRatio) - this.lock) * feel;
+    // An unloaded wheel on the inside may stand still; it matters when the other one of the axle does too
+    const a = W[0].slipRatio, b = W[1].slipRatio, e = W[2].slipRatio, g = W[3].slipRatio;
+    this.lock += (0.4 * Math.min(a, b, e, g) + 0.6 * Math.min(Math.max(a, b), Math.max(e, g)) - this.lock) * feel;
     const rear = v > 4 ? (side - 1.3 * yaw) / v : 0;     // the angle at which the tail runs, left positive
     this.slide += (rear - this.slide) * feel;
 
@@ -212,7 +214,7 @@ export class RivalDriver {
     const fast = Math.max(6, v), real = yaw / fast, grip = lateralAt(fast, this.wet);
     let wheel = (AXLES * bend * (1 + 0.0011 * v * v) + 1.1 * AXLES * (v > 5 ? bend - real : 0)) / LOCK;
     const most = 1.12 * steeringAt(fast, this.wet);
-    wheel = clamp(wheel, -most, most) * (1 - 0.3 * this.over);
+    wheel = clamp(wheel, -most, most) * (1 - 0.45 * this.over) * (1 - 0.6 * this.straight);
     // The tail comes round: the wheel goes where the car is going
     const loose = Math.abs(this.slide) - 0.085, sliding = v > 6 && loose > 0 && this.slide * yaw < 0;
     if (sliding) {
@@ -241,12 +243,13 @@ export class RivalDriver {
     if ((off > 0.3 || this.over > 0.9) && !this.error && !this.warned) { this.warned = true; this.fear.set(corner, Math.max(0.9, (this.fear.get(corner) ?? 1) - 0.02)); }
     // When he gets it wrong he aims at what the tyres hold at the very most, and that six metres late or a little faster
     const late = wrong === ERROR.LATE, bold = wrong === ERROR.FAST, shift = late ? LATE_M : this.shift + (wish.late > 0 ? wish.late * clamp(((corner - i + S) % S) * R.step / 40, 0, 1) : 0), brave = late || bold ? 2 : mul;
-    const hold = wish.grip * (late ? this.wet ? 1 : 1.15 : bold ? this.wet ? 1.07 : 1.2 : this.fear.get(corner) ?? 1);
+    const hold = wish.grip * (late ? this.wet ? 1 : 1.08 : bold ? this.wet ? 1.07 : 1.15 : this.fear.get(corner) ?? 1);
     const read = (table, d) => { let k = along + d, m = i; while (k > R.seg[m]) { k -= R.seg[m]; m = m + 1 === S ? 0 : m + 1; } const e = m + 1 === S ? 0 : m + 1; return table[m] + (table[e] - table[m]) * Math.max(0, k) / R.seg[m]; };
     const ahead = 0.1 * v + 1, own = Math.max(0, ahead - shift), edge = late ? own : ahead, reach = Math.max(4, 0.12 * v);
     const at = (d) => Math.min(read(P.v, own + d) * brave, read(P.most, edge + d) * hold), v0 = at(0), v1 = at(reach), v2 = at(2 * reach);
     const want = Math.min(v0, wish.cap);
     this.over = clamp((v - want - 1.5) / 5, 0, 1);                   // much too fast: first slower, then round
+    this.straight = clamp((v - want - 7) / 8, 0, 1);                  // no hope of getting round: all of the brakes, straight on
     const slow = Math.min(v1 * v1 - v0 * v0, v2 * v2 - v1 * v1) / (2 * reach);
     // Until he is as fast as the plan he keeps pushing; only there do its brakes begin
     const near = slow < 0 ? clamp(1.25 - 0.8 * (want - v), 0, 1) : wish.cap < v0 ? 0 : 1;
@@ -262,7 +265,7 @@ export class RivalDriver {
       this.onBrake += DT;
       brake = best * clamp((-acc - roll) / Math.max(4, stop - roll), 0, 1);
       const panic = late && this.errorT < 9 && this.onBrake < 0.7; // he sees the corner coming and steps on it
-      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over, left2)); if (this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.05, 1); }
+      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over + 0.38 * this.straight, left2)); if (this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.05, 1); }
       else brake = Math.min(1, brake * 1.35);
       if (v < 1 && want < 0.5) brake = 0.5;
     } else {
@@ -361,7 +364,7 @@ export class RivalDriver {
   _give(v, rpm, gear) {
     const o = this.out;
     if (--this.wait <= 0 && gear > 0 && !(o.flags & (FLAG.SHIFT_UP | FLAG.SHIFT_DOWN))) {
-      if (rpm > CAR.shiftUpRpm && gear < CAR.gears.length && this.gas > 0.1) { o.flags |= FLAG.SHIFT_UP; this.wait = 9; }
+      if (rpm > CAR.shiftUpRpm && gear < CAR.gears.length && this.gas > 0.1) { o.flags |= FLAG.SHIFT_UP; this.wait = rpm > CAR.redlineRpm ? 4 : 9; }
       else if (rpm < CAR.shiftDownRpm && gear > 1) { o.flags |= FLAG.SHIFT_DOWN; this.wait = 11; }
     }
     o.steer = Math.round(clamp(this.steer, -1, 1) * 32767);

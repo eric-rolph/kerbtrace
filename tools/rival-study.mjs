@@ -7,7 +7,7 @@
 //   hands    pedals and steering wheel of one rival in every braking zone; --kernel: of three on the full physics too (rival-driver.js)
 //   between  how far apart the drivers of a field are: lines, braking points, speeds
 //   pack     races: passes, company, cars side by side, contacts, mistakes, how the order of the grid changes
-//   cost     time per step of the whole field, and of the full physics for as many cars
+//   cost     time per tick of the whole field as it is, and with its drivers and cars on the full physics
 // Without a name: hands, between and pack. A star marks a middle value outside what 10 to 90 % of the people do.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -61,13 +61,13 @@ function handsOf(t) {
 // it again before each study, or the figures of an older circuit are used for the next one.
 const module = new WebAssembly.Module(readFileSync(join(root, "assets/practice/ar01.wasm"))), sim = await Sim.instantiate(module);
 
-function field(track, level, cars, laps, seed, walls = null) {
+function field(track, level, cars, laps, seed, walls = null, realRivals = false) {
   sim.loadTrack(track.bytes, args.wet);
-  const M = new AIRaceManager(track, {}), s = { gridSize: cars + 1, laps, skillMode: level, placementMode: "choose", chosenSlot: cars + 1, seed };
+  const M = new AIRaceManager(track, {}), s = { gridSize: cars + 1, laps, skillMode: level, placementMode: "choose", chosenSlot: cars + 1, seed, realRivals };
   Math.random = seeded(seed * 104729 + 11);
   M.setWet(args.wet);
   if (walls) M.setWorldColliders(walls);
-  M.setupRace(buildLocalFallbackGrid({ ...s, wet: args.wet }), s, { wet: args.wet, playerBestMs: 0 });
+  M.setupRace(buildLocalFallbackGrid({ ...s, wet: args.wet }), s, { wet: args.wet, playerBestMs: 0, sim });
   M.goGreen();
   // The player's place stays empty: he stands aside, off the road
   const g = M.geom, i = g.S >> 1, c = track.center[i];
@@ -228,17 +228,18 @@ if (modes.includes("pack")) for (const level of levels) {
 }
 
 if (modes.includes("cost")) {
-  const { track } = tracks[0], { M, aside } = field(track, levels[0], +args.cars, 5, 3, buildWorldLayout(track).worldColliders);
-  for (let k = 0; k < 4000; k++) M.stepPhysics(DT, null, aside, false, 0);
-  let t = performance.now();
-  for (let k = 0; k < 8000; k++) M.stepPhysics(DT, null, aside, false, 0);
-  const model = (performance.now() - t) / 8, sims = [];
-  for (let i = 0; i < +args.cars; i++) { const s = await Sim.instantiate(module); s.loadTrack(track.bytes, args.wet); sims.push(s); }
-  for (let k = 0; k < 800; k++) for (const s of sims) s.step(0, 30000, 0, 0);
-  t = performance.now();
-  for (let k = 0; k < 1200; k++) for (const s of sims) s.step(k % 400 < 200 ? 900 : -900, 22000, 0, 0);
-  const physics = (performance.now() - t) / 1.2, share = (us) => `${us.toFixed(1)} us a step, ${(us * 400 / 10000).toFixed(1)} % of one thread`;
-  console.log(`\nCost of ${M.cars.length} rivals: as they are ${share(model)}; on the full physics ${share(physics)}, ${(sims.reduce((s, x) => s + x.e.memory.buffer.byteLength, 0) / 1e6).toFixed(0)} MB`);
-  result.push({ mode: "cost", cars: M.cars.length, model, physics });
+  const { track } = tracks[0], walls = buildWorldLayout(track).worldColliders, share = (us) => `${us.toFixed(0)} us a tick, ${(us * 400 / 10000).toFixed(1)} % of one thread`;
+  const timed = (n, step) => { const t = performance.now(); for (let k = 0; k < n; k++) step(k); return (performance.now() - t) * 1000 / n; };
+  const today = field(track, levels[0], +args.cars, 5, 3, walls);
+  for (let k = 0; k < 4000; k++) today.M.stepPhysics(DT, null, today.aside, false, 0);
+  const model = timed(8000, () => today.M.stepPhysics(DT, null, today.aside, false, 0));
+  // The same field with realRivals: racecraft, drivers and kernel, then the drivers and the kernel alone in the same race
+  const real = field(track, levels[0], +args.cars, 5, 3, walls, true), run = () => real.M.stepPhysics(DT, null, real.aside, false, 0);
+  for (let k = 0; k < 8000; k++) run();
+  const whole = timed(8000, run), seats = real.M.field.seats;
+  const drivers = timed(2000, (k) => { for (const q of seats) if ((k + q.c.idx) % EVERY === 0) { const o = q.driver.step(q.state, q.car.rpm(), q.car.gear(), q.wish); q.car.drive(o.steer, o.throttle, o.brake, o.flags); } });
+  const kernel = timed(2000, () => sim.stepCars());
+  console.log(`\nCost of ${real.M.cars.length} rivals: as they are ${share(model)}; on the full physics ${share(whole)}, of that kernel ${share(kernel)}, drivers ${share(drivers)}`);
+  result.push({ mode: "cost", cars: real.M.cars.length, model, whole, kernel, drivers });
 }
 if (args.json) writeFileSync(args.json, JSON.stringify(result, null, 1));
