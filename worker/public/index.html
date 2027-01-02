@@ -345,7 +345,8 @@
   </section>
   <div id="vehicle">
     <span class="orbitHint" title="Drag car to orbit"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M10 4C-4 6-1 15 14 15s18-9 4-11M10 11l5 4-5 4"/></svg></span>
-    <span class="number" id="carNumBadge">27</span><div><b id="carTeamBadge">Rossavel Racing</b><small>AR-01</small></div>
+    <span class="number" id="carNumBadge">27</span><div><b id="carTeamBadge">Rossavel Racing</b><small id="carClassTag">AR-01</small></div>
+    <button type="button" id="pickCar" aria-haspopup="dialog" aria-controls="carChooser"><span>Single-seater</span><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
     <button id="paintBtn" type="button" aria-expanded="false" aria-controls="liveryPicker">Paint</button>
     <div class="switch"><button id="prev" aria-label="Previous car angle"><svg class="icon"><use href="#next"/></svg></button><span class="camPips" id="camPips" aria-hidden="true"><i class="on"></i><i></i><i></i></span><button id="nextAngle" aria-label="Next car angle"><svg class="icon"><use href="#next"/></svg></button></div>
   </div>
@@ -969,6 +970,26 @@
   <div class="panelTitle"><h2 id="champTitle">Championship</h2><button type="button" data-close aria-label="Close the championship">✕</button></div>
   <div data-body></div>
 </dialog>
+<dialog id="carChooser" class="panel" aria-labelledby="entryTitle">
+  <div class="panelTitle"><h2 id="entryTitle">Choose car</h2><button id="entryClose" type="button" aria-label="Close">×</button></div>
+  <div id="entryClasses" role="group" aria-label="Class"></div>
+  <div id="entryMakes" role="group" aria-label="GT3 make" hidden></div>
+  <section aria-live="polite" aria-atomic="true">
+    <div class="entryInfo">
+      <h3 id="entryName"></h3>
+      <div class="switch">
+        <button id="entryPrev" aria-label="Previous angle"><svg class="icon"><use href="#next"/></svg></button>
+        <button id="entryNext" aria-label="Next angle"><svg class="icon"><use href="#next"/></svg></button>
+      </div>
+    </div>
+    <p id="entryLayout"></p>
+    <p id="entrySpec"></p>
+    <p id="entryTrait"></p>
+    <p id="entryField"></p>
+  </section>
+  <p id="entryStatus" role="status"></p>
+  <button class="primary" id="chooseEntry" type="button">Keep this car</button>
+</dialog>
 <dialog id="circuits" class="panel" aria-labelledby="circuitTitle">
   <div class="panelTitle"><h2 id="circuitTitle">Circuits</h2><button id="closeCircuits" aria-label="Close circuits">✕</button></div>
   <section id="ownCircuits" aria-labelledby="ownTitle">
@@ -1071,7 +1092,8 @@
       <div class="row" id="cueSetting" hidden><label for="turnCues">Turn signs<small>Next turn, distance and speed</small></label><input type="checkbox" id="turnCues" checked></div>
       <div class="row"><label for="ghostChoice">Ghost to race<small>The lap you drive against</small></label><select id="ghostChoice"><option value="next">Next rival</option><option value="best">My best</option><option value="first">First place</option><option value="off">Off</option></select><input type="checkbox" id="showGhost" checked hidden></div>
       <div class="row"><label>Driving hints<small>The tips of your first laps</small></label><button id="hintsAgain" type="button">Show again</button></div>
-      <h3>Car setup · next start</h3>
+      <h3 id="carSetupTitle">Car setup · next start</h3>
+      <p id="sealedCar" hidden></p>
       <div class="row"><label for="carWing">Wing trim<small>Less drag to the left, more grip to the right</small></label><input type="range" id="carWing" min="-3" max="3" value="0"><output for="carWing" id="carWingVal">0</output></div>
       <div class="row"><label for="carBias">Front brake balance<small>Nominal front share. Rear brake control can increase it as you slow.</small></label><input type="range" id="carBias" min="-4" max="4" value="0"><output for="carBias" id="carBiasVal">58%</output></div>
       <div class="row"><label for="carGearing">Final drive<small>Longer gears to the left, shorter to the right</small></label><input type="range" id="carGearing" min="-3" max="3" value="0"><output for="carGearing" id="carGearingVal">100%</output></div>

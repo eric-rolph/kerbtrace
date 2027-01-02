@@ -2,7 +2,7 @@
 // circuit, leaves the driver alone as long as the car can still make the next corner,
 // and steps on the brake at the last moment. Like every help it shapes the inputs
 // before they are recorded, so a replay needs to know nothing about it.
-import { CAR, brakingAt, lateralAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { speedPlan } from "./guide-lap.js";
 
 // Share of the car's speed at the limit. LAST: the help steps in here. SAFE: down to
@@ -33,14 +33,16 @@ export class BrakeHelp {
   }
 
   /** The circuit and the road that the next laps are driven on. Not for the hot path. */
-  load(track, wet = false) {
+  load(track, wet = false, carModel = 0) {
     this.reset();
     this.speeds = null;
     if (!(track?.S > 8)) return;
+    this.limits = performanceOf(carModel);
+    const { lateralAt, brakingAt } = this.limits;
     // The closed-wing engine-only maximum caps the guide driver. Using it
     // here makes Easy brake on an empty straight when hybrid power arrives.
     const planningCeiling = (360 / 3.6) / (LAST_DRY - FAST);
-    this.speeds = Float32Array.from(speedPlan(track, lateralAt(0, wet), brakingAt(0, wet), wet, planningCeiling));
+    this.speeds = Float32Array.from(speedPlan(track, lateralAt(0, wet), brakingAt(0, wet), wet, planningCeiling, carModel));
     this.tangent = track.tangent;
     this.S = track.S;
     this.wet = wet;
@@ -81,12 +83,13 @@ export class BrakeHelp {
     const over = v - ahead * Math.min(this.share, last);
     if (over <= 0) {
       // Up to the speed of the corner there is gas, the closer the less.
-      if (ahead < CAR.topSpeed * 0.9) this.gas = clamp(0.25 - over * 0.3, 0, 1);
+      if (ahead < this.limits.CAR.topSpeed * 0.9) this.gas = clamp(0.25 - over * 0.3, 0, 1);
       return;
     }
     this.gas = 0;
     if (over < 0.6) return; // lifting is enough
-    this.brake = clamp((over - 0.4) * SOFT, 0, 1);
+    const most = this.limits.CAR.model ? this.limits.brakePedalAt(v, this.wet) : 1;
+    this.brake = clamp((over - 0.4) * SOFT, 0, most);
     this.active = this.brake > foot + 0.05;
     if (over > 1.2 && foot <= 0.15) {
       this.took = true;

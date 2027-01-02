@@ -1,7 +1,7 @@
 // Race control owns the line we follow and the instant the field is released.
 // Distances are signed metres from the *next* start line. A formation lap
 // runs from just behind -length to just behind zero, outside race timing.
-import { CAR } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { isLong } from "./race-length.js";
 import { rivalGear } from "./rival-dynamics.js";
 import { TyreWarmth, habit } from "./tyre-warmth.js";
@@ -585,6 +585,7 @@ export class RaceStart {
       if (Math.max(rr.slipRatio, lr.slipRatio) > .075) c.throttle *= .72;
     }
     c.wait -= dt;
+    const { CAR } = performanceOf(this.race.carModel);
     const up = sim.rpm() > CAR.shiftUpRpm && sim.gear() < CAR.gears.length;
     const down = sim.rpm() < CAR.shiftDownRpm && sim.gear() > 1;
     c.flags = c.wait > 0 ? 0 : up ? 2 : down ? 4 : 0;

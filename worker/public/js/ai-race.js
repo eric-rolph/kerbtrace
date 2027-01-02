@@ -26,7 +26,9 @@ import {
   STOP_LAPS, nearestLevel, paceOf, pickCast, raceWearRate, racingLine, seeded, solvePace, speedFactor, speedsFor, spread, standingLossMs, straightsAhead, styleOf,
   LIFE_WORN_THROUGH, tyreCondition, tyreLoad, tyresOf,
 } from "./rival-pace.js";
-import { CAR as SPEC } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
+import { isCarModel } from "./car-classes.js";
+import { rivalModel } from "./rival-cars.js";
 import { DAMAGE_SHARE } from "./rulebook.js";
 import { raceLifeFactor } from "./tyre-life.js";
 import { mediumLaps } from "./surface-map.js";
@@ -58,7 +60,10 @@ const signedDeltaS = (fromS, toS, total) => {
 
 export { CAR_HALF_L, CAR_HALF_W };
 export const CAR_MASS = CAR.mass;
-const WHEEL_RADIUS = SPEC.wheelRadius;
+const wheelRadius = c => performanceOf(c.carModel).CAR.wheelRadius;
+const fleetKey = (p, model) => model ? carKey(p) + "/" + model + "/" + p.number : carKey(p);
+const modelFor = (player, p, i) => player >= 2 && isCarModel(p.carModel) && p.carModel >= 2
+  ? p.carModel : rivalModel(player, i);
 
 // One worn front can decide a braking contest. Incomplete telemetry cannot
 // support a claim that the whole set is fresher than the rival's.
@@ -76,7 +81,7 @@ function mostWornTyre(sim) {
 // Keep the live phase bounded as before. A replay needs the complete turns
 // too, or an accelerating car can appear to roll backwards between samples.
 function rollWheels(c, dt) {
-  const phase = c.spinRad + (c.v / WHEEL_RADIUS) * dt;
+  const phase = c.spinRad + (c.v / wheelRadius(c)) * dt;
   c.spinTurns += Math.trunc(phase / (Math.PI * 2));
   c.spinRad = phase % (Math.PI * 2);
 }
@@ -429,9 +434,16 @@ export function buildTrackKinematics(track) {
     lineOff,
     drsZones: [],
   };
+  measureCircuit(track, geom, 0);
+  geom.drsZones = computeCircuitDrsZones(track, geom);
+  return geom;
+}
+
+function measureCircuit(track, geom, carModel) {
+  const { S, kappa, segLen } = geom;
   // How a good club driver gets round: the time from any place to any other, for gaps in seconds
   for (const wet of [false, true]) {
-    const line = racingLine(track, geom, wet), speeds = new Float64Array(S), cum = new Float64Array(S);
+    const line = racingLine(track, geom, wet, 1, carModel), speeds = new Float64Array(S), cum = new Float64Array(S);
     const ms = lapMsOn(line, speedsFor(geom, line, 0.88, undefined, wet), wet, 1, speeds);
     for (let i = 0, t = 0; i < S; i++) {
       cum[i] = t;
@@ -440,15 +452,13 @@ export function buildTrackKinematics(track) {
     }
     geom[wet ? "baseWetSpeeds" : "baseDrySpeeds"] = speeds;
     // When pinched off line there may be no room to open the next turn.
-    geom[wet ? "laneWet" : "laneDry"] = speedsFor(geom, { kappa, len: segLen }, 0.97, undefined, wet);
+    geom[wet ? "laneWet" : "laneDry"] = speedsFor(geom, { kappa, len: segLen, carModel }, 0.97, undefined, wet);
     geom[wet ? "cumWetTime" : "cumDryTime"] = cum;
     // The author's lap, driven like a time trial from standstill
-    geom[wet ? "refWetMs" : "refDryMs"] = authorMs(track, geom, wet) + standingLossMs(track, geom, wet);
+    geom[wet ? "refWetMs" : "refDryMs"] = authorMs(track, geom, wet, carModel) + standingLossMs(track, geom, wet, carModel);
     if (!(ms > 0)) throw new Error("no lap time for this circuit");
   }
   geom.cumTime = geom.cumDryTime;
-  geom.drsZones = computeCircuitDrsZones(track, geom);
-  return geom;
 }
 
 function sampleTrackAtS(track, geom, sRaw, out) {
@@ -562,10 +572,11 @@ export function buildLocalFallbackGrid(req = {}) {
       ? "Smooth hands win in the rain, the throttle can wait."
       : "A good tow down the longest straight sets up the best passing place.",
     raceEngineerIntro: "Radio check. Watch the lights, and get a clean launch.",
-    rivals: field.map(({ reserve: _reserve, ...d }) => {
+    rivals: field.map(({ reserve: _reserve, ...d }, i) => {
       const skill = base / (1 + (d.pace - mean) / 100);
       return {
         ...d,
+        ...(req.carModel ? { carModel: rivalModel(req.carModel, i) } : {}),
         team: resolveTeamLivery(d.teamId).name,
         skill: +clamp(skill, 0.62, 1.1).toFixed(4),
         wetSkill: +clamp(skill / (1 + d.wet / 100), 0.62, 1.1).toFixed(4),
@@ -726,6 +737,7 @@ export class AIRaceManager {
     onPlayerFlag = null, onClassified = null, onRedFlag = null, onSteward = null, canCoachPass = null } = {}) {
     this.track = track;
     this.geom = buildTrackKinematics(track);
+    this.carModel = 0;
     this.drsZones = this.geom.drsZones;
     this.scene = scene;
     this.heroAssets = heroAssets;
@@ -1094,15 +1106,29 @@ export class AIRaceManager {
     this._spotterLastDraft = -999;
   }
 
+  /** Set the reference lap, timing gaps and passing zones for a new field. */
+  setCar(model) {
+    if (!isCarModel(model)) throw new RangeError("Unknown car");
+    if (this.carModel === model) return;
+    measureCircuit(this.track, this.geom, model);
+    this.carModel = this._playerBody.carModel = model;
+    this.drsZones = model ? [] : this.geom.drsZones;
+    this._straightsDry = straightsAhead(this.geom, racingLine(this.track, this.geom, false, 1, model));
+    this._straightsWet = straightsAhead(this.geom, racingLine(this.track, this.geom, true, 1, model));
+    this._qualiField = null;
+    this.referenceMs = null;
+  }
+
   /** Pre-allocate distinct fictional team AI car meshes so mid-drive WebGL compiles stay strictly 0! */
-  ensureFleetPool(profiles = null, count = profiles?.length ?? 7) {
+  ensureFleetPool(profiles = null, count = profiles?.length ?? 7, model = this.carModel) {
     if (!this.scene) return;
-    profiles ??= getRivalTeamLiveries(this.playerTeam.id);
+    profiles ??= model ? castFor(count, this.playerTeam.id) : getRivalTeamLiveries(this.playerTeam.id);
     for (let i = 0; i < Math.min(count, profiles.length); i++) {
       const p = profiles[i];
-      const team = carLivery(p), key = carKey(p);
+      const carModel = modelFor(model, p, i);
+      const team = carLivery(p), key = fleetKey(p, carModel);
       if (this._meshPool.has(key)) continue;
-      const mesh = buildCar(team, 1, true, false, this.heroAssets, { rival: true, movingHubs: true });
+      const mesh = buildCar(team, 1, true, false, this.heroAssets, { rival: true, movingHubs: true, carModel, number: p.number });
       mesh.visible = false;
       mesh.userData.isAICar = true;
       const badgeHex = team.id === "nocturne" ? team.accentHex : team.primaryHex;
@@ -1112,17 +1138,18 @@ export class AIRaceManager {
         mesh.userData.tagSprite = tag;
       }
       this.scene.add(mesh);
-      if (this.scene.isScene) (this._fleetWheels ??= new RivalWheels(this.scene, 2 * (GRID_MAX + 2))).add(mesh);
+      if (!carModel && this.scene.isScene) (this._fleetWheels ??= new RivalWheels(this.scene, 2 * (GRID_MAX + 2))).add(mesh);
       this._meshPool.set(key, mesh);
     }
   }
 
   /** Build one more car of the field ahead of a race. Returns it, or null when all of them exist. */
   addFleetCar() {
-    const teams = getRivalTeamLiveries(this.playerTeam.id), next = teams.find((t) => !this._meshPool.has(resolveTeamLivery(t.teamId ?? t).id));
+    const teams = this.carModel ? castFor(7, this.playerTeam.id) : getRivalTeamLiveries(this.playerTeam.id);
+    const next = teams.map((p, i) => ({ ...p, carModel: rivalModel(this.carModel, i) })).find(p => !this._meshPool.has(fleetKey(p, p.carModel)));
     if (!next) return null;
     this.ensureFleetPool([next], 1);
-    return this._meshPool.get(resolveTeamLivery(next.teamId ?? next).id) ?? null;
+    return this._meshPool.get(fleetKey(next, next.carModel)) ?? null;
   }
 
   /** Hide all AI cars cleanly when returning to Time Trial or Menu. */
@@ -1160,8 +1187,16 @@ export class AIRaceManager {
   }
 
   /** Prepare an AI grid (uses Cloudflare Workers AI response or fallback) and compute standing grid poses. */
-  setupRace(gridResponse, settings = {}, { wet = false, qualifyingLapMs = null, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, tyreLife = false, grid = null, sim = null } = {}) {
+  setupRace(gridResponse, settings = {}, { wet = false, qualifyingLapMs = null, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, tyreLife = false, grid = null, sim = null, carModel = grid?.carModel ?? settings.carModel ?? sim?.carModel ?? this.carModel } = {}) {
+    this.setCar(carModel);
+    if (sim?.carModel !== undefined && sim.carModel !== carModel) sim.setCar(carModel);
+    if (carModel) tyreLife = false;
     this.settings = { ...DEFAULT_RACE_SETTINGS, ...settings };
+    if (carModel) {
+      this.settings.carModel = carModel;
+      this.settings.startTyre = "M";
+      if (!Number(this.settings.pitRules)) this.settings.pitRules = "free";
+    }
     this.wet = !!wet;
     this.totalLaps = this.scheduledLaps = lapsOf(this.settings.laps, this.geom.totalLen);
     this.limitMs = limitOf(this.settings.laps);
@@ -1181,7 +1216,8 @@ export class AIRaceManager {
     this.gridMeta = gridResponse ?? buildLocalFallbackGrid({ ...this.settings, playerTeamId: this.playerTeam.id, wet: this.wet });
     const quali = grid ?? (qualifyingLapMs > 15_000 && this._qualiField?.key === this._fieldKey() ? this._qualiField : null);
     if (quali) this.basePace = quali.basePace;
-    const rivals = quali?.rivals ?? this._field(this.gridMeta.rivals, qualifyingLapMs ?? playerBestMs, referenceMs);
+    const rivals = quali ? (carModel ? quali.rivals.map((p, i) => ({ ...p, carModel: modelFor(carModel, p, i) })) : quali.rivals)
+      : this._field(this.gridMeta.rivals, qualifyingLapMs ?? playerBestMs, referenceMs);
     // Who misses the start is drawn once. A race that is driven on brings its own list, and its people have their places.
     const real = this.settings.failures !== false;
     this.absent = grid ? grid.absent ?? [] : real ? missingAtStart(rivals, seed) : [];
@@ -1210,7 +1246,7 @@ export class AIRaceManager {
     this.cars = [];
     this._carById.clear();
     this.pace = this.basePace;
-    this.playerPaceMs = qualifyingLapMs > 15_000 ? qualifyingLapMs - standingLossMs(this.track, this.geom, this.wet) : 0;
+    this.playerPaceMs = qualifyingLapMs > 15_000 ? qualifyingLapMs - standingLossMs(this.track, this.geom, this.wet, this.carModel) : 0;
     if (quali && this.settings.skillMode === "adaptive") this.pace = adaptPace(this.pace, this.playerPaceMs, this._authorFlyingMs());
     this.lastAdaptLap = 0;
     this._leaderHome = false;
@@ -1220,10 +1256,10 @@ export class AIRaceManager {
       : this.settings.stewards ?? (this.basePace < 1 / levelFactor(30) ? "warnings" : "full"));
 
     // With only a few laps to go nobody stops and everybody is on the same tyre
-    const driveline = hasDriveline(this.track.bytes);
+    const driveline = !carModel && hasDriveline(this.track.bytes);
     const level = levelFromSettings(this.settings) ?? 45;
     const cautionAtStart = clamp((80-level)/65, 0, 1);
-    const DRY_COMPOUNDS = this.totalLaps >= 5 ? ["S", "M", "S", "M", "H", "S", "M"] : ["S"];
+    const DRY_COMPOUNDS = carModel ? ["M"] : this.totalLaps >= 5 ? ["S", "M", "S", "M", "H", "S", "M"] : ["S"];
     // On a circuit whose tyres have a life the race matches it to its distance (tyre-life.js); "real" is the other choice.
     this.tyresWear = this.settings.tyreWear !== "off";
     this.tyreWearRate = !this.tyresWear ? 0 : tyreLife ? raceLifeFactor(this.totalLaps * this.geom.totalLen, this.settings.tyreWear === "real")
@@ -1234,7 +1270,7 @@ export class AIRaceManager {
     this._playerWears = false;
     this.sessionSectorBestsMs.fill(Infinity);
     this.playerSectorStates.fill(0);
-    this.playerCompound = this.wet ? "W" : isLong(this.settings.laps) && KIND[this.settings.startTyre] < KIND.W ? this.settings.startTyre : "S";
+    this.playerCompound = this.wet ? "W" : carModel ? "M" : isLong(this.settings.laps) && KIND[this.settings.startTyre] < KIND.W ? this.settings.startTyre : "S";
     this.playerKinds = KIND[this.playerCompound];
     this.playerSets = [{ kind: this.playerCompound, lap: 1 }];
     this.limitedSets = this.planned && this.rule.kind === "gp" && isLong(this.settings.laps);
@@ -1251,7 +1287,7 @@ export class AIRaceManager {
       const prof = grid?.slots ? rivals[grid.slots.indexOf(slot)] : sortedRivals[rCursor++];
       if (!prof || this.absent.some((a) => a.who === prof)) continue; // his place on the grid stays empty
       const pose = computeGridSlot(this.track, slot, this.geom);
-      const mesh = this._meshPool.get(carKey(prof)) ?? null;
+      const mesh = this._meshPool.get(fleetKey(prof, prof.carModel)) ?? null;
       if (mesh) mesh.visible = true;
 
       // Initial negative progress offset behind start/finish line so start-line crossing opens Lap 1 cleanly
@@ -1271,6 +1307,7 @@ export class AIRaceManager {
         id: prof.id,
         code: prof.code,
         profile: prof,
+        carModel: prof.carModel ?? 0,
         hexCss: "#" + (towerHex >>> 0).toString(16).padStart(6, "0"),
         mesh,
         gridSlot: slot,
@@ -1337,7 +1374,7 @@ export class AIRaceManager {
         atkLook: 0,    // s until he works out again how far he would get
         atkSees: 0,
         atkWay: 0,
-        energy: 1,
+        energy: carModel ? 0 : 1,
         recovered: 0,
         wingOpen: 0,
         boostOn: false,
@@ -1537,7 +1574,13 @@ export class AIRaceManager {
   }
 
   /** The author's flying lap: from the game's reference (driven from standstill) or worked out from the circuit. */
-  _authorFlyingMs(wet = this.wet) {
+  _authorFlyingMs(wet = this.wet, carModel = this.carModel) {
+    if (carModel) {
+      // Class laps have no single-seater reference. Keep one reference per
+      // model so a long straight or tight infield can favour a different GT.
+      const times = this._classTimes ??= [];
+      return times[2 * carModel + Number(wet)] ??= authorMs(this.track, this.geom, wet, carModel);
+    }
     const own = authorMs(this.track, this.geom, wet);
     if (!(this.referenceMs > 15_000)) return own;
     const dry = this.referenceMs - standingLossMs(this.track, this.geom);
@@ -1557,9 +1600,9 @@ export class AIRaceManager {
     const level = levelFromSettings(this.settings);
     const author = this._authorFlyingMs();
     this.basePace = level !== null ? 1 / levelFactor(level)
-      : lapMs > 15_000 ? paceOf(lapMs - standingLossMs(this.track, this.geom, this.wet), author)
+      : lapMs > 15_000 ? paceOf(lapMs - standingLossMs(this.track, this.geom, this.wet, this.carModel), author)
         : clamp(mean || 1 / 1.18, ADAPT_MIN, ADAPT_MAX);
-    const loss = this.settings.qualiFormat === "laps" ? 0 : standingLossMs(this.track, this.geom, this.wet);
+    const loss = this.settings.qualiFormat === "laps" ? 0 : standingLossMs(this.track, this.geom, this.wet, this.carModel);
     return want.map((who, i) => {
       const r = (known ? raw.find((x) => x.id === who.id) : raw[i]) ?? who;
       const num = (v, d, lo, hi) => clamp(Number.isFinite(v) ? v : d, lo, hi);
@@ -1568,6 +1611,7 @@ export class AIRaceManager {
       const form = clamp(0.006 * 1.6 * spread(this._rand), -0.006, 0.006); // the form of the day
       const pace = (this.basePace * share * rain) / (1 + form);
       const t = resolveTeamLivery(who.teamId);
+      const carModel = rivalModel(this.carModel, i);
       const p = {
         ...who, skill: this.basePace * share, wetSkill: this.basePace * share * (r.skill > 0 && r.wetSkill > 0 ? r.wetSkill / r.skill : 1),
         aggression: num(r.aggression, who.aggression, 0.14, 0.96),
@@ -1578,32 +1622,34 @@ export class AIRaceManager {
         consistency: num(r.consistency, who.consistency, 0.4, 1),
         defensiveBias: num(r.defensiveBias, who.defensiveBias, 0.1, 0.95),
         teamId: t.id, team: t.name, colorHex: t.primaryHex, accentHex: t.accentHex, helmetHex: t.helmetHex, number: who.number ?? t.number,
-        form, paceMs: author / pace, qualiMs: 0,
+        ...(carModel ? { carModel } : {}),
+        form, paceMs: (carModel ? this._authorFlyingMs(this.wet, carModel) : author) / pace, qualiMs: 0,
       };
-      p.qualiMs = Math.round(this.rivalLapMs(p) * (1 + 0.013 * spread(this._rand)) + loss); // one lap: somebody always gets it wrong
+      const launch = loss && carModel !== this.carModel ? standingLossMs(this.track, this.geom, this.wet, carModel) : loss;
+      p.qualiMs = Math.round(this.rivalLapMs(p) * (1 + 0.013 * spread(this._rand)) + launch); // one lap: somebody always gets it wrong
       return p;
     });
   }
 
   /** A fast lap of the field these settings would make (ms), for the estimate on the setup page. */
-  fieldLapMs(settings, bestMs = null, referenceMs = null, wet = this.wet) {
+  fieldLapMs(settings, bestMs = null, referenceMs = null, wet = this.wet, carModel = settings?.carModel ?? this.carModel) {
     const level = levelFromSettings(settings), own = this.referenceMs;
     if (referenceMs > 15_000) this.referenceMs = referenceMs;
-    const author = this._authorFlyingMs(wet);
+    const author = this._authorFlyingMs(wet, carModel);
     this.referenceMs = own;
-    return author / (level !== null ? 1 / levelFactor(level) : bestMs > 15_000 ? paceOf(bestMs - standingLossMs(this.track, this.geom, wet), author) : 1 / 1.18);
+    return author / (level !== null ? 1 / levelFactor(level) : bestMs > 15_000 ? paceOf(bestMs - standingLossMs(this.track, this.geom, wet, carModel), author) : 1 / 1.18);
   }
 
   /** What a qualifying field was made for; the race takes it over if nothing of this has changed. */
   _fieldKey() {
     const s = this.settings;
-    return [s.gridSize, s.skillMode, s.level, s.aggressionPreset, s.qualiFormat, this.playerTeam.id, this.wet, (s.out ?? []).join("+")].join("|");
+    return [s.gridSize, s.skillMode, s.level, s.aggressionPreset, s.qualiFormat, this.playerTeam.id, this.wet, this.carModel, (s.out ?? []).join("+")].join("|");
   }
 
   /** The flying lap this rival can do on new soft tyres, in ms: the lap he really drives in a race, not a wish. */
   rivalLapMs(profile, wet = this.wet) {
     let ms = profile.paceMs;
-    if (wet !== this.wet) ms *= this._authorFlyingMs(wet) / this._authorFlyingMs(this.wet);
+    if (wet !== this.wet) ms *= this._authorFlyingMs(wet, profile.carModel) / this._authorFlyingMs(this.wet, profile.carModel);
     return ms * NEW_TYRES;
   }
 
@@ -1611,8 +1657,8 @@ export class AIRaceManager {
   _usePlan(c) {
     const key = this.wet ? "planWet" : "planDry";
     if (!c[key]) {
-      const ms = c.profile.paceMs * (this._planWet === this.wet ? 1 : this._authorFlyingMs(this.wet) / this._authorFlyingMs(this._planWet));
-      c[key] = solvePace(this.track, this.geom, ms, c.styleNow, this.wet);
+      const ms = c.profile.paceMs * (this._planWet === this.wet ? 1 : this._authorFlyingMs(this.wet, c.carModel) / this._authorFlyingMs(this._planWet, c.carModel));
+      c[key] = solvePace(this.track, this.geom, ms, c.styleNow, this.wet, c.carModel);
     }
     const p = c[key];
     c.line = p.line;
@@ -1623,6 +1669,14 @@ export class AIRaceManager {
     c.spare = p.spare;
     c.apex = p.apex;
     c.paceMs = p.lapMs;
+    if (c.carModel >= 2 && c.carModel !== this.carModel) {
+      // When forced off line each GT has its own braking distance.
+      const maps = this._otherLines ??= [], { kappa, segLen } = this.geom;
+      c.otherLine = maps[2 * c.carModel + Number(this.wet)] ??= {
+        lane: speedsFor(this.geom, { kappa, len: segLen, carModel: c.carModel }, .97, undefined, this.wet),
+        straight: straightsAhead(this.geom, racingLine(this.track, this.geom, this.wet, 1, c.carModel)),
+      };
+    }
     this.field?.plan(c);
     this._mixPace(c);
   }
@@ -1671,7 +1725,7 @@ export class AIRaceManager {
       const loss = pitLoss(this.pitLane, this.geom.totalLen, c.paceMs / 1000, P.len, 1, 0).green;
       c.stints = { wet, free, plan: new StintPlan({ laps, load: P.lapLoad * this.tyreWearRate, tyres: this.tyres, lapSec: c.paceMs / 1000,
         sens: c.paceSens, lossSec: (loss + STOP_RISK_SEC) * c.habits.stop, rule: free ? pitRule("free") : this.rule, wet, taste: c.habits.taste,
-        sets: this.limitedSets ? RACE_SETS : null }) };
+        sets: this.limitedSets ? RACE_SETS : null, singleDry: !!this.carModel }) };
     }
     return c.stints.plan;
   }
@@ -1699,7 +1753,7 @@ export class AIRaceManager {
   _newTyres(c, lap = null) {
     const left = Math.max(1, this.lapsExpected() - c.lap + (c.pitCrossedSF ? 1 : 0));
     let kind = this.planned ? this._stints(c).next(left, c.kinds, this.rule.stops - c.pitStops, c.shelf && newSets(c.shelf)).kind
-      : replacementTyres(c.compound, this.wet, Math.max(0, this.totalLaps - c.lap));
+      : replacementTyres(c.compound, this.wet, Math.max(0, this.totalLaps - c.lap), this.carModel);
     let wear = 0;
     if (c.shelf) ({ kind, wear } = swapSets(c.shelf, kind || leftKind(c.shelf, this.wet), { kind: c.compound, wear: c.tireWear }));
     c.compound = kind;
@@ -2453,8 +2507,10 @@ export class AIRaceManager {
    * Prepare live rival qualifying tower schedule for `qualify_race` (keeps 3D rival meshes hidden
    * so player drives solo on track while `#raceTower` populates live rival sectors & flying laps!).
    */
-  startQualifying(gridResponse = null, settings = {}, { wet = false, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, round = null } = {}) {
+  startQualifying(gridResponse = null, settings = {}, { wet = false, playerTeamId = DEFAULT_TEAM_ID, playerBestMs = null, referenceMs = null, round = null, carModel = settings.carModel ?? this.carModel } = {}) {
+    this.setCar(carModel);
     this.settings = { ...DEFAULT_RACE_SETTINGS, ...settings, raceFormat: "qualify_race" };
+    if (carModel) this.settings.carModel = carModel;
     this.wet = !!wet;
     this.playerTeam = resolveTeamLivery(playerTeamId);
     this.gridMeta = gridResponse ?? buildLocalFallbackGrid({ ...this.settings, playerTeamId: this.playerTeam.id, wet: this.wet });
@@ -2479,7 +2535,7 @@ export class AIRaceManager {
     this.playerLap = 1;
     this.playerProgress = 0;
     this.playerTotalDist = 0;
-    this.playerCompound = this.wet ? "W" : "S";
+    this.playerCompound = this.wet ? "W" : carModel ? "M" : "S";
     this.playerPitStops = 0;
     this.playerOutLapTimer = 0;
     this._qualiClockSec = 0;
@@ -2488,6 +2544,7 @@ export class AIRaceManager {
     // The race that follows starts with these drivers and these lap times
     // In a round of a weekend (weekend.js) these are the drivers who are still in it, with the laps they will do.
     const field = round ? round.people.filter((p) => round.laps[p.id] > 0).map((p) => ({ ...p, qualiMs: round.laps[p.id] })) : this._field(this.gridMeta.rivals, playerBestMs, referenceMs);
+    if (carModel && round) field.forEach((p, i) => { p.carModel = modelFor(carModel, p, i); });
     this._qualiField = round ? null : { key: this._fieldKey(), basePace: this.basePace, rivals: field };
     const flying = this.settings.qualiFormat === "laps";
     const refMs = field.reduce((a, r) => a + r.qualiMs, 0) / Math.max(1, field.length);
@@ -2513,6 +2570,7 @@ export class AIRaceManager {
         id: prof.id,
         code: prof.code,
         profile: prof,
+        carModel: prof.carModel ?? 0,
         hexCss: "#" + (towerHex >>> 0).toString(16).padStart(6, "0"),
         mesh: null,
         gridSlot: i,
@@ -2548,7 +2606,7 @@ export class AIRaceManager {
         sectorBestsMs: new Float64Array(3).fill(Infinity),
         lastSectors: new Float64Array(3),
         sectorStates: new Uint8Array(3),
-        compound: this.wet ? "W" : "S",
+        compound: this.wet ? "W" : carModel ? "M" : "S",
         tireTempC: 86,
         tireWear: 0,
         pitStops: 0,
@@ -2908,6 +2966,8 @@ export class AIRaceManager {
     this._lastPlayerPitMs = this.raceElapsedMs;
     if (this.wet) {
       this.playerCompound = "W";
+    } else if (this.carModel) {
+      this.playerCompound = "M";
     } else {
       const c = typeof compound === "string" ? compound.toUpperCase() : "";
       if (c === "S" || c === "M" || c === "H") {
@@ -3342,7 +3402,14 @@ export class AIRaceManager {
         if (outOfStart(c)) continue;
         if (c.overrunPop > 0) c.overrunPop = Math.max(0, c.overrunPop - dt * 5.8);
         // Staged 5-light standing-grid launch choreography (backward-compatible when litLights === 0)
-        if (lights >= 5) {
+        if (c.carModel) {
+          const { idle, limit, holdRpm } = performanceOf(c.carModel).CAR;
+          const target = holdRpm * c.launchBite;
+          const flutter = Math.sin(this.gridClockSec * (15 + i % 5) * Math.PI * 2 + i);
+          c.throttle = lights < 3 ? .15 + .29 * (.5 + .5 * Math.sin(4 * this.gridClockSec + i)) : .52 + .05 * lights;
+          const revs = lights < 3 ? idle + c.throttle * (limit - idle) : target + flutter * 90;
+          c.rpm += (revs - c.rpm) * Math.min(1, 8 * dt);
+        } else if (lights >= 5) {
           // Light 5: launch-control hold (5900..6500 RPM) with per-car 18..24 Hz ignition-cut flutter
           const holdRpm = 5900 + ((i * 137) % 601);
           const flutterHz = 18 + (i % 7);
@@ -3382,7 +3449,8 @@ export class AIRaceManager {
 
       if (c.launchElapsed < c.launchDelay) {
         c.launchElapsed += dt;
-        c.rpm = c.driveline ? HOLD_RPM : 5400 + (c.launchBite - 1) * 2400;
+        c.rpm = c.carModel ? performanceOf(c.carModel).CAR.holdRpm * c.launchBite
+          : c.driveline ? HOLD_RPM : 5400 + (c.launchBite - 1) * 2400;
         c.throttle = 0.72;
         c.brake = 0.35;
         c.ax = 0;
@@ -3403,7 +3471,8 @@ export class AIRaceManager {
 
       let sample = sampleTrackAtS(this.track, this.geom, c.s, this._sampleBuf);
       let halfW = sample.width * 0.5;
-      let maxLat = Math.max(2.0, halfW - 1.15);
+      const halfCar = performanceOf(c.carModel).CAR.halfWidth ?? CAR_HALF_W;
+      let maxLat = Math.max(2.0, halfW - (c.carModel ? halfCar + .2 : 1.15));
       const prof = c.profile;
       const effAgg = clamp(prof.aggression, 0.12, 0.92);
       const real = this.field?.check(c) ?? null; // his car in the kernel, when he has one
@@ -3723,7 +3792,8 @@ export class AIRaceManager {
             c.vel[2] = Math.cos(c.yaw) * c.v;
             rollWheels(c, dt);
             c.gear = Math.max(1, Math.min(2, Math.round(c.v / 14) + 1));
-            c.rpm = clamp(1800 + c.v * 210, 1200, 6200);
+            if (c.carModel) rivalGear(c);
+            else c.rpm = clamp(1800 + c.v * 210, 1200, 6200);
             continue;
           }
         }
@@ -3753,7 +3823,7 @@ export class AIRaceManager {
         c.baseCaution + (lap1Pack ? 0.22 : 0) + (this.wet ? 0.09 : 0) + c.damage * 0.22 + c.incidentCaution,
         0.45, 0.99,
       );
-      const straight = this.wet ? this._straightsWet : this._straightsDry;
+      const straight = c.otherLine?.straight ?? (this.wet ? this._straightsWet : this._straightsDry);
       const env = this._env;
       c.stoodSec = c.v < 0.3 && c.backing <= 0 && this.phase === "racing" ? c.stoodSec + dt : 0;
       if (c.backing > 0) { this._backUp(c, sample, halfW, dt); continue; }
@@ -3762,7 +3832,7 @@ export class AIRaceManager {
       env.maxLat = maxLat;
       env.agg = effAgg;
       env.caution = effCaution;
-      env.gapLat = 2.36 + (1 - effAgg) * 0.34 + (this.wet ? 0.15 : 0);
+      env.gapLat = (c.carModel ? 2 * halfCar + .46 : 2.36) + (1 - effAgg) * 0.34 + (this.wet ? 0.15 : 0);
       env.toCorner = straight.left[sample.idx];
       env.turn = straight.turn[sample.idx];
       env.cornerNear = absKNow > 0.0075 || env.toCorner < 14 + c.v * 0.9;
@@ -3994,7 +4064,7 @@ export class AIRaceManager {
       // Turbulent air behind another car costs grip in fast corners
       let dirtyLoss = 0;
       c.dirtyAirLevel = 0;
-      if (obs.dirtyAir > 0.01 && c.v > 30 && absKNow > 0.004) {
+      if (c.carModel !== 1 && obs.dirtyAir > 0.01 && c.v > 30 && absKNow > 0.004) {
         const ramp = clamp((c.v - 30) / 22, 0.25, 1) * clamp((absKNow - 0.004) / 0.012, 0.30, 1);
         dirtyLoss = 0.01 * obs.dirtyAir * ramp;
         c.dirtyAirLevel = obs.dirtyAir * ramp;
@@ -4034,7 +4104,7 @@ export class AIRaceManager {
         for (let k = 0; k < 3; k++) {
           const at = inPiece + (c.v * k * 0.35) / this.geom.avgStep, i0 = (sample.idx + (at | 0)) % S;
           const kap = this.geom.kappa[i0] + (this.geom.kappa[(i0 + 1) % S] - this.geom.kappa[i0]) * (at - (at | 0));
-          const lane = cornerSpeed(kap / Math.max(0.5, 1 + kap * c.lat), c.share * grip * c.paceMul * c.paceMul, this.wet) + k * 0.35 * 9;
+          const lane = cornerSpeed(kap / Math.max(0.5, 1 + kap * c.lat), c.share * grip * c.paceMul * c.paceMul, this.wet, c.carModel) + k * 0.35 * 9;
           if (lane < targetV) targetV += (lane - targetV) * w;
         }
       }
@@ -4042,11 +4112,11 @@ export class AIRaceManager {
       const plannedV = targetV;
       if (c.late > 0) {
         const left = wrapS(this.geom.cumS[c.apex[sample.idx]] - c.s, totalLen);
-        if (left < 150) targetV = Math.min(targetV + LATE_GAIN, Math.sqrt(targetV * targetV + 2 * c.late * brakeAccel(c.v, this.wet) * left));
+        if (left < 150) targetV = Math.min(targetV + LATE_GAIN, Math.sqrt(targetV * targetV + 2 * c.late * brakeAccel(c.v, this.wet, c.carModel) * left));
       }
       const laneRequired = !onLine || lineDev > 0.9;
       if (laneRequired || lastLaneLimit) {
-        const lane = this.wet ? this.geom.laneWet : this.geom.laneDry;
+        const lane = c.otherLine?.lane ?? (this.wet ? this.geom.laneWet : this.geom.laneDry);
         const laneV = (lane[k0] + (lane[(k0 + 1) % S] - lane[k0]) * kf) * Math.sqrt(grip);
         // A sampled line can step past the car and back while the same lane
         // stays blocked. Hold only the clipped defensive bonus for one lateral
@@ -4091,8 +4161,8 @@ export class AIRaceManager {
       // immediately, including the player and cars closing in the same lane.
       if (playerAlongside) obs.speedCap = Math.min(obs.speedCap, obs.cornerCap);
       else if (obs.cornerCap < Infinity || lastYieldAx < Infinity) {
-        const free = Math.max(0, engineAccel(c.v, this.wet) + boostAccel(c.v));
-        const stop = brakeAccel(c.v, this.wet);
+        const free = Math.max(0, engineAccel(c.v, this.wet, c.carModel) + boostAccel(c.v, c.carModel));
+        const stop = brakeAccel(c.v, this.wet, c.carModel);
         const wanted = clamp((obs.cornerCap - c.v) / CONTROL_SEC, -stop, free);
         const last = Math.min(lastYieldAx, free);
         const step = (free + stop) * dt / CONTROL_SEC;
@@ -4116,7 +4186,7 @@ export class AIRaceManager {
 
       const drsZone = !this.wet && !neutral ? this._findActiveDrsZone(c.s) : null;
       c.drs = drsZone !== null && c.v > 38 && absKNow < 0.0065 && c.braking < 0.1 && targetV > c.v;
-      const launch = c.driveline ? startPedal(c, dt)
+      const launch = c.carModel ? Math.min(1, c.launchBite + clamp(c.v / 28, 0, 1)) : c.driveline ? startPedal(c, dt)
         : 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
       const motor = neutral ? 0 : c.boostOn ? 1 : c.deploy;
       const demand = (targetV - c.v) / CONTROL_SEC;
@@ -4164,7 +4234,7 @@ export class AIRaceManager {
       const prevCarS = c.s;
       c.s = wrapS(c.s + ds, totalLen);
       c.totalDist += ds;
-      c.offRoad = Math.abs(c.lat) - CAR_HALF_W > halfW;
+      c.offRoad = Math.abs(c.lat) - halfCar > halfW;
       this._timeOnTrack(c, prevCarS, totalLen);
 
       this._updateCarWorldPos(c, sampleTrackAtS(this.track, this.geom, c.s, this._sampleBuf));
@@ -4231,9 +4301,9 @@ export class AIRaceManager {
     // Apply aerodynamic slipstream / symmetric dirty-air front downforce wake + official DRS drag reduction to player car (ABI 1.7!)
     if (this.phase === "racing" && playerSim?.setDraftFactor) {
       // The kernel handles both wings. Only the wake belongs here.
-      const targetDrag = clamp(1 - CAR.towDrag * playerDraftBest, 0.80, 1.0);
-      const dirtyAeroPenalty = playerDirtyAirBest > 0.01 ? (0.06 + 0.04 * playerDirtyAirBest) : 0;
-      const targetAero = clamp(1 - 0.06 * playerDraftBest - dirtyAeroPenalty, 0.82, 1.0);
+      const targetDrag = clamp(1 - CAR.towDrag * playerDraftBest, this.carModel ? .75 : .80, 1);
+      const dirtyAeroPenalty = playerDirtyAirBest > 0.01 ? (this.carModel ? .03 + .05 * playerDirtyAirBest : .06 + .04 * playerDirtyAirBest) : 0;
+      const targetAero = this.carModel === 1 ? 1 : clamp(1 - 0.06 * playerDraftBest - dirtyAeroPenalty, 0.82, 1.0);
       this.playerDraftDrag += (targetDrag - this.playerDraftDrag) * Math.min(1, 8 * dt);
       this.playerDraftAero += (targetAero - this.playerDraftAero) * Math.min(1, 8 * dt);
       playerSim.setDraftFactor(this.playerDraftDrag, this.playerDraftAero);
@@ -4284,12 +4354,13 @@ export class AIRaceManager {
       const gap = ds / Math.max(8, 0.5 * (c.v + oV));
       if (gap < obs.minGapAheadSec) obs.minGapAheadSec = gap;
       if (ds < obs.aheadDs) { obs.aheadDs = ds; obs.aheadIdx = oi; }
-      if (ds > 3.0 && gap < 1.2 && absDLat < 3.4 && oV > 22) {
-        const da = clamp((1.2 - gap) / 0.95, 0, 1) * clamp(1 - absDLat / 3.4, 0.25, 1);
+      const wake = c.carModel ? 3.6 : 3.4, width = c.carModel ? 1.95 : 1.85;
+      if (ds > (c.carModel ? .5 : 3) && gap < 1.2 && absDLat < wake && oV > 22) {
+        const da = clamp((1.2 - gap) / 0.95, 0, 1) * clamp(1 - absDLat / wake, 0.25, 1);
         if (da > obs.dirtyAir) obs.dirtyAir = da;
       }
-      if (ds > 3.5 && ds < TOW_FAR && absDLat < 1.85 && oV > 22) {
-        const tow = towAt(ds) * (1 - absDLat / 1.85);
+      if (ds > 3.5 && ds < TOW_FAR && absDLat < width && oV > (c.carModel ? 20 : 22)) {
+        const tow = towAt(ds) * (1 - absDLat / width);
         if (tow > obs.slipstream) obs.slipstream = tow;
       }
     }
@@ -4321,19 +4392,25 @@ export class AIRaceManager {
     if (ds > 0 && ds < 70) {
       const closing = c.v - oV;
       const tLook = clamp(ds / Math.max(8, closing), 0.12, 0.95);
-      const inLane = absDLat < 2.2;
-      if (inLane || Math.abs(dLat + (oVLat - c.vLat) * tLook) < 2.1) {
+      const own = c.carModel && oi >= 0 ? performanceOf(c.carModel).CAR : null;
+      const other = own ? performanceOf(this.cars[oi].carModel).CAR : null;
+      const width = own ? own.halfWidth + other.halfWidth - 2 * CAR_HALF_W : 0;
+      const length = own ? own.halfLength + other.halfLength - 2 * CAR_HALF_L : 0;
+      const inLane = absDLat < 2.2 + width;
+      if (inLane || Math.abs(dLat + (oVLat - c.vLat) * tLook) < 2.1 + width) {
         const bold = c.stalkIdx === oi && c.stalkDist > 250; // he has studied this gearbox for a while
         const stands = stuck && oV < 1;
         if (stands && absDLat < 1.9 && ds < obs.standDs) obs.standDs = ds;
         const room = (isPlayer ? 6.4 + env.caution * 2.2 : bold ? 5.1 : 5.4 + env.caution * 1.3)
-          + (env.lap1 ? 2.6 : 0) + (this.wet ? 1.8 : 0) + (c.shy > 0 && isPlayer ? 3 : 0)
+          + (env.lap1 ? 2.6 : 0) + (this.wet ? 1.8 : 0) + (c.shy > 0 && isPlayer ? 3 : 0) + length
           + (stands ? 6 : 0) // room to turn out from a standstill
           + Math.max(0, closing) * (0.16 + (1 - c.awareness) * 0.24)
           + (oAx < -6 ? clamp((-oAx - 6) * 0.25, 0, isPlayer ? 4.5 : 2.4) * (0.7 + 0.45 * env.caution) : 0);
-        const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet) * (1.06 - 0.22 * env.caution);
+        const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet, c.carModel) * (1.06 - 0.22 * env.caution);
         // Closer than that already: hold the gap, behind the player open it again
         let vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
+        if (c.carModel === 1 && c.atkOn && c.atkIdx === oi && !isPlayer && ds > room && oAx > 0)
+          vSafe += .25 * Math.min(oAx, 2); // follow his acceleration through the next control interval
         // On a rolling green the rows are closer than the first-lap margin.
         // Everyone sees the same signal. Spend only the spare gap for the
         // next control interval, giving it back as the field stretches out.
@@ -4445,7 +4522,7 @@ export class AIRaceManager {
     for (let k = 1; way < 900; k++) {
       const i = (first + k) % S, len = segLen[(i - 1 + S) % S], lim = plan[i] * mul;
       way += len;
-      const free = Math.sqrt(v * v + 2 * engineAccel(v, this.wet) * len);
+      const free = Math.sqrt(v * v + 2 * engineAccel(v, this.wet, c.carModel) * len);
       if (this._toBrake === Infinity && lim < Math.min(free, v) - 0.4) this._toBrake = way;
       v = Math.min(free, lim);
       if (v > top) { top = v; this._toBrake = Infinity; }
@@ -4455,21 +4532,22 @@ export class AIRaceManager {
     if (this._toBrake === Infinity) this._toBrake = 0;
     const n = (at - first + S) % S;
     if (n <= start) return Infinity; // the other one is there already
-    let mine = 0.14, theirs = 0, left = way, u = oV, spark = c.energy * CAR.boostSec;
+    const drag = c.carModel ? performanceOf(c.carModel).CAR.drag : CAR.drag, hisModel = o?.carModel ?? this.carModel;
+    let mine = 0.14, theirs = 0, left = way, u = oV, spark = c.carModel ? 0 : c.energy * CAR.boostSec;
     v = c.v;
     for (let k = 1; k <= n; k++) {
       const i = (first + k) % S, len = segLen[(i - 1 + S) % S];
       left -= len;
-      const B = brakeAccel(v, this.wet);
+      const B = brakeAccel(v, this.wet, c.carModel);
       let lim = plan[i] * mul;
       if (left < 150) lim = Math.min(lim + 2, Math.sqrt(lim * lim + 2 * lunge * B * left));
-      let push = engineAccel(v, this.wet) + CAR.drag * v * v * CAR.towDrag * 0.5;
+      let push = engineAccel(v, this.wet, c.carModel) + drag * v * v * CAR.towDrag * 0.5;
       if (spark > 0) { push += boostAccel(v); spark -= len * boostAccel(v) / CAR.boost; }
       const nv = Math.max(Math.min(lim, Math.sqrt(v * v + 2 * push * len)), Math.sqrt(Math.max(9, v * v - 1.9 * B * len)));
       mine += (2 * len) / (v + nv);
       v = nv;
       if (k > start) {
-        const nu = Math.min(his[i] * hisMul, Math.sqrt(u * u + 2 * (engineAccel(u, this.wet) + (o ? o.deploy : 0.15) * boostAccel(u)) * len));
+        const nu = Math.min(his[i] * hisMul, Math.sqrt(u * u + 2 * (engineAccel(u, this.wet, hisModel) + (o ? o.deploy : 0.15) * boostAccel(u, hisModel)) * len));
         theirs += (2 * len) / (u + nu);
         u = Math.max(4, nu);
       }
@@ -4516,13 +4594,17 @@ export class AIRaceManager {
       const lvl = levelFromSettings(this.settings);
       const stalkMul = lvl >= 85 ? 1.0 : lvl >= 60 ? 1.18 : 1.5;
       const boldPlayer = lvl >= 85 ? (3 + 2 * c.nerve) : lvl >= 60 ? (2 + 1.8 * c.nerve) : (1 + 1.6 * c.nerve);
-      if (!(closing > 2.2 || c.stalkDist > need * (oi === PLAYER ? stalkMul : 1))) return NaN;
+      // A cup car closing by a metre a second cannot wait for the sort
+      // of run a single-seater gets on deployment. Leave the tow in time
+      // to clear the rear bumper without spending the run on the brakes.
+      const run = c.carModel === 1 && closing > .65 && obs.aheadDs < 10 + 3 * closing;
+      if (!(run || closing > 2.2 || c.stalkDist > need * (oi === PLAYER ? stalkMul : 1))) return NaN;
       if ((c.atkLook -= dt) > 0) return NaN; // ten times a second is often enough to think about it
       c.atkLook = 0.1;
       c.atkIdx = oi;
       c.atkSees = this._reach(c, env, obs.aheadDs, hisV);
       c.atkWay = this._toBrake;
-      if (c.atkSees > (oi === PLAYER ? boldPlayer : 3 + 2 * c.nerve)) return NaN;
+      if (!(run && env.toCorner > c.v * 2.5) && c.atkSees > (oi === PLAYER ? boldPlayer : 3 + 2 * c.nerve)) return NaN;
       c.atkOn = true;
       c.atkPhase = ATK_TOW;
       c.atkSide = 0;
@@ -4552,13 +4634,15 @@ export class AIRaceManager {
       c.atkCool = 2 + 9 * (1 - c.nerve);
       return NaN;
     }
-    c.boostOn = !inCorner && env.toCorner > 15;
+    c.boostOn = !c.carModel && !inCorner && env.toCorner > 15;
     if (c.atkPhase === ATK_TOW) {
       // Stay in the tow until it is time to get alongside for the corner, unless there is a run on him
       if ((c.atkLook -= dt) <= 0) { c.atkLook = 0.1; c.atkSees = this._reach(c, env, ds, oV); c.atkWay = this._toBrake; }
-      const at = c.atkSees, run = closing > 2 && ds < 9.5 + closing * 1.1;
+      const at = c.atkSees, run = c.carModel === 1 ? closing > .5 && ds < 9 + closing * 2.8
+        : closing > 2 && ds < 9.5 + closing * 1.1;
       // A car on the full physics needs a second and a half to get across, so he pulls out that much earlier
-      if (!run && c.atkWay > (this.field?.seat(c.idx) ? 1.6 : 1) * c.v) return oLat;
+      const timeAcross = this.field?.seat(c.idx) ? (c.carModel === 1 ? 2.05 : 1.6) : 1;
+      if (!run && c.atkWay > timeAcross * c.v) return oLat;
       const inside = env.turn > 0 ? -1 : 1, want = env.gapLat + (player ? 0.75 : 0.35), bold = player ? 1 + 1.6 * c.nerve : 3 + 2 * c.nerve;
       // The inside of the next corner if there is room for a car, otherwise round the outside, but only level with him
       const side = (run || at < bold) && this._laneFree(c, env, oLat + inside * want, ds) ? inside
@@ -4811,8 +4895,9 @@ export class AIRaceManager {
         const hitY = playerState.pos[1];
         playerSim?.applyCarContact?.(h.x, hitY, h.z, h.jx / h.impulse, 0, h.jz / h.impulse,
           hit ? Math.min(150, h.approach) : Math.min(4.5, h.approach), h.impulse, i + 1);
-        p.vel[0] += h.jx / CAR_MASS;
-        p.vel[2] += h.jz / CAR_MASS;
+        const mass = this.carModel ? performanceOf(this.carModel).CAR.massKg : CAR_MASS;
+        p.vel[0] += h.jx / mass;
+        p.vel[2] += h.jz / mass;
         p.yawRate += h.dwA;
         const lateralBefore = a.vLat * (road.sx * h.nx + road.sz * h.nz);
         strikeRival(a, road, -h.jx, -h.jz, h.dwB);
@@ -4863,7 +4948,7 @@ export class AIRaceManager {
     this.lastAdaptLap = lap;
     // Only a clean lap says how fast somebody is
     const clean = this.lapOffTracks < 0.4 && this.lapContacts === 0 && this._lastPlayerPitLap !== lap && this._lastPlayerPitLap !== lap - 1 && !this._lapHadVsc;
-    const flying = lapMs - (lap === this.gridLap ? standingLossMs(this.track, this.geom, this.wet) : 0);
+    const flying = lapMs - (lap === this.gridLap ? standingLossMs(this.track, this.geom, this.wet, this.carModel) : 0);
     if (clean || !this.playerPaceMs) this.playerPaceMs = flying;
     if (clean && this.settings.skillMode === "adaptive") {
       this.pace = adaptPace(this.pace, flying, this._authorFlyingMs());
@@ -4982,7 +5067,7 @@ export class AIRaceManager {
       const mx = c.pos[0] - c.was[0], my = c.pos[1] - c.was[1], mz = c.pos[2] - c.was[2];
       const back = mx * mx + my * my + mz * mz < 1 ? 1 - between : 0;
       c.shown[0] = c.pos[0] - mx * back; c.shown[1] = c.pos[1] - my * back; c.shown[2] = c.pos[2] - mz * back;
-      c.shownSpin = c.spinRad - (back * step * c.v) / WHEEL_RADIUS;
+      c.shownSpin = c.spinRad - (back * step * c.v) / wheelRadius(c);
       this._poseBody(c);
     }
   }
@@ -5080,6 +5165,7 @@ export class AIRaceManager {
         slot.dist = dist;
         slot.pan = pan;
         slot.doppler = doppler;
+        slot.carModel = c.carModel;
         slot.rpm = c.rpm;
         slot.throttle = c.throttle;
         slot.speed = c.v;
@@ -5189,6 +5275,7 @@ export class AIRaceManager {
     if (nearFull || !mesh.userData.updateRear || visKey !== c._lodVisKey || c._lodWing !== c.wingOpen) {
       c._lodVisKey = visKey;
       c._lodWing = c.wingOpen;
+      tel.carModel = c.carModel;
       tel.gear = c.gear;
       tel.speed = c.v;
       tel.speedKmh = c.v * 3.6;
@@ -5353,6 +5440,7 @@ export class AIRaceManager {
       slot.brake = c.brake;
       slot.throttle = c.throttle;
       slot.brakeGlow = c.brakeGlow;
+      slot.carModel = c.carModel;
       slot.rpm = c.rpm;
       slot.gear = c.gear;
       slot.spinTimer = c.spinTimer;
@@ -5455,6 +5543,7 @@ export class AIRaceManager {
     pRow.inPit = false;
     pRow.outLap = this.playerOutLapTimer > 0 && this.playerPitStops > 0;
     pRow.pitStops = this.playerPitStops;
+    pRow.carModel = this.carModel;
     pRow.compound = this.wet ? "W" : this.playerCompound;
     pRow.bestLapMs = this.playerBestLapMs;
     pRow.drs = this.phase === "racing" && this.playerDrsOpen;
@@ -5492,6 +5581,7 @@ export class AIRaceManager {
       row.inPit = c.pitPhase !== "track";
       row.outLap = c.tireTempC < (this.wet ? 70 : 78) && c.pitStops > 0;
       row.pitStops = c.finishService?.pitStops ?? c.pitStops;
+      row.carModel = c.carModel;
       row.compound = c.finishService?.compound ?? c.compound;
       row.bestLapMs = Number.isFinite(c.bestLapMs) ? c.bestLapMs : null;
       row.drs = c.drs;

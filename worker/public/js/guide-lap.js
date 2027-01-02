@@ -2,7 +2,7 @@
 // runs in a separate simulator and never touches live input or submissions.
 import { circuitGuide, smoothedCurvature } from "./track.js";
 import { FLAG, STATUS, TICK_RATE } from "./sim.js";
-import { CAR, brakePedalAt, brakingAt, lateralAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { buildLapLog, LapInputs } from "./lap.js";
 import { buildWorldColliders } from "./world-colliders.js";
 
@@ -12,14 +12,17 @@ const clamp = (v, max = 1) => Math.max(0, Math.min(max, v));
 // way the car's own limits do, so one number describes a pace at any speed.
 // They stand for shares of the car of the older circuits; the car of 2026 is driven at the same shares of what it can do.
 const OLD = { dry: [12.17, 14.26], wet: [10.96, 9.98] };
-export function guidePace(wet) {
+export function guidePace(wet, carModel = 0) {
+  const { lateralAt, brakingAt } = performanceOf(carModel);
   const [side, stop] = wet ? OLD.wet : OLD.dry, [lateral, braking] = wet ? [6.4, 4.9] : [8.2, 8.6];
   return { lateral: lateral * (lateralAt(0, wet) / side), braking: braking * (brakingAt(0, wet) / stop) };
 }
 
 // Back-propagate a braking envelope from each bend, using actual sample
 // distances. Two passes account for approaches across the timing line.
-export function speedPlan(track, lateral = 8.2, braking = 8.6, wet = false, top = CAR.topSpeed - 2) {
+export function speedPlan(track, lateral = 8.2, braking = 8.6, wet = false, top, carModel = 0) {
+  const { CAR, lateralAt, brakingAt } = performanceOf(carModel);
+  top ??= CAR.topSpeed - 2;
   const grip = lateral / lateralAt(0, wet), stop = braking / brakingAt(0, wet);
   const kappa = smoothedCurvature(track, 7).map(k => Math.max(.0001, Math.abs(k)));
   const speeds = kappa.map(k => {
@@ -61,11 +64,13 @@ export function autoDeploy({ speed, throttle, brake, steer = 0, energy = 1, slip
 /** Feature bit of a track file: the car of track version 3 (physics/include/sim/sim.h, SIM_FEATURE_CAR2). */
 export const FEATURE_CAR2 = 4;
 
-export async function guideLap(sim, track, { signal, progress, wet = false, lateral, braking, background = false, colliders = null, setup = null } = {}) {
-  sim.loadTrack(track.bytes, wet); // first: it says which car this is
+export async function guideLap(sim, track, { signal, progress, wet = false, lateral, braking, background = false, colliders = null, setup = null, carModel = 0 } = {}) {
+  sim.loadTrack(track.bytes, wet, carModel);
+  if (carModel) setup = null;
+  const { CAR, brakePedalAt } = performanceOf(carModel);
   // A wet run starts braking earlier and uses less of the polished line.
-  const pace = guidePace(wet);
-  const speeds = speedPlan(track, lateral ?? pace.lateral, braking ?? pace.braking, wet);
+  const pace = guidePace(wet, carModel);
+  const speeds = speedPlan(track, lateral ?? pace.lateral, braking ?? pace.braking, wet, undefined, carModel);
   // Set up outside a corner and unwind from the apex. Leave generous
   // space on both sides so a player can use the line as a reference.
   const { lineOff } = circuitGuide(track);
@@ -121,7 +126,7 @@ export async function guideLap(sim, track, { signal, progress, wet = false, late
     drive.speed = s.speed; drive.throttle = throttle; drive.brake = brake; drive.steer = steer;
     drive.energy = sim.energy?.() ?? 0;
     drive.car2 = ((sim.features?.() ?? 0) & FEATURE_CAR2) !== 0;
-    flags |= autoDeploy(drive);
+    if (!carModel) flags |= autoDeploy(drive);
     q.flags = flags;
     const status = sim.step(q.steer, q.throttle, q.brake, flags);
     ticks.push(q);
@@ -129,7 +134,7 @@ export async function guideLap(sim, track, { signal, progress, wet = false, late
     if (status & (STATUS.ERROR | STATUS.LAP_INVALID | STATUS.OFF_TRACK | STATUS.LIMITS)) break;
     if (status & STATUS.LAP_COMPLETE) {
       if (sim.lapTimeTicks() !== ticks.length) break;
-      return buildLapLog(track.bytes, ticks, sim.stateHash(), ticks.length, setup);
+      return buildLapLog(track.bytes, ticks, sim.stateHash(), ticks.length, setup, carModel);
     }
   }
   throw new Error(`Guide lap unavailable at ${Math.round(100 * s.lapProgress)}% of this circuit`);

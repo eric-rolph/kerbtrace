@@ -2175,13 +2175,16 @@ export class DestructionManager {
     if (d.lengthSq() < 1e-6) d.set(0, 0, -1);
     d.normalize();
     const rec = this._hurtRecord(car);
-    const job = this._dentJobs[this._dentCount < MAX_DENTS ? this._dentCount++ : MAX_DENTS - 1];
-    job.rec = rec;
-    job.mesh = 0;
-    job.radius = 0.55 + 0.50 * sev;
-    job.depth = Math.min(0.62, 0.08 + 0.30 * sev);
-    job.at.copy(at);
-    job.dir.copy(d);
+    if (car.userData?.damage) car.userData.damage.dent(at, d, sev);
+    else {
+      const job = this._dentJobs[this._dentCount < MAX_DENTS ? this._dentCount++ : MAX_DENTS - 1];
+      job.rec = rec;
+      job.mesh = 0;
+      job.radius = 0.55 + 0.50 * sev;
+      job.depth = Math.min(0.62, 0.08 + 0.30 * sev);
+      job.at.copy(at);
+      job.dir.copy(d);
+    }
     // Pieces of its bodywork, in its own colours
     const p = this._vPos.copy(at).applyMatrix4(car.matrixWorld);
     const v = readVec3(opts?.vel ?? null, this._smashVel, 0, 0, 0);
@@ -2201,7 +2204,8 @@ export class DestructionManager {
       this._spawnShardBurst(p, n, v, Math.round(8 + 16 * sev), this._carShardPalette, sev, 0.2, 0.6);
     }
     let lost = -1;
-    if (opts?.wheels && sev > 0.9 && Math.abs(at.x) > 0.3 && Math.abs(Math.abs(at.z) - 1.3) < 0.9) {
+    const axle = car.userData?.spec?.[at.z > 0 ? "axF" : "axR"];
+    if (opts?.wheels && sev > 0.9 && Math.abs(at.x) > 0.3 && Math.abs(Math.abs(at.z) - Math.abs(axle ?? 1.3)) < 0.9) {
       const slot = (at.z > 0 ? 0 : 2) + (at.x > 0 ? 1 : 0);
       if (!rec.wheels[slot]) {
         rec.wheels[slot] = true;
@@ -2210,12 +2214,15 @@ export class DestructionManager {
         const dw = this._spareWheels[this._spareNext];
         this._spareNext = (this._spareNext + 1) % this._spareWheels.length;
         const b = dw.body, h = WHEEL_LOCAL_DEFAULTS[slot], out = h[0] >= 0 ? 1 : -1;
-        this._vR.set(h[0], h[1], h[2]).applyMatrix4(car.matrixWorld);
+        this._fitLostWheel(dw, car, slot);
+        if (car.userData?.hubs) this._vR.copy(car.userData.hubs[slot]);
+        else this._vR.set(h[0], h[1], h[2]);
+        this._vR.applyMatrix4(car.matrixWorld);
         this._startBody(b, this._vR);
         car.getWorldQuaternion(b.quat);
         this._vKick.set(out * (2 + 2.5 * this._rand()), 1.8 + 2 * this._rand(), 0).applyQuaternion(b.quat);
         b.vel.copy(v).multiplyScalar(0.85).add(this._vKick);
-        b.angVel.set(Math.min(70, v.length() / WHEEL_RADIUS), 0, out * 3).applyQuaternion(b.quat);
+        b.angVel.set(Math.min(70, v.length() / b.hy), 0, out * 3).applyQuaternion(b.quat);
         dw.mesh.visible = true;
         dw.mesh.scale.set(1, 1, 1);
       }
@@ -2232,6 +2239,7 @@ export class DestructionManager {
 
   /** Straighten a car dented by damageCar and give it its wheels back. */
   repairCar(car) {
+    car?.userData?.damage?.reset();
     for (let i = 0; i < this._dentCount; i++) {
       if (this._dentJobs[i].rec?.car === car) this._dentJobs[i].rec = null;
     }
@@ -2268,7 +2276,8 @@ export class DestructionManager {
       }
       for (const kid of node.children) walk(kid);
     };
-    walk(car);
+    // Cars with a shared shell keep damage in their own shader uniforms.
+    if (!car.userData?.damage) walk(car);
     this._hurt.push(rec);
     return rec;
   }
@@ -3088,9 +3097,51 @@ export class DestructionManager {
     } else if ((ev.flags & 1) !== 0 && id > 0 && !prop && dw.settleObject(id, this._vPos, this._vVel)) this._freeBox(id);
   }
 
+  // Fit the pool once on entry. Spare slots can later accept a rival's rims,
+  // sharing their geometry and material with the car that lost the wheel.
+  _fitLostWheel(dw, car, slot) {
+    const source = car?.userData?.carModel && car.userData.wheels[slot];
+    if (!source && !dw.original) return;
+    dw.mesh.visible = false;
+    if (source) {
+      if (!dw.replacement) {
+        dw.original = dw.mesh;
+        dw.replacement = new THREE.Mesh(source.geometry, source.material);
+        dw.replacement.name = dw.original.name;
+        dw.replacement.castShadow = dw.replacement.receiveShadow = true;
+        this.root.add(dw.replacement);
+      }
+      dw.mesh = dw.replacement;
+      dw.mesh.geometry = source.geometry;
+      dw.mesh.material = source.material;
+      const { min, max } = source.geometry.boundingBox;
+      const radius = source.userData.radius;
+      shapeBody(dw.body, SHAPE_WHEEL, (max.x - min.x) / 2, radius, radius);
+    } else {
+      dw.mesh = dw.original;
+      shapeBody(dw.body, SHAPE_WHEEL, WHEEL_HALF_W, WHEEL_RADIUS, WHEEL_RADIUS);
+    }
+    dw.mesh.visible = false;
+  }
+
+  fitDetachedWheels() {
+    for (const dw of this._detachedWheels) this._fitLostWheel(dw, this.car, dw.index);
+    for (const dw of this._spareWheels) this._fitLostWheel(dw, this.car, 0);
+  }
+
+  _partFlags(flags) {
+    if (!this.car?.userData?.carModel) return withChildParts(flags);
+    // These bodies have no detachable nose cone, wings or side pods.
+    const broken = (flags & ~this._detachedMask) & 0xc0;
+    if (broken & 0x40) this.car.userData.setMirrorBroken("L", true);
+    if (broken & 0x80) this.car.userData.setMirrorBroken("R", true);
+    this._detachedMask |= broken;
+    return flags & 0x3c00;
+  }
+
   /** Car parts that came off a while ago: gone from the car, without debris. */
   settleCarParts(partFlags, crumple = null) {
-    const flags = withChildParts(partFlags), gone = (flags & ~this._detachedMask) >>> 0;
+    const flags = this._partFlags(partFlags), gone = (flags & ~this._detachedMask) >>> 0;
     this._detachedMask = (this._detachedMask | gone) >>> 0;
     for (let b = 0; b < 10; b++) {
       if ((gone & (1 << b)) === 0) continue;
@@ -3111,7 +3162,7 @@ export class DestructionManager {
    * Zero-cost O(1) early exit when no new bit flipped!
    */
   syncCarParts(partFlags, carPos, carQuat, carLinVel, carAngVel, wheelMeshes = null, crumple = null, audioCb = null, camera = null) {
-    const flags = withChildParts(partFlags);
+    const flags = this._partFlags(partFlags);
     const newBits = (flags & ~this._detachedMask) >>> 0;
     if (newBits === 0) return;
     this._detachedMask = (this._detachedMask | newBits) >>> 0;
@@ -3221,7 +3272,7 @@ export class DestructionManager {
       this._vR.copy(body.pos).sub(this._vCarPos);
       this._vTang.crossVectors(this._vAng, this._vR);
       // The cables hold about every second wheel, fewer after a very hard hit
-      const held = this._rand() < (this._blow < 26 ? 0.5 : 0.12);
+      const held = !this.car?.userData?.carModel && this._rand() < (this._blow < 26 ? 0.5 : 0.12);
       const kick = held ? 0.45 : 1;
       this._vKick.set(outSign * (3.2 + this._rand() * 2.4) * kick, (2.4 + this._rand() * 2.0) * kick, (this._rand() - 0.5) * 2.0)
         .applyQuaternion(this._qCar);
@@ -3239,7 +3290,7 @@ export class DestructionManager {
 
       // Rolling spin + camber wobble angular velocity
       const forwardSpd = Math.hypot(this._vVel.x, this._vVel.z);
-      const wheelSpin = Math.min(85, forwardSpd / WHEEL_RADIUS);
+      const wheelSpin = Math.min(85, forwardSpd / body.hy);
       this._vAxis.set(wheelSpin, (this._rand() - 0.5) * 6.5, outSign * (2.5 + this._rand() * 4.5))
         .applyQuaternion(body.quat);
       body.angVel.copy(this._vAxis);
@@ -3650,7 +3701,7 @@ export class DestructionManager {
    * while leaving trackside battle damage (deformed Armco, scattered barriers) intact!
    */
   repairCarParts() {
-    for (let i = 0; i < this._carParts.length; i++) {
+    for (let i = 0; !this.car?.userData?.carModel && i < this._carParts.length; i++) {
       const slot = this._carParts[i];
       if (slot.partObj && slot.origParent && slot.partObj.parent !== slot.origParent) {
         slot.origParent.add(slot.partObj);

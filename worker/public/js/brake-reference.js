@@ -2,6 +2,7 @@
 // The axle load comes from the last physics tick (or a replay snapshot). No
 // wheel speeds, slip feedback or steering correction enter this estimate.
 import { CAR, brakePedalAt, brakingAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { TICK_RATE } from "./sim.js";
 
 // vehicle_update in physics/src/vehicle.c moves one percent of the total
@@ -34,7 +35,14 @@ export function brakePedalForTorque(ratio) {
   return b;
 }
 
-export function brakeReference(speed, wet, bias = 0, source = null, front = source?.brakeFront?.()) {
+export function brakeReference(speed, wet, bias = 0, source = null, front = source?.brakeFront?.(), carModel = source?.carModel ?? 0) {
+  // The Cup uses fixed brake balance. The GT modulation is in the kernel.
+  // Both use their own tyre even on circuits carrying the single-seater bit.
+  if (carModel) {
+    const { brakePedalAt: pedal } = performanceOf(carModel);
+    const share = Number.isFinite(source?.wetness) ? Math.max(0, Math.min(1, source.wetness)) : wet ? 1 : 0;
+    return (1 - share) * pedal(speed, false) + share * pedal(speed, true);
+  }
   const right = source?.tireLoad?.(0), left = source?.tireLoad?.(1);
   // The kernel's figure already holds the balance.
   const torque = mapped(front) ? front : FRONT + .01 * (FRONT + REAR) * bias;

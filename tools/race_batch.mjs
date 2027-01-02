@@ -11,6 +11,9 @@
 //
 // --real: the rivals drive the full physics, each with wheel and pedals (rival-field.js). The circuit then says which car it is.
 // --cars 21 --shares 1 --levels pro: a full grid, one race per level and seed.
+// --model 1..8: Cup or GT field, including per-model speeds, braking and cornering in --json.
+// --real --start rolling|short: follow the moving grid to green before timing the race.
+// --car 0|2026 selects the single-seater era when driving without the kernel.
 //
 // The player is a stand-in: one more car with the rivals' racecraft that always laps in a given share of the guide
 // lap (1.15, 1.0 and 0.92 of it). The levels are the four marks of the slider and the adaptive field.
@@ -20,7 +23,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({ options: {
-  quick: { type: "boolean" }, rules: { type: "string" }, tracks: { type: "string" }, laps: { type: "string", default: "3" }, seeds: { type: "string", default: "2" },
+  start: { type: "string" },
+  model: { type: "string", default: "0" }, quick: { type: "boolean" }, rules: { type: "string" }, tracks: { type: "string" }, laps: { type: "string", default: "3" }, seeds: { type: "string", default: "2" },
   cars: { type: "string", default: "6" }, wet: { type: "boolean", default: false }, car: { type: "string", default: "2026" }, json: { type: "string" }, life: { type: "boolean", default: false }, levels: { type: "string" }, real: { type: "boolean", default: false }, shares: { type: "string" },
 } });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,11 +33,17 @@ const { AIRaceManager, buildLocalFallbackGrid } = await js("ai-race.js");
 const { buildWorldLayout } = await js("world-colliders.js");
 const { parseTrack } = await js("track.js");
 const { useCar } = await js("car-data.js");
+const { isCarModel, carOf } = await js("car-classes.js");
+const carModel = Number(args.model);
+if (!isCarModel(carModel)) throw new RangeError("Expected --model 0..8");
 const { toSettings } = await js("rulebook.js");
 useCar(+args.car); // 0: the car of the older circuits
 const { authorMs, standingLossMs, adaptPace, seeded } = await js("rival-pace.js");
 
 const { Sim } = await js("sim.js"), sim = args.real ? await Sim.instantiate(new WebAssembly.Module(readFileSync(join(root, "assets/practice/ar01.wasm")))) : null;
+const rolling = args.start === "rolling" || args.start === "short";
+if (args.start && !rolling && args.start !== "standing") throw new RangeError("Expected --start standing, rolling or short");
+if (rolling && !sim) throw new RangeError("Use --real for a moving grid");
 const DT = 1 / 400, laps = args.quick ? 2 : +args.laps, seeds = args.quick ? 1 : +args.seeds, cars = args.quick ? 7 : +args.cars;
 const GUIDE = 1.075; // the guide lap against the author's
 const tracks = args.tracks ? args.tracks.split(",") : args.quick ? ["gp", "club", "week-902651", "dev4"].map(d => join(root, "assets/tracks", d, "track.bin")) : readdirSync(join(root, "assets/tracks"))
@@ -41,17 +51,36 @@ const tracks = args.tracks ? args.tracks.split(",") : args.quick ? ["gp", "club"
 const median = (a) => a.slice().sort((x, y) => x - y)[(a.length - 1) >> 1];
 const random = Math.random;
 
+/** Drive the player's formation lap through the normal follow controls. */
+function release(race) {
+  const start = race.start, pose = start.begin();
+  sim.setGridPose(...pose.pos, pose.yaw);
+  let state = sim.state(), ticks = 0, drift = 0, impacts = 0;
+  while (start.moving && ticks++ < 400 * 600) {
+    const u = start.controls(DT, sim, state);
+    sim.step(Math.round(32767 * u.steer), Math.round(65535 * u.throttle), Math.round(65535 * u.brake), u.flags);
+    state = sim.state();
+    impacts += sim.impacts().length;
+    start.step(DT, sim, state);
+    drift = Math.max(drift, Math.abs(start.you.actual - start.you.lat));
+  }
+  if (race.phase !== "racing" || !Number.isFinite(drift)) throw new Error("Failed to reach rolling green");
+  return { start: args.start, seconds: ticks / 400, greenKmh: +(state.speed * 3.6).toFixed(2), impacts,
+    maxLaneErrorM: +drift.toFixed(3), gapM: +(start.you.target - start.you.d).toFixed(3) };
+}
+
 /** One race. Returns the place of the stand-in and what happened. */
 function race(track, walls, pitLane, { mode, share, seed, wet }) {
   Math.random = seeded(seed * 104729 + 11);
-  if (sim) { sim.loadTrack(track.bytes, wet); sim.registerColliders(walls); }
-  const M = new AIRaceManager(track, args.life ? { pitLane } : {}), geom = M.geom, author = authorMs(track, geom, wet);
+  if (sim) { sim.loadTrack(track.bytes, wet, carModel); sim.registerColliders(walls); }
+  const M = new AIRaceManager(track, args.life || rolling ? { pitLane } : {}), geom = M.geom, author = authorMs(track, geom, wet, carModel);
   const mine = author * GUIDE * share, slot = 1 + Math.round(cars / 2);
   M.setWet(wet);
   M.setWorldColliders(walls);
-  const settings = { gridSize: Math.min(22, cars + 1), laps, skillMode: mode, placementMode: "choose", chosenSlot: Math.min(22, cars + 1), seed, realRivals: !!sim };
+  const settings = { carModel, gridSize: Math.min(22, cars + 1), laps, skillMode: mode, placementMode: "choose", chosenSlot: Math.min(22, cars + 1), seed, realRivals: !!sim };
   if (args.rules) Object.assign(settings, toSettings({ style: args.rules, changes: { quali: "none", order: "choose" } }, { laps, lapM: geom.totalLen }));
-  M.setupRace(buildLocalFallbackGrid({ ...settings, wet }), settings, { wet, playerBestMs: mode === "adaptive" ? (mine + standingLossMs(track, geom, wet)) : 0, tyreLife: args.life, sim });
+  if (args.start) settings.start = args.start;
+  M.setupRace(buildLocalFallbackGrid({ ...settings, wet }), settings, { wet, playerBestMs: mode === "adaptive" ? (mine + standingLossMs(track, geom, wet, carModel)) : 0, tyreLife: args.life, sim });
   // One of the field becomes the player. His pace is his own and does not follow the level.
   const you = M.cars.slice().sort((a, b) => a.gridSlot - b.gridSlot)[slot - 1];
   you.profile.paceMs = mine;
@@ -59,7 +88,8 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   const mix = M._mixPace.bind(M);
   M._mixPace = (c) => { const { pace } = M; if (c === you) M.pace = M.basePace; mix(c); M.pace = pace; };
   M._usePlan(you);
-  M.goGreen();
+  const formation = rolling ? release(M) : null;
+  if (!rolling) M.goGreen();
   if (args.life) M._playerWears = true; // in the game the player's own worn tyre switches this on
   // The real player's place of the game stands aside, off the road
   const i0 = geom.S >> 1, c0 = track.center[i0], st = { pos: [c0[0] + geom.sideX[i0] * 300, c0[1], c0[2] + geom.sideZ[i0] * 300], linVel: [0, 0, 0], quat: [0, 0, 0, 1] };
@@ -67,6 +97,12 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
 
   const order = new Map(), seen = M.cars.map(() => 1), times = new Map(M.cars.map((c) => [c, []]));
   const still = new Map();
+  const stats = carModel ? M.cars.map(c => ({
+    driver: c.profile.code, model: c.carModel, topKmh: 0, topGear: 0,
+    peakBrakeG: 0, peakTurnG: 0, brakeSeconds: 0, turnSeconds: 0, nearSeconds: 0, sampleSeconds: 0,
+    aheadSeconds: 0, draftSeconds: 0, maxTow: 0, alongsideSeconds: 0, grid: c.gridSlot + 1,
+  })) : null;
+  const velocities = stats?.map(() => []);
   const first = new Map(M.cars.map((c) => [c, c.compound])), worst = new Map(M.cars.map((c) => [c, 0]));
   let passes = 0, offTrackSeconds = 0, clock = 0, maxDrift = 0;
   for (let k = 0; k < 400 * 60 * 40 && M.phase !== "finished" && !M.cars.every((c) => c.finished || c.retired); k++) {
@@ -79,10 +115,45 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
     }
     for (let i = 0; i < M.cars.length; i++) {
       const c = M.cars[i];
+      if (stats && !c.retired && !c.finished && c.pitPhase === "track") {
+        const d = stats[i];
+        if (c.gear > carOf(c.carModel).gears || c.drs || c.boostOn || c.deploy || c.wingOpen || c.energy)
+          throw new Error("Incompatible control for " + c.profile.code);
+        if (sim && M.field.seats[i].car.carModel !== c.carModel) throw new Error("Mismatched rival car");
+        d.topGear = Math.max(d.topGear, c.gear);
+        d.topKmh = Math.max(d.topKmh, c.v * 3.6);
+        if (k % 20 === 0) {
+          // Average acceleration over 250 ms using motion in world space.
+          // Yaw rate alone counts a sliding rear as a high-g corner.
+          const history = velocities[i];
+          if (c.v < 10 || c.offRoad || c.hitAt > M.raceElapsedMs - 1000) history.length = 0;
+          else {
+            const [x, , z] = c.vel;
+            history.push([x, z]);
+            if (history.length === 6) {
+              const [u, w] = history.shift(), length = Math.max(.1, Math.hypot(u + x, w + z));
+              const corner = Math.abs((x - u) * (w + z) - (z - w) * (u + x)) / (.25 * 9.81 * length);
+              const slow = (Math.hypot(u, w) - Math.hypot(x, z)) / (.25 * 9.81);
+              d.sampleSeconds += .05;
+              if (M.cars.some(o => o !== c && !o.retired && Math.abs(c.totalDist - o.totalDist) < c.v * 1.5)) d.nearSeconds += .05;
+              if (M.cars.some(o => o !== c && !o.retired && o.totalDist > c.totalDist && o.totalDist - c.totalDist < c.v)) d.aheadSeconds += .05;
+              if (M.cars.some(o => o !== c && !o.retired && Math.abs(c.totalDist - o.totalDist) < 4)) d.alongsideSeconds += .05;
+              if (c.draftLevel > .1) d.draftSeconds += .05;
+              d.maxTow = Math.max(d.maxTow, c.draftLevel);
+              if (c.brake > .1) { d.peakBrakeG = Math.max(d.peakBrakeG, slow); d.brakeSeconds += .05; }
+              if (corner > .6) { d.peakTurnG = Math.max(d.peakTurnG, corner); d.turnSeconds += .05; }
+            }
+          }
+        }
+      }
       if (!Number.isFinite(c.v + c.vLat + c.s + c.lat + c.yawRate + c.energy) || c.energy < 0 || c.energy > 1) {
         throw new Error(`Invalid state for ${c.profile.code}, tick ${k}, seed ${seed}, ${mode}`);
       }
       if (!c.retired && !c.finished && c.pitPhase === "track" && c.offRoad) {
+        if (stats && !stats[i].firstOff) stats[i].firstOff = {
+          seconds: +clock.toFixed(2), lap: c.lap, metres: Math.round(c.s), kmh: Math.round(3.6 * c.v),
+          attacking: c.atkOn, mistakes: c.mistakes, braking: +c.brake.toFixed(2),
+        };
         offTrackSeconds += DT;
         maxDrift = Math.max(maxDrift, Math.abs(c.lat) - 0.5 * track.width[M.idxAt(c.s)]);
       }
@@ -91,7 +162,7 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
       seen[i] = c.lap;
       times.get(c).push(c.lastLapMs);
       if (c === you && mode === "adaptive") {
-        M.pace = adaptPace(M.pace, c.lastLapMs - (times.get(c).length === 1 ? standingLossMs(track, geom, wet) : 0), M._authorFlyingMs());
+        M.pace = adaptPace(M.pace, c.lastLapMs - (times.get(c).length === 1 ? standingLossMs(track, geom, wet, carModel) : 0), M._authorFlyingMs());
         for (const o of M.cars) M._mixPace(o);
       }
     }
@@ -109,7 +180,14 @@ function race(track, walls, pitLane, { mode, share, seed, wet }) {
   if (M.phase !== "finished" && !M.cars.every(c => c.finished || c.retired)) throw new Error(`Unfinished race for seed ${seed}, ${mode}: ` + M.cars.filter(c => !c.finished && !c.retired).map(c => `${c.profile.code} lap ${c.lap} at ${Math.round(c.s)} m, ${c.v.toFixed(1)} m/s, ${c.pitPhase}, damage ${c.damage?.toFixed(2)}, tyre ${(c.tireWear * 100).toFixed(0)} %`).join("; ") + `, after ${clock.toFixed(0)} s`);
   const rows = M.cars.slice().sort((a, b) => (a.finished && b.finished ? a.finishTimeMs - b.finishTimeMs : a.finished ? -1 : b.finished ? 1 : b.totalDist - a.totalDist));
   const rivals = M.cars.filter((c) => c !== you).map((c) => Math.min(...times.get(c).slice(1))).filter(Number.isFinite);
-  return { place: rows.indexOf(you) + 1, cars: M.cars.length, passes: passes / laps, touches: M.rivalContacts, barriers: M.rivalBarrierHits, offTrackSeconds, maxDrift, mistakes: M.cars.reduce((s, c) => s + c.mistakes, 0), retired: M.retiredCount, why: M.cars.filter((c) => c.retired).map((c) => `${c.profile.code} ${c.why}`), helped: M.field?.helped ?? 0, spins: M.field ? M.field.seats.reduce((n, k) => n + k.driver.spins, 0) : 0,
+  if (stats) for (const [i, c] of M.cars.entries()) {
+    for (const key of Object.keys(stats[i])) if (typeof stats[i][key] === "number") stats[i][key] = +stats[i][key].toFixed(3);
+    stats[i].lapsMs = times.get(c);
+    stats[i].targetMs = Math.round(c.paceMs);
+    stats[i].attacks = c.attacks;
+    stats[i].finish = c.finished ? rows.indexOf(c) + 1 : null;
+  }
+  return { ...(formation ? { formation } : {}), ...(stats ? { seed, wet, carModel, stats } : {}), place: rows.indexOf(you) + 1, cars: M.cars.length, passes: passes / laps, touches: M.rivalContacts, barriers: M.rivalBarrierHits, offTrackSeconds, maxDrift, mistakes: M.cars.reduce((s, c) => s + c.mistakes, 0), retired: M.retiredCount, why: M.cars.filter((c) => c.retired).map((c) => `${c.profile.code} ${c.why}`), helped: M.field?.helped ?? 0, spins: M.field ? M.field.seats.reduce((n, k) => n + k.driver.spins, 0) : 0,
     best: Math.min(...times.get(you).slice(1)) / 1000, rival: median(rivals) / 1000, author: author / 1000, clock };
 }
 

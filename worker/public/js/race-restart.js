@@ -126,6 +126,7 @@ export function lineUp(race) {
  * Returns the kind that is on it.
  */
 export function placeCar(race, sim, { pose }, kind = "") {
+  if (race.carModel && (kind || race.wet !== (race.playerCompound === "W"))) kind = race.wet ? "W" : "M";
   const old = readSet(sim, race.playerCompound), set = kind ? race.takePlayerSet(kind, old) ?? { kind, wear: 0 } : old;
   sim.setCompound?.(compoundOf(set.kind, sim));
   sim.setWear?.(race.tyreWearRate);

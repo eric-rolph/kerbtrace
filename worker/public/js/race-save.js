@@ -6,6 +6,7 @@
 // plans, pictures, sounds, replays and the CSV recording. The copy belongs to one circuit and one build of the simulation.
 // When the three-day circuit has changed since, the race goes on where the old one is kept: among the past circuits.
 import { StandingStart } from "./standing-start.js";
+import { carOf, isCarModel } from "./car-classes.js";
 
 const VERSION = 2, LONGEST = 64; // arrays above that are made from the circuit
 const plain = (v) => v == null || typeof v === "number" || typeof v === "string" || typeof v === "boolean";
@@ -37,6 +38,32 @@ export const canKeep = (race) => race.active && race.phase === "racing" && race.
   race._rescueLevel === 0 && !race._ghostPlayer && !race.playerInPits && !race.playerOut && !race.playerCarLeft && !race.playerCarTaken;
 
 let store = null; // one block, used again every lap: a fresh one each time would make the collector stop the picture
+// With full physics the seats live in the copied kernel memory. Reattach
+// each driver's hands, last inputs and clock to the matching seat.
+function keepField(field) {
+  return {
+    tick: field.tick, helped: field.helped,
+    seats: field.seats.map(k => ({
+      seat: take(k, ["wish"]), driver: take(k.driver, ["out", "fear"]),
+      random: k.driver.rand.state(), inputsAt: k.car._inputsAt,
+    })),
+  };
+}
+
+function resumeField(field, saved) {
+  field.tick = saved.tick;
+  field.helped = saved.helped;
+  field.seats.forEach((k, i) => {
+    const { seat, driver, random, inputsAt } = saved.seats[i];
+    put(k, seat);
+    put(k.driver, driver);
+    k.driver.rand.restore(random);
+    k.car._inputsAt = inputsAt;
+    k.car._inputView = null;
+    k.state = k.car.state();
+  });
+}
+
 /** A copy of this moment. `page`: what the page wants back. The memory in it is only good until the next call. */
 export function keepRace(race, sim, report, page = {}) {
   const live = new Uint8Array(sim.e.memory.buffer);
@@ -45,10 +72,12 @@ export function keepRace(race, sim, report, page = {}) {
   const { stewards: st, story } = race;
   return {
     version: VERSION, at: Date.now(), page: structuredClone(page), memory: store, sim: take(sim),
+    carModel: race.carModel, random: race._rand.state?.(), realRivals: !!race.field,
+    field: race.field ? keepField(race.field) : null,
     settings: structuredClone(race.settings), wet: race.wet, teamId: race.playerTeam.id, tyreLife: race.tyreLife, referenceMs: race.referenceMs,
-    grid: { rivals: race.cars.map((c) => structuredClone(c.profile)), basePace: race.basePace, slot: race.playerGridSlot,
+    grid: { carModel: race.carModel, rivals: race.cars.map((c) => structuredClone(c.profile)), basePace: race.basePace, slot: race.playerGridSlot,
       slots: race.cars.map((c) => c.gridSlot), absent: structuredClone(race.absent ?? []) },
-    race: take(race, ["playerSets", "playerShelf", "_gapNote", "rule"]), cars: race.cars.map((c) => take(c, ["sets", "shelf"])), sc: take(race.sc),
+    race: take(race, ["playerSets", "playerShelf", "_gapNote", "rule", "_pairReadyMs"]), cars: race.cars.map((c) => take(c, ["sets", "shelf"])), sc: take(race.sc),
     stewards: { ...take(st, ["decisions", "player", "rivals"]), _cases: [], _hits: [] },
     story: Object.fromEntries(Object.entries(story).filter(([key]) => key !== "race").map(([key, v]) => [key, structuredClone(v)])),
     report: { ...take(report, ["laps", "services", "suspensions"]), start: take(report.start) },
@@ -62,8 +91,11 @@ export function keepRace(race, sim, report, page = {}) {
  */
 export function wayOn(saved, { key, today = "", past = [], own = [] }) {
   if (saved.version !== VERSION) return { why: "It was saved by an earlier version of the game." };
+  const parts = (k) => /^([0-9a-f]{16})-(\w+)-w(\d+)(?:-c([1-9]\d*))?(?:-wet|-changing)?$/.exec(k) ?? [];
+  const [, track, sim, layout, model] = parts(saved.page.key), now = parts(key);
+  const carModel = saved.carModel ?? 0;
+  if (!isCarModel(carModel) || carModel !== Number(model ?? 0)) return { why: "The saved car is unavailable." };
   if (saved.page.key === key) return { here: true };
-  const parts = (k) => /^([0-9a-f]{16})-(\w+)-w(\d+)(-wet)?$/.exec(k) ?? [], [, track, sim, layout] = parts(saved.page.key), now = parts(key);
   if (!track || sim !== now[2]) return { why: "The physics of the car have changed since." };
   if (layout !== now[3]) return { why: "The barriers have been moved since." };
   const query = new URLSearchParams(), mine = own.find((c) => c.id === track), line = mine ?? past.find((c) => c.id === track);
@@ -71,7 +103,9 @@ export function wayOn(saved, { key, today = "", past = [], own = [] }) {
     if (!mine && !line?.drivable) return { why: "Its circuit is not among the past circuits." };
     query.set(mine ? "own" : "archive", track);
   }
-  if (saved.wet) query.set("surface", "wet");
+  if (carModel) query.set("car", carOf(carModel).id);
+  if (saved.page.key.endsWith("-changing")) query.set("surface", "changing");
+  else if (saved.wet) query.set("surface", "wet");
   return { go: query.size ? `?${query}` : "", circuit: saved.page.circuit || line?.name || "" };
 }
 
@@ -80,12 +114,28 @@ export const gridOf = (saved) => ({ ...saved.grid });
 
 /** Sets a race that has just been lined up with `gridOf` back to the saved moment. */
 export function resumeRace(saved, race, sim, report) {
+  const model = saved.carModel ?? 0;
+  if (!isCarModel(model) || [race, sim, saved.grid, saved.sim, saved.race].some(s => (s.carModel ?? 0) !== model) ||
+      saved.cars.length !== race.cars.length || saved.cars.some((c, i) =>
+        c.id !== race.cars[i].id || (c.carModel ?? 0) !== race.cars[i].carModel))
+    throw new Error("The saved cars do not match this grid.");
+  if (!!saved.field !== !!race.field || (saved.field && saved.field.seats.length !== race.cars.length))
+    throw new Error("The saved drivers need the same physics setting.");
   const memory = sim.e.memory, missing = saved.memory.length - memory.buffer.byteLength;
   if (missing > 0) memory.grow(Math.ceil(missing / 65536));
   new Uint8Array(memory.buffer).set(saved.memory);
   put(sim, saved.sim);
   put(race, saved.race);
-  race.cars.forEach((c, i) => { put(c, saved.cars[i]); if (c.retired) race.removeWreck(i); });
+  if (saved.random !== undefined) race._rand.restore(saved.random);
+  race.cars.forEach((c, i) => {
+    put(c, saved.cars[i]);
+    if (race._planWet !== race.wet || race.field) {
+      c.planDry = c.planWet = null;
+      race._usePlan(c);
+    }
+    if (c.retired) race.removeWreck(i);
+  });
+  if (saved.field) resumeField(race.field, saved.field);
   put(race.sc, saved.sc);
   put(race.stewards, saved.stewards);
   race.stewards._race = race;

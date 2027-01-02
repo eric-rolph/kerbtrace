@@ -4,12 +4,12 @@
 //
 // Online every computer calculates the same rivals. So nothing here uses Math.sin, cos, tan, atan2, exp, pow or hypot,
 // which differ between browsers: only + - * / and Math.sqrt, and chance from a seeded generator.
-import { CAR, accelAt, brakePedalAt, brakingAt, coastAt, lateralAt, steeringAt } from "./car-data.js";
+import { performanceOf } from "./car-performance.js";
 import { cornerSpeed, lapMsOn, seeded, spread, tyreCondition } from "./rival-pace.js";
 import { FLAG } from "./sim.js";
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-const LOCK = CAR.steeringLockDeg * 0.017453292519943295, AXLES = 2.6; // rad; m between the axles
+const LOCK = 30 * 0.017453292519943295; // rad
 /** He thinks and acts a hundred times a second, every fourth tick. */
 export const EVERY = 4;
 const DT = EVERY / 400;
@@ -53,6 +53,7 @@ export class Road {
  * and runs a little wider or tighter; always the same way in the same corner, as people do.
  */
 export function ownPlan(road, plan, traits, seed, wet = false) {
+  const { carModel } = plan.line, { CAR, lateralAt, brakingAt } = performanceOf(carModel);
   const { S } = road, rand = seeded(seed), v = Float64Array.from(plan.plan), off = Float64Array.from(plan.line.off), { apex } = plan;
   const own = 0.6 + 0.8 * (1 - (traits.smoothness ?? 0.7)), knots = [];
   for (let i = 0; i < S; i++) {
@@ -71,7 +72,7 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let n = 0; n < knots.length; n++) {
     const [a, from] = knots[n], [b, to] = knots[(n + 1) % knots.length], way = (b - a + S) % S || S;
     for (let k = 0; k < way; k++) {
-      const u = k / way, i = (a + k) % S, room = Math.max(0, road.half[i] - 1.45);
+      const u = k / way, i = (a + k) % S, room = Math.max(0, road.half[i] - (carModel ? CAR.halfWidth + .5 : 1.45));
       off[i] = clamp(off[i] + from + (to - from) * u * u * (3 - 2 * u), -room, room);
     }
   }
@@ -80,7 +81,7 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) clock[i + 1] = clock[i] + 2 * plan.line.len[i] / Math.max(4, run[i] + run[(i + 1) % S]);
   // No more than brakes and tyres can do, however hard he tries
   const most = new Float64Array(S), bend = plan.line.kappa;
-  for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], HOLDS[wet ? 1 : 0], wet);
+  for (let i = 0; i < S; i++) most[i] = cornerSpeed(bend[i], carModel ? (wet ? .93 : .98) : HOLDS[wet ? 1 : 0], wet, carModel);
   for (let k = 2 * S - 1; k >= 0; k--) {
     const i = k % S, n = (i + 1) % S, u = most[n], used = Math.min(1, u * u * Math.abs(bend[i]) / lateralAt(u, wet));
     most[i] = Math.min(most[i], Math.sqrt(u * u + 2 * plan.line.len[i] * STOPS[wet ? 1 : 0] * brakingAt(u, wet) * Math.max(0.15, Math.sqrt(1 - used * used))));
@@ -101,7 +102,8 @@ export function tyreFeel(car, wet, life) {
 
 export class RivalDriver {
   /** `traits`: smoothness, consistency, caution, aggression (0..1) and `overlap`, the throttle he keeps while braking. */
-  constructor(road, traits = {}, seed = 1) {
+  constructor(road, traits = {}, seed = 1, carModel = traits.carModel ?? 0) {
+    this.limits = performanceOf(carModel);
     this.road = road;
     this.smooth = traits.smoothness ?? 0.7;
     this.steady = traits.consistency ?? 0.7;
@@ -161,6 +163,8 @@ export class RivalDriver {
    *   hold   wait: somebody is coming while he stands across the road
    */
   step(s, rpm, gear, wish) {
+    const { CAR, accelAt, brakePedalAt, brakingAt, coastAt, lateralAt, steeringAt } = this.limits;
+    const AXLES = CAR.wheelbase ?? 2.6;
     const R = this.road, P = this.plan, S = R.S, o = this.out, [x, y, z, w] = s.quat;
     let fx = 2 * (x * z + y * w), fz = 1 - 2 * (x * x + y * y);
     const flat = 1 / (Math.sqrt(fx * fx + fz * fz) || 1);
@@ -180,7 +184,7 @@ export class RivalDriver {
     // Only when the other one goes too has he to brake less
     const a = W[0].slipRatio, b = W[1].slipRatio, e = W[2].slipRatio, g = W[3].slipRatio;
     this.lock += (0.1 * Math.min(a, b, e, g) + 0.9 * Math.min(Math.max(a, b), Math.max(e, g)) - this.lock) * feel;
-    const rear = v > 4 ? (side - 1.3 * yaw) / v : 0;     // the angle at which the tail runs, left positive
+    const rear = v > 4 ? (side - .5 * AXLES * yaw) / v : 0;     // the angle at which the tail runs, left positive
     this.slide += (rear - this.slide) * feel;
 
     this.stands = Math.min(a, b) < -0.3 ? this.stands + DT : 0;
@@ -192,8 +196,8 @@ export class RivalDriver {
     }
 
     // ---- Where to: a point of his path some way ahead, and the bend that leads there
-    const lane = wish.lane, free = lane !== lane, look = Math.max(6.5, (0.33 + 0.05 * this.smooth) * v);
-    const ease = wish.quick ? 3.4 : 1.9 + 0.5 * (1 - this.smooth), here = P.off[i] * this.onIt + this.lane * (1 - this.onIt);
+    const lane = wish.lane, free = lane !== lane, look = Math.max(6.5, ((CAR.model ? .415 : .33) + .05 * this.smooth) * v);
+    const ease = wish.quick ? 3.4 : wish.pass ? 2.8 : 1.9 + 0.5 * (1 - this.smooth), here = P.off[i] * this.onIt + this.lane * (1 - this.onIt);
     if (this.onIt > 0.999 && !free) this.lane = here, this.laneV = 0;
     this.onIt = clamp(this.onIt + (free ? 1 : -1) * DT * (free ? 0.9 : 1.6), 0, 1);
     if (!free) {
@@ -223,6 +227,9 @@ export class RivalDriver {
     if (sliding) {
       const much = clamp(loose / 0.09, 0, 1);
       wheel += (clamp((side / v) / LOCK, -1, 1) - wheel) * much;
+      // A large correction can swing the short car straight back across a
+      // passing lane. Stay within the measured steer until the slide clears.
+      if (CAR.model) wheel = clamp(wheel, -most, most);
       if (much > 0.9 && this.caught <= 0) this.caught = 1;
     }
     if (this.caught > 0) this.caught -= DT;
@@ -260,7 +267,7 @@ export class RivalDriver {
     if (wish.keep < acc) acc = wish.keep;
     if (off > 0) acc = Math.min(acc, 3 * (Math.max(12, 0.6 * v0) - v)); // on the grass: off the throttle, and slowly back
     const used = clamp(Math.abs(v * yaw) / (grip * Math.min(1, wish.mul * wish.mul)), 0, 1), left2 = Math.sqrt(1 - used * used);
-    const roll = coastAt(v), pull = accelAt(v), stop = brakingAt(v, this.wet), best = 0.94 * brakePedalAt(Math.max(0, v - 2.5), this.wet); // the wings press less from moment to moment
+    const roll = coastAt(v), pull = accelAt(v, this.wet), stop = brakingAt(v, this.wet), best = 0.94 * brakePedalAt(Math.max(0, v - 2.5), this.wet); // the wings press less from moment to moment
     let gas = 0, brake = 0;
     if (this.brake < 0.02) this.onBrake = 0;
     if (acc < -roll - 0.5 || (v < 4 && want < 0.5)) {
@@ -268,7 +275,7 @@ export class RivalDriver {
       this.onBrake += DT;
       brake = best * clamp((-acc - roll) / Math.max(4, stop - roll), 0, 1);
       const panic = late && this.errorT < 9 && this.onBrake < 0.7; // he sees the corner coming and steps on it
-      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over + 0.38 * this.straight, left2)); if (this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.05, 1); }
+      if (!panic) { brake = Math.min(brake, best * Math.max(0.12 + 0.5 * this.over + 0.38 * this.straight, left2)); if (!CAR.abs && this.lock < -0.1) brake *= clamp(1 + (this.lock + 0.1) * 5, 0.05, 1); }
       else brake = Math.min(1, brake * 1.35);
       if (v < 1 && want < 0.5) brake = 0.5;
     } else {
@@ -280,7 +287,7 @@ export class RivalDriver {
         if (this.errorT > 1.4) this.error = 0;
       }
       else {
-        if (this.slip > 0.07) gas *= clamp(1 - (this.slip - 0.07) * 8, 0.2, 1);
+        if (!CAR.tc && this.slip > 0.07) gas *= clamp(1 - (this.slip - 0.07) * 8, 0.2, 1);
         const full = Math.abs(v * yaw) / (grip * wish.grip * wish.grip * HOLDS[this.wet ? 1 : 0]);
         if (full > 0.95 && v > 15) gas *= clamp(1 - (full - 0.95) * 5, 0.2, 1);
         if (loose > -0.02) gas *= clamp(1 - (loose + 0.02) * 9, 0.1, 1);
@@ -300,9 +307,9 @@ export class RivalDriver {
 
     // ---- Battery and wing. What the plan allows him on a lap he spends early on the straights
     if (this.gas > 0.95 && v > 20) this.credit += P.deploy * DT;
-    this.spark = this.gas > 0.95 && v > 20 && (wish.boost || this.credit > (this.spark ? 0 : 0.6));
+    this.spark = !CAR.model && this.gas > 0.95 && v > 20 && (wish.boost || this.credit > (this.spark ? 0 : 0.6));
     if (this.spark) { o.flags |= FLAG.BOOST; this.credit = Math.max(-0.5, this.credit - DT); }
-    if (wish.drs && this.gas > 0.9 && Math.abs(v * yaw) < 9) o.flags |= FLAG.DRS;
+    if (!CAR.model && wish.drs && this.gas > 0.9 && Math.abs(v * yaw) < 9) o.flags |= FLAG.DRS;
 
     // Stands although he wants to go: something is in the way
     this.stuck = this.gas > 0.25 && speed < 0.6 && want > 2 ? this.stuck + DT : 0;
@@ -370,6 +377,7 @@ export class RivalDriver {
   }
 
   _give(v, rpm, gear) {
+    const { CAR } = this.limits;
     const o = this.out;
     if (--this.wait <= 0 && gear > 0 && !(o.flags & (FLAG.SHIFT_UP | FLAG.SHIFT_DOWN))) {
       if (rpm > CAR.shiftUpRpm && gear < CAR.gears.length && this.gas > 0.1) { o.flags |= FLAG.SHIFT_UP; this.wait = rpm > CAR.redlineRpm ? 4 : 9; }

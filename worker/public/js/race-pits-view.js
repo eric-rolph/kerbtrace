@@ -7,10 +7,12 @@ const KIND_NAME = { S: "Soft", M: "Medium", H: "Hard", W: "Wet" };
 const el = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
 
 /** The set the crew lays out first: one that counts for the rules. */
-export const firstChoice = (race) => race.playerCompound === "H" ? "M" : race.planned ? "H" : "M";
+export const firstChoice = (race) => race.carModel ? (race.wet ? "W" : "M")
+  : race.playerCompound === "H" ? "M" : race.planned ? "H" : "M";
 
 /** The kind he gets when he asks for `kind`: another one when his sets of it are gone. */
-export const fromShelf = (race, kind) => !race?.playerShelf || hasKind(race.playerShelf, kind) ? kind : leftKind(race.playerShelf, kind === "W") || kind;
+export const fromShelf = (race, kind) => race?.carModel ? (kind === "W" || kind === "I" ? "W" : "M")
+  : !race?.playerShelf || hasKind(race.playerShelf, kind) ? kind : leftKind(race.playerShelf, kind === "W") || kind;
 /** How many sets there are, on the button of a tyre. */
 export function showSets(button, race) {
   const shelf = race?.playerShelf, kind = button.dataset.comp, note = shelf ? shelfWords(shelf, kind) : "", was = button.querySelector("small");

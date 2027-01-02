@@ -5,8 +5,11 @@
 // Anything the driver changes flashes over the page for a second, with the gear still beside it.
 import * as THREE from "../vendor/three.module.js";
 import { repainted } from "./texture-pack.js";
+import { carOf } from "./car-classes.js";
 
 export const DISPLAY_PAGES = Object.freeze(["DRIVE", "TYRES", "ENERGY", "BRAKES", "RACE", "DAMAGE"]);
+const CLASS_PAGES = Object.freeze(["DRIVE", "TYRES", "PEDALS", "BRAKES", "RACE", "DAMAGE"]);
+export const displayPages = model => carOf(model).model ? CLASS_PAGES : DISPLAY_PAGES;
 const W = 512, H = 256;
 const FLASH_SEC = 1, PAGE_FLASH_SEC = .8;
 const FONT = "'Titillium Web', 'Segoe UI', Arial, sans-serif";
@@ -54,6 +57,13 @@ const PLAN = Object.freeze([
   ["wheel_RL", -66, 116, 22, 34], ["wheel_RR", 44, 116, 22, 34], ["diffuser", -26, 136, 52, 16], ["rear_wing", -54, 154, 108, 16],
 ]);
 
+const CLOSED_PLAN = Object.freeze([
+  ["front_wing_L", -47, 0, 29, 26], ["front_wing_R", 18, 0, 29, 26], ["nose_cone", -18, 0, 36, 26],
+  ["wheel_FL", -52, 26, 18, 30], ["wheel_FR", 34, 26, 18, 30], ["floor", -34, 26, 68, 30],
+  ["sidepod_L", -49, 56, 28, 58], ["sidepod_R", 21, 56, 28, 58], ["floor", -21, 56, 42, 58],
+  ["wheel_RL", -52, 114, 18, 30], ["wheel_RR", 34, 114, 18, 30], ["engine_cover", -34, 114, 68, 30],
+  ["diffuser", -47, 144, 94, 12], ["rear_wing", -47, 156, 94, 12],
+]);
 const onOff = v => [v ? "ON" : "OFF", v ? "on" : "off"], signed = v => [v > 0 ? `+${v}` : String(v), "warn"];
 /** Settings of car, driving help, screen and seat that are confirmed when they change: name on the display, [value, colour]. */
 const SETTINGS = Object.freeze({
@@ -64,8 +74,9 @@ const SETTINGS = Object.freeze({
 });
 
 /** `canvas`: a picture to draw on, { cv, ctx }, or null where the page has none. */
-export function createCockpitDisplay(canvas) {
+export function createCockpitDisplay(canvas, carModel = 0) {
   if (!canvas) return null;
+  const car = carOf(carModel), pages = displayPages(car);
   const { cv, ctx } = canvas;
   const tex = new THREE.CanvasTexture(repainted(cv));
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -87,7 +98,7 @@ export function createCockpitDisplay(canvas) {
   function watch(page, limiter, wing, boost, bias, compound, settings, timeSec) {
     const b = before, steady = b.sample !== null && timeSec >= b.sample && timeSec - b.sample < .5;
     if (steady) {
-      if (page !== b.page) show(`PAGE ${page + 1}/${DISPLAY_PAGES.length}`, DISPLAY_PAGES[page], "info", timeSec, PAGE_FLASH_SEC);
+      if (page !== b.page) show(`PAGE ${page + 1}/${pages.length}`, pages[page], "info", timeSec, PAGE_FLASH_SEC);
       if (Math.abs(bias - b.bias) > .01) show("BALANCE", bias.toFixed(1), "warn", timeSec);
       if (compound && b.compound && compound !== b.compound) show("TYRES", TYRE_NAMES[compound] ?? compound.toUpperCase(), compound, timeSec);
       if (limiter !== b.limiter) show("PIT LIMIT", limiter ? "ON" : "OFF", limiter ? "warn" : "off", timeSec);
@@ -112,13 +123,13 @@ export function createCockpitDisplay(canvas) {
   const field = (colour, x, y, w, h, text, size, ink = WHITE) => { box(colour, x, y, w, h); say(text, x + w / 2, y + h / 2 + size * .05, size, ink, w - 10); };
 
   const draw = (rpm, speedMs, gear, brake, throttle, wetness, timeSec, unit = "km/h", lock = false, preLock = false, wet = false, extra = null, minInterval = .016) => {
-    const limiter = Boolean(extra?.pitLimiter), wing = Boolean(extra?.drs), launch = Boolean(extra?.launchMode), launchOk = Boolean(launch && extra?.launchOk);
+    const limiter = Boolean(extra?.pitLimiter), wing = !car.model && Boolean(extra?.drs), launch = Boolean(extra?.launchMode), launchOk = Boolean(launch && extra?.launchOk);
     // At the start the wheel shows its first page, with the revs for the launch
     const chosen = DISPLAY_PAGES[extra?.mfdPage] ? extra.mfdPage : 0, page = launch ? 0 : chosen;
     const rawBias = known(extra?.brakeBias) ? extra.brakeBias : 57.5;
     const bias = Math.round(clamp(rawBias <= 1.5 ? rawBias * 100 : rawBias, 40, 75) * 2) * .5;
-    const compound = extra?.compound ? String(extra.compound).toLowerCase() : "";
-    const mode = extra?.ersMode || (extra?.otsActive ? "OTS" : "BAL");
+    const compound = car.model ? "" : extra?.compound ? String(extra.compound).toLowerCase() : "";
+    const mode = car.model ? "" : extra?.ersMode || (extra?.otsActive ? "OTS" : "BAL");
     watch(chosen, limiter, wing, mode === "OTS", bias, compound, extra?.settings, timeSec);
     const flashing = timeSec < flash.until && flash.until - timeSec <= FLASH_SEC;
 
@@ -151,12 +162,12 @@ export function createCockpitDisplay(canvas) {
       discs[i] = known(v) && v >= 0 && v <= 1150 ? Math.round(v) : -1;
       if (discs[i] >= 0) hottest = Math.max(hottest, discList ? Math.round(v / 10) * 10 : discs[i]);
     }
-    const soc = known(extra?.ersSoc) ? clamp(extra.ersSoc, 0, 1) : null, charge = soc === null ? null : Math.round(soc * 50) * 2;
+    const soc = !car.model && known(extra?.ersSoc) ? clamp(extra.ersSoc, 0, 1) : null, charge = soc === null ? null : Math.round(soc * 50) * 2;
     const flow = known(extra?.ersFlow) ? Math.sign(extra.ersFlow) * Math.round(Math.min(1, Math.abs(extra.ersFlow)) * 35) * 10 : null; // kW: the motor has 350 both ways
     const gained = known(extra?.harvestedJ) ? (extra.harvestedJ / 1e6).toFixed(2) : null;
     const delta = known(extra?.delta) ? Math.round(extra.delta * 100) / 100 : null, lapMs = known(extra?.lapTimeMs) ? extra.lapTimeMs : null;
     const pos = extra?.racePos ?? null, ahead = extra?.raceGapAhead ?? null, behind = extra?.raceGapBehind ?? null, racing = pos !== null || ahead !== null || behind !== null;
-    const isWet = Boolean(wet || wetness > .35), tow = Boolean(extra?.otsActive || (known(extra?.draftLevel) && extra.draftLevel > .16));
+    const isWet = Boolean(wet || wetness > .35), tow = Boolean((!car.model && extra?.otsActive) || (known(extra?.draftLevel) && extra.draftLevel > .16));
     const zones = extra?.damageZones ?? null;
     let engine = null;
     if (page === 5 && known(zones?.engine) && zones.engine >= 0 && zones.engine <= 1) engine = zones.engine;
@@ -170,7 +181,9 @@ export function createCockpitDisplay(canvas) {
       : page === 3 ? `${discs}|${bias}`
       : page === 4 ? `${pos}|${known(ahead) ? Math.round(ahead * 100) : ahead}|${known(behind) ? Math.round(behind * 100) : behind}|${extra?.aheadCode}|${extra?.behindCode}|${extra?.lap}|${extra?.laps}|${lapStep}|${extra?.lastMs}|${extra?.bestMs}|${delta}`
       : `${zones ? ZONES.map(name => Math.round(zone(zones, name) * 10)) : ""}|${engine}`;
-    const key = `${page}|${gearText}|${alarm}|${flashing ? flash.count : ""}|${flashing ? "" : shown}`;
+    const revs = car.model && (page === 0 || page === 2) ? Math.round(rpm / 10) * 10 : null;
+    const pedal = car.model && page === 2 ? `${Math.round(throttle * 100)}|${Math.round(brake * 100)}` : "";
+    const key = `${page}|${gearText}|${alarm}|${flashing ? flash.count : ""}|${flashing ? "" : shown}|${revs}|${pedal}`;
     lastDraw = timeSec;
     if (key === lastKey) return;
     lastKey = key;
@@ -206,12 +219,13 @@ export function createCockpitDisplay(canvas) {
       }
       const [text, ground, ink] = limiter ? ["PIT LIMIT", wave ? "#ffb624" : "#8a5c00", BLACK]
         : launch ? [launchOk ? "REVS OK" : "LAUNCH", launchOk ? "#1cf07c" : "#ffb624", BLACK]
-        : extra?.yellow ? ["YELLOW", "#ffe100", BLACK] : extra?.fullLock ? ["LOCKED", HOT, WHITE] : extra?.absActive ? ["ABS", "#ffb624", BLACK]
+        : extra?.yellow ? ["YELLOW", "#ffe100", BLACK] : extra?.fullLock ? ["LOCKED", HOT, WHITE] : (!car.model || car.abs) && extra?.absActive ? ["ABS", "#ffb624", BLACK]
         : lock ? ["EASE", HOT, WHITE] : preLock ? ["SLIP", "#ffb624", BLACK] : wing ? ["WINGS", "#1cf07c", BLACK]
         : extra?.settings?.penalty ? [extra.settings.penalty, "#ffb624", BLACK]
-        : extra?.otsActive ? ["BOOST", "#a442ff", WHITE] : extra?.tcActive ? ["SPIN", "#ffb624", BLACK] : tow ? ["TOW", "#18d4ff", BLACK]
+        : !car.model && extra?.otsActive ? ["BOOST", "#a442ff", WHITE] : (!car.model || car.tc) && extra?.tcActive ? [car.model ? "TC" : "SPIN", "#ffb624", BLACK] : tow ? ["TOW", "#18d4ff", BLACK]
         : hottest >= 900 ? ["BRAKES", HOT, WHITE] : isWet ? ["WET", "#1560c4", WHITE] : [`BB ${bias.toFixed(1)}`, FIELD, "#b9cad8"];
-      field(ground, soc === null ? 6 : 260, 180, soc === null ? 500 : 246, 70, text, 46, ink);
+      if (car.model) field(FIELD, 6, 180, 246, 70, `${revs} RPM`, 46, WHITE);
+      field(ground, soc === null && !car.model ? 6 : 260, 180, soc === null && !car.model ? 500 : 246, 70, text, 46, ink);
     } else if (page === 1) {
       // Three lines a tyre: surface and core in °C, what the heat leaves of the grip, wear or the flat spot
       gearField(MID, 2, MID_W, 106, 112);
@@ -223,6 +237,17 @@ export function createCockpitDisplay(canvas) {
         field(FIELD, x, y + 41, SIDE_W, 39, grip[i] < 0 ? "—" : `${grip[i]}%`, 42, grip[i] < 0 ? EMPTY : grip[i] < 45 ? "#ff5a48" : grip[i] < 72 ? "#ffb824" : "#34f29a");
         if (flat[i] >= 15) field(flat[i] >= 40 ? HOT : WARM, x, y + 82, SIDE_W, 39, `FLAT ${flat[i]}%`, 38);
         else field(FIELD, x, y + 82, SIDE_W, 39, wear[i] < 0 ? "—" : `${wear[i]}%`, 42, wear[i] < 0 ? EMPTY : wear[i] >= 70 ? "#ff5a48" : wear[i] >= 40 ? "#ffb824" : WHITE);
+      }
+    } else if (page === 2 && car.model) {
+      gearField(MID, 4, MID_W, 122, 126);
+      field(FIELD, 4, 4, SIDE_W, 122, String(speed), 84);
+      field(FIELD, RIGHT, 4, SIDE_W, 122, String(revs), 64);
+      for (const [value, name, colour, y] of [[brake, "BRAKE", HOT, 134], [throttle, "THROTTLE", FIT, 198]]) {
+        const pct = clamp(Math.round(value * 100), 0, 100);
+        box(FIELD, LEFT, y, 504, 54);
+        box(colour, LEFT, y, 5.04 * pct, 54);
+        say(name, LEFT + 14, y + 30, 40, WHITE, 325, "left");
+        say(`${pct}%`, LEFT + 490, y + 30, 44, WHITE, 145, "right");
       }
     } else if (page === 2) {
       // The store, what goes in or out just now, and what braking has brought back on this lap
@@ -279,10 +304,10 @@ export function createCockpitDisplay(canvas) {
       const state = worst >= .48 ? ["BOX", HOT, WHITE] : worst >= .14 ? ["CARE", "#ffb624", BLACK] : ["OK", "#0b8a4c", WHITE];
       gearField(166, 2, 64, 44, 48);
       field(state[1], 234, 2, 112, 44, state[0], 40, state[2]);
-      for (const [name, x, y, w, h] of PLAN) box(harm(at(name)), 256 + x * 1.18, 51 + y * 1.18, w * 1.18 - 2, h * 1.18 - 2);
+      for (const [name, x, y, w, h] of car.model ? CLOSED_PLAN : PLAN) box(harm(at(name)), 256 + x * 1.18, 51 + y * 1.18, w * 1.18 - 2, h * 1.18 - 2);
       const body = Math.round(100 * (1 - clamp((at("nose_cone") + at("sidepod_L") + at("sidepod_R") + at("engine_cover")) * .25, 0, 1)));
-      [["F-WING", pct(at("front_wing_L"), at("front_wing_R"))], ["BODY", body], ["WHEELS", pct(at("wheel_FL"), at("wheel_FR"), at("wheel_RL"), at("wheel_RR"))],
-        ["R-WING", pct(at("rear_wing"))], ["FLOOR", pct(at("diffuser"), at("floor"))], ["ENGINE", engine === null ? null : pct(engine)]].forEach(([name, value], k) => {
+      [[car.model ? "FRONT" : "F-WING", pct(at("front_wing_L"), at("front_wing_R"))], ["BODY", body], ["WHEELS", pct(at("wheel_FL"), at("wheel_FR"), at("wheel_RL"), at("wheel_RR"))],
+        [car.model ? "REAR" : "R-WING", pct(at("rear_wing"))], ["FLOOR", pct(at("diffuser"), at("floor"))], ["ENGINE", engine === null ? null : pct(engine)]].forEach(([name, value], k) => {
         const x = k < 3 ? 4 : 356, y = 2 + (k % 3) * 85;
         box(FIELD, x, y, 152, 81);
         say(name, x + 76, y + 21, 36, MUTED, 142);

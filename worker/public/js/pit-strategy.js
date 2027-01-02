@@ -4,8 +4,8 @@ import { CAR, tyreCondition } from "./rival-pace.js";
 import { computePitLossAndRejoin, GOOD_STOP_SEC } from "./pit-lane.js";
 
 export const RIVAL_STOP_SEC = 3;
-export const replacementTyres = (compound, wet, lapsLeft = 0) =>
-  wet ? "W" : (!wet && lapsLeft >= 8 && compound !== "H") ? "H" : compound === "S" || compound === "W" ? "M" : "S";
+export const replacementTyres = (compound, wet, lapsLeft = 0, carModel = 0) =>
+  wet ? "W" : carModel ? "M" : (lapsLeft >= 8 && compound !== "H") ? "H" : compound === "S" || compound === "W" ? "M" : "S";
 
 /** Use the driver's pit-loss model with the rival's service time. Only credit
  * the part of the passage for which the rest of the field will still be slow. */
@@ -101,7 +101,7 @@ export function playerPitRejoin(pit, race, speed, repairSec, approachSpeed) {
  * later stop. Use the driver's own lap-time sensitivity to a speed change.
  * As in the race, the speed target scales with the square root of grip. */
 export function stopSavings(car, lapsLeft, lapLoad, greenSec, nowSec, tyres = CAR.compounds) {
-  const used = tyres[car.compound], fresh = tyres[replacementTyres(car.compound, false)];
+  const used = tyres[car.compound], fresh = tyres[replacementTyres(car.compound, false, 0, car.carModel)];
   const sec = car.paceMs / 1000, exponent = car.paceSens * 0.5;
   let gain = 0, delay = Infinity;
   // Delaying one lap adds the next lap on the old set, and removes the
