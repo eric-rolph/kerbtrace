@@ -148,7 +148,7 @@ export async function archiveCircuit({ site, out, next = null, now = Date.now(),
   return line;
 }
 
-function lengthOf(track) {
+export function lengthOf(track) {
   let sum = 0;
   for (let i = 0; i < track.S; i++) {
     const a = track.center[i], b = track.center[(i + 1) % track.S];

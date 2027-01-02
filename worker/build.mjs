@@ -18,7 +18,7 @@ import { mobilePictures } from "./mobile-assets.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const OLD_BUILDS = 1; // how many builds before this one stay loadable
-const BY_NAME = new Set(["js", "vendor", "house", "archive"]); // these keep their paths
+const BY_NAME = new Set(["js", "vendor", "house", "archive", "championship"]); // these keep their paths
 const LIBRARY = "vendor/three.module.js"; // a bundle of its own: it stays in the browser when the game changes
 const KINDS = { ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
 
@@ -216,8 +216,8 @@ export async function build({ from = join(root, "public"), to = join(root, "dist
   writeFileSync(join(to, "index.html"), html);
 
   // ---- old circuits travel packed; js/archive.js looks at the first bytes
-  if (existsSync(join(to, "archive"))) {
-    for (const f of walk(join(to, "archive"))) if (f.endsWith("track.bin")) writeFileSync(f, gzipSync(readFileSync(f), { level: 9 }));
+  for (const old of ["archive", "championship"]) if (existsSync(join(to, old))) {
+    for (const f of walk(join(to, old))) if (f.endsWith("track.bin")) writeFileSync(f, gzipSync(readFileSync(f), { level: 9 }));
   }
 
   const files = [...walk(join(to, "b")), ...walk(join(to, "f"))].map((f) => "/" + relative(to, f).replaceAll("\\", "/"));

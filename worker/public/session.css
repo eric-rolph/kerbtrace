@@ -3171,3 +3171,90 @@ body.onlineRace:not(.practiceGrid) #quickBar #pause, body.onlineRace #quickBar #
   body:has(#pitMfd:not([hidden])) #map { display:none }
   #pitMfd { z-index:30 }
 }
+
+/* Six tabs: a shorter word where there is less room */
+#champTab span + span { display:none }
+@media (max-width:1180px) { #champTab span:first-child { display:none } #champTab span + span { display:inline } }
+@media (max-width:359px), (max-width:640px) and (max-height:359px) { #grid header nav button { font-size:13px; padding-inline:1px; min-width:0 } }
+@media (max-width:640px) and (max-height:359px) { #grid header #name { width:62px } }
+
+/* ---- The championship: one page over the start page ---- */
+#championship { position:fixed; inset:0; width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border:0; padding:clamp(14px,2.6vh,34px) var(--edge) clamp(20px,4vh,48px); overflow:auto; overscroll-behavior:contain; color:var(--ink); background:linear-gradient(115deg,#0a1019fa 0%,#0b131ef2 50%,#0b131ed6 100%) }
+body:has(#championship[open]) #grid > * { visibility:hidden }
+#championship::backdrop { background:none }
+#championship > .panelTitle { border-bottom:var(--rule); padding-bottom:12px; margin-bottom:clamp(14px,2.4vh,26px) }
+#championship h2 { margin:0; font:italic 800 clamp(34px,4vw,58px)/1 Barlow,sans-serif; text-transform:uppercase }
+#championship h3 { margin:0 0 10px; font:italic 800 26px/1.05 Barlow,sans-serif; text-transform:uppercase }
+#championship p { margin:0; line-height:1.45 }
+#championship .rcPills button { min-height:40px }
+.csLead { font-size:clamp(17px,1.35vw,21px); max-width:60ch; color:var(--muted) }
+.csNote { color:var(--muted); font-size:15px }
+.csNote.bad { color:#ffb4a6 }
+.csActions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px }
+.csActions button { min-height:44px; padding:9px 18px; border:1px solid #ffffff3d; border-radius:4px }
+.csActions .primary { background:var(--red); border-color:var(--red); color:white; font:italic 800 21px/1 Barlow,sans-serif; text-transform:uppercase; letter-spacing:.02em }
+.csActions .primary:hover { filter:brightness(1.12) }
+.csOffers { display:grid; gap:clamp(10px,1.3vw,22px); grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); margin:22px 0 }
+.csOffers .csOffer { display:block; text-align:left; padding:20px; min-height:132px; border:1px solid #ffffff2b; border-left:8px solid var(--team); border-radius:4px; background:linear-gradient(100deg,color-mix(in srgb,var(--team) 24%,#131c29),#131c29 72%) }
+.csOffers .csOffer[aria-pressed=true] { outline:2px solid white; outline-offset:-2px }
+.csOffer b { display:block; font:italic 800 27px/1.05 Barlow,sans-serif; text-transform:uppercase; margin-bottom:8px }
+.csOffer span,.csOffer small { display:block; font-weight:400; line-height:1.4 }
+.csOffer small { margin-top:10px; color:var(--muted) }
+.csChoice { display:grid; grid-template-columns:90px minmax(0,460px); align-items:center; margin:10px 0 }
+.csHub { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,25vw); gap:clamp(18px,2.6vw,48px); align-items:start }
+.csMain { display:grid; gap:clamp(16px,2.4vh,28px) }
+.csNext { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px; align-items:center; padding:clamp(16px,1.8vw,30px); border-radius:6px; background:linear-gradient(105deg,#1b2a3ddb,#142031db) }
+.csNext > :not(.csNextHead,.csPlan) { grid-column:1/-1; margin-top:12px }
+.csNext small { font-weight:700; color:var(--muted) }
+#championship .csNext h3 { font-size:clamp(34px,4.1vw,64px); line-height:.95; margin:6px 0 12px; overflow-wrap:anywhere }
+.csNext p { font-size:18px }
+.csNext .csNote { font-size:15px }
+.csPlan path { fill:none; stroke:currentColor; stroke-width:3.4; stroke-linejoin:round }
+.csNext .csPlan { width:clamp(110px,15vw,230px); height:clamp(110px,15vw,230px); color:white; filter:drop-shadow(0 3px 5px #0009) }
+.csReview { display:block }
+.csMessage { padding:13px 0; border-top:var(--rule) }
+.csMessage .csFrom { display:flex; margin:0 0 4px; gap:12px; justify-content:space-between; align-items:baseline }
+.csMessage b { font-size:17px }
+.csMessage small { color:var(--faint); flex:none }
+.csMessage p { color:var(--muted); max-width:66ch }
+.csMessage.open { border-top:0; margin:0 0 12px; padding:15px 18px; border-radius:5px; background:#1d3145 }
+.csMessage.open p { color:var(--ink) }
+.csSide { display:grid; gap:22px }
+.csAffairs ul { list-style:none; margin:0; padding:0 }
+.csAffairs li { display:flex; justify-content:space-between; gap:14px; padding:5px 0; font-size:15px }
+.csAffairs li b { text-align:right }
+.csAffairs li span { color:var(--muted); flex:none }
+.csAffairs .bad b { color:#ffb4a6 }
+.csAffairs .teamDot { display:inline-block; width:12px; height:12px; margin-right:10px; border-radius:50% }
+.csTables .rcPills { margin-bottom:10px }
+.csTables table { width:100% }
+.csTables .teamDot { display:inline-block; width:8px; height:8px; margin-right:9px; border-radius:50% }
+.csTables td:first-child { width:2.4em; font-family:var(--mono) }
+.csTables td:last-child { text-align:right; font-family:var(--mono); font-weight:700 }
+.csCalendar { list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(118px,1fr)); gap:10px; margin:clamp(20px,3.4vh,38px) 0 0; padding:0 }
+.csCalendar li { padding:10px 12px; border-radius:4px; background:#131c29b8; border-bottom:3px solid transparent; min-width:0 }
+.csCalendar .csPlan { width:46px; height:46px; display:block; color:#a8b6c8 }
+.csCalendar b { display:block; font-size:14px; line-height:1.2; margin-top:6px; overflow-wrap:anywhere }
+.csCalendar small { color:var(--faint) }
+.csCalendar .done { opacity:.72 }
+.csCalendar .done small { color:white; font:700 14px var(--mono) }
+.csCalendar .now { background:#22344b; border-color:var(--red) }
+.csCalendar .now .csPlan { color:white }
+.csFoot { margin-top:26px; display:flex; justify-content:flex-end }
+.csFoot button { color:var(--faint); font-size:14px; text-decoration:underline }
+.csSure { padding:16px 20px; margin-bottom:18px; border-radius:5px; background:#3b2020; border:1px solid #ff8d7e73 }
+.csSure .csActions { margin-top:10px }
+/* On the grid of a championship race the calendar has decided what a single race lets you choose */
+body.championship :is(#liveryPicker,#pickCircuit,#rcGridSize,#rcLaps,#rcFormat,#rcMore,#rcGoalRow,#rcWeekendNew) { display:none }
+body.championship .rcRow:has(> #rcLaps, > #rcFormat),body.championship .rcInline:has(> #rcGridSize) { display:none }
+@media(max-width:900px) {
+  .csHub { grid-template-columns:1fr }
+  .csChoice { grid-template-columns:70px minmax(0,1fr) }
+}
+@media(max-width:560px) {
+  #championship { padding-inline:16px }
+  .csNext { grid-template-columns:1fr }
+  .csNext .csPlan { grid-row:1; justify-self:end; width:84px; height:84px; margin-bottom:-60px; opacity:.55 }
+  .csCalendar { grid-template-columns:repeat(auto-fill,minmax(96px,1fr)) }
+  .csActions button { flex:1 1 auto }
+}
