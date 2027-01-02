@@ -2,8 +2,8 @@
 // and WebSocket submission per CONTRACTS §§3-5.
 import * as ed from "../vendor/ed25519.js";
 import { fnv1a64 } from "./track.js";
-import { flagsValid, isSetup3, setupBytes, writeSetup, writeSetup3 } from "./car-setup.js";
-import { carInEvent, carInLog, offeredCar, writeLogCar } from "./lap-car.js";
+import { isSetup3, setupBytes, writeSetup, writeSetup3 } from "./car-setup.js";
+import { carInEvent, offeredCar, validateLogCar, writeLogCar } from "./lap-car.js";
 export { carSuffix } from "./lap-car.js";
 import { unpackLog } from "./lap-store.js";
 import { TICK_RATE } from "./sim.js";
@@ -156,9 +156,7 @@ export function buildLapLog(trackBytes, ticks, finalHash, lapTicks, setup = null
   else ticks.forEach((t, i) => writeCommand(dv,20+8*i,t));
   if (version === 4) {
     writeLogCar(dv, tail, carModel, setup);
-    for (let i = 0; i < n; i++) {
-      if (!flagsValid(dv.getUint16(26 + 8 * i, true), version)) throw new RangeError("Invalid controls for this car");
-    }
+    validateLogCar(dv);
   } else if (version === 3) writeSetup3(dv, tail - 12, setup);
   else if (version === 2) writeSetup(dv, tail - 4, setup);
   dv.setBigUint64(tail, finalHash, true);
@@ -572,7 +570,7 @@ export async function fetchReplay(player16, track = "", ms = 0, event = "") {
   const bytes = new Uint8Array(await r.arrayBuffer());
   const log = bytes[0] < 2 ? await unpackLog(bytes) : bytes; // a plain lap begins with its name, "STLG"
   if (ms && !replayMatchesTime(log, ms)) throw new Error("The replay time has changed. Refresh the standings.");
-  if (carInLog(new DataView(log.buffer, log.byteOffset, log.byteLength)) !== model) throw new Error("Replay is from a different car");
+  if (validateLogCar(new DataView(log.buffer, log.byteOffset, log.byteLength)) !== model) throw new Error("Replay is from a different car");
   return log.buffer;
 }
 

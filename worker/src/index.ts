@@ -23,7 +23,7 @@ import {
 // @ts-expect-error -- the game is plain JavaScript
 import { packLog } from "../public/js/lap-store.js";
 import { WORLD_LAYOUT_VERSION } from "../public/js/world-colliders.js";
-import { carInEvent, carInLog, carSuffix, offeredCar } from "../public/js/lap-car.js";
+import { carInEvent, carSuffix, offeredCar, validateLogCar } from "../public/js/lap-car.js";
 import {
   AURA2_NEURONS_PER_CHAR,
   getEngineerTtsStatus,
@@ -1461,7 +1461,7 @@ export function createRefereeHandler(assets: RefereeAssets): ExportedHandler<Env
           if (!bytes) return json({ error: "no replay stored" }, 404);
           try {
             const view = new DataView(bytes);
-            if (carInLog(view) !== carModel || hex64(view.getBigUint64(8, true)) !== t) throw new Error("Different lap");
+            if (validateLogCar(view) !== carModel || hex64(view.getBigUint64(8, true)) !== t) throw new Error("Different lap");
           } catch {
             return json({ error: "event_mismatch" }, 409, { "cache-control": "no-store" });
           }

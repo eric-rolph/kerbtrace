@@ -1,10 +1,12 @@
 // Local fixture only. Exercise the real session, ledger and referee on a
-// shared circuit with two models, the same driver and separate results.
+// shared circuit with all available cars, the same driver and separate results.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sweepPending } from "../../tools/validate_pending.mjs";
+import { RuntimeBehaviorCollector } from "../public/js/behavior.js";
 import { availableCars, CARS } from "../public/js/car-classes.js";
 import { guideLap } from "../public/js/guide-lap.js";
+import { carSuffix } from "../public/js/lap-car.js";
 import { claimDriverName, fetchReplay, myPubkeyHex, signLap } from "../public/js/lap.js";
 import { Sim } from "../public/js/sim.js";
 import { parseTrack } from "../public/js/track.js";
@@ -16,6 +18,7 @@ import { createLedgerClient } from "../src/ledger";
 import { b64encode, fnv1a64, hex64, parseLapLog, ticksToMs } from "../src/protocol";
 import { resetReplayCache } from "../src/replay";
 import { verifySessionToken } from "../src/session";
+import { gtLap } from "./class-controls.js";
 import { sqliteLedger } from "./ledger-in-sqlite";
 
 vi.mock("../assets/sim.wasm", () => ({ default: {} }));
@@ -68,20 +71,29 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); resetReplayCache(
 describe("a ranked session belongs to one model", () => {
   it("binds its challenge to that car, preserving the original event on omission", async () => {
     const { get } = referee();
-    for (const endpoint of ["/api/session", "/api/session?car=0", "/api/session?car=1"]) {
-      const session = await get(endpoint), carModel = Number(endpoint.endsWith("=1"));
-      expect(session.event).toBe(carModel ? cup : base);
+    for (const model of [undefined, ...availableCars.map(c => c.model)]) {
+      const carModel = model ?? 0;
+      const session = await get("/api/session" + (model === undefined ? "" : "?car=" + model));
+      expect(session.event).toBe(base + carSuffix(carModel));
       expect(session.carModel ?? 0).toBe(carModel);
       const check = model => verifySessionToken(key, session.token, track, sim, 0, Date.now(), undefined, { carModel: model });
       expect(await check(carModel)).toMatchObject({ ok: true });
-      expect(await check(1 - carModel)).toMatchObject({ ok: false, reason: "session_event_mismatch" });
+      expect(await check((carModel + 1) % CARS.length)).toMatchObject({ ok: false, reason: "session_event_mismatch" });
     }
   });
 
-  it("refuses a correctly signed roadster log on a single-seater session over the submit socket", async () => {
-    const { get, request, data } = referee();
-    const session = await get("/api/session"), raw = await drive();
-    const header = await signLap(raw, "Alex", { sessionToken: session.token, sessionId: session.sid });
+  async function submit(request, session, raw) {
+    // Drive the ordinary client collector on the test clock and the same
+    // recorded steering ticks. No live service or driver is involved.
+    const collector = new RuntimeBehaviorCollector(), lap = parseLapLog(raw);
+    collector.beginLap(session.sid, 0);
+    for (let i = 0; i < lap.tickCount; i += 8) {
+      const n = Math.min(8, lap.tickCount - i);
+      collector.recordFrame(2.5 * n, n);
+      for (let j = 0; j < n; ++j) collector.recordTick("analog", null, lap.steer[i + j]);
+    }
+    const behavior = collector.finalize(raw, lap.tickCount, 2.5 * lap.tickCount);
+    const header = await signLap(raw, "Alex", { sessionToken: session.token, sessionId: session.sid, behavior });
     const messages = [], work = [];
     const server = Object.assign(new EventTarget(), {
       accept() {}, close() {}, send(text) { messages.push(JSON.parse(text)); },
@@ -99,8 +111,32 @@ describe("a ranked session belongs to one model", () => {
     expect(socket.status).toBe(101);
     for (const frame of [JSON.stringify(header), raw.buffer]) server.dispatchEvent(new MessageEvent("message", { data: frame }));
     await Promise.all(work);
-    expect(messages.at(-1)).toMatchObject({ status: "rejected", reason: "track_mismatch", detail: "session_event_mismatch" });
+    return messages.at(-1);
+  }
+
+  it("refuses a correctly signed roadster log on a single-seater session over the submit socket", async () => {
+    const { get, request, data } = referee();
+    const result = await submit(request, await get("/api/session"), await drive());
+    expect(result).toMatchObject({ status: "rejected", reason: "track_mismatch", detail: "session_event_mismatch" });
     expect(data.size).toBe(0);
+  });
+
+  it("returns the signed GT log on the same board after a socket submission", async () => {
+    const { get, request, data } = referee(), session = await get("/api/session?car=2");
+    const { raw, lapTicks } = await gtLap(simModule, trackBytes, 2), eventKey = base + "-c2";
+    const player = (await myPubkeyHex()).slice(0, 16), lapTimeMs = ticksToMs(lapTicks);
+    Date.now.mockReturnValue(Date.now() + lapTimeMs + 500);
+    const result = await submit(request, session, raw);
+    expect(result, result.detail).toMatchObject({ status: "accepted", carModel: 2, eventKey, lapTimeMs, rank: 1 });
+    expect((await get("/api/leaderboard?car=2")).entries).toMatchObject([{ ms: lapTimeMs }]);
+    expect((await get("/api/leaderboard?car=3")).entries).toEqual([]);
+    const replay = await fetchReplay(player, track, lapTimeMs, eventKey);
+    expect(Buffer.from(replay).equals(Buffer.from(raw))).toBe(true);
+    expect((await request(`/api/replay?player=${player}&event=${eventKey}&car=3`)).status).toBe(409);
+    const broken = raw.slice();
+    new DataView(broken.buffer).setUint16(26, 0x0f02, true);
+    data.set(`log:${eventKey}:${player}`, broken.buffer);
+    expect((await request(`/api/replay?player=${player}&event=${eventKey}`)).status).toBe(409);
   });
 
   it("does not offer invalid ids, unreleased models or a model missing in the deployed binary", async () => {
@@ -136,13 +172,16 @@ describe("a ranked session belongs to one model", () => {
   it("keeps board, place, digest, cup, personal history and house references separate", async () => {
     const { get, ledger } = referee();
     const driver = "a".repeat(64), player = driver.slice(0, 16);
-    for (const [eventKey, ms] of [[base, 52000], [cup, 76000]]) {
+    const cases = availableCars.map(({ model: car }) => ({
+      car, event: base + carSuffix(car), ms: car ? 76000 + car * 250 : 52000, reference: car ? null : 51000,
+    }));
+    for (const { event: eventKey, ms } of cases) {
       await ledger.recordLap(eventKey, await sealLeaderboardEntry(key, eventKey, {
         pubkey: driver, name: "Alex", ticks: ms / 2.5, ms, submittedAt: new Date(Date.now()).toISOString(), flags: [], trust: "verified",
       }));
     }
     const digests = new Set();
-    for (const [car, event, ms, reference] of [[1, cup, 76000, null], [0, base, 52000, 51000]]) {
+    for (const { car, event, ms, reference } of cases) {
       const board = await get("/api/leaderboard?car=" + car);
       expect(board).toMatchObject({ event, total: 1, entries: [{ ms }] });
       expect(await get("/api/integrity?car=" + car)).toMatchObject({ event, digest: board.digest, entryCount: 1, chainVerified: true });
@@ -151,7 +190,7 @@ describe("a ranked session belongs to one model", () => {
       expect((await get("/api/cup?car=" + car)).rounds).toMatchObject([{ track, top: [{ player, ms }] }]);
       expect((await get(`/api/driver?player=${player}&car=${car}`)).results).toMatchObject([{ track, ms, reference }]);
     }
-    expect(digests.size).toBe(2);
+    expect(digests.size).toBe(cases.length);
   });
 
   it("promotes a staged lap only on its own board and serves that exact replay", async () => {
@@ -179,12 +218,7 @@ describe("a ranked session belongs to one model", () => {
     expect((await request(`/api/replay?player=${player}&event=${base}`)).status).toBe(409);
   });
 
-  it("matches the queued lap to its model and never writes the single-seater keys", async () => {
-    const { data, list, request } = referee();
-    const raw = await drive(), header = await signLap(raw, "Alex"), pubkey = await myPubkeyHex();
-    const pending = { ...header, logB64: b64encode(raw), flags: [], submittedAt: new Date(Date.now()).toISOString() };
-    data.set("pending:one", JSON.stringify({ ...pending, event: cup }));
-    data.set("pending:two", JSON.stringify({ ...pending, event: base }));
+  async function sweep({ data, list, request }) {
     const fetchFn = async (url, init = {}) => {
       const { pathname, searchParams } = new URL(url);
       if (pathname.startsWith("/api/")) return request(pathname);
@@ -196,9 +230,41 @@ describe("a ranked session belongs to one model", () => {
       else return new Response(data.get(id), { status: data.has(id) ? 200 : 404 });
       return Response.json({ success: true });
     };
-    const result = await sweepPending({ token: "local", workerUrl: "https://test.invalid", accountId: "test", namespaceId: "test", fetchFn, log() {} });
+    return sweepPending({ token: "local", workerUrl: "https://test.invalid", accountId: "test", namespaceId: "test", fetchFn, log() {} });
+  }
+
+  async function pending(raw, event) {
+    const header = await signLap(raw, "Alex");
+    return JSON.stringify({ ...header, event, logB64: b64encode(raw), flags: [], submittedAt: new Date(Date.now()).toISOString() });
+  }
+
+  it("matches the queued lap to its model and never writes the single-seater keys", async () => {
+    const ref = referee(), { data } = ref;
+    const raw = await drive(), pubkey = await myPubkeyHex();
+    data.set("pending:one", await pending(raw, cup));
+    data.set("pending:two", await pending(raw, base));
+    const result = await sweep(ref);
     expect(result).toMatchObject({ processed: 2, accepted: 1, rejected: 1, deferred: 0 });
     expect(data.get(`best:${cup}:${pubkey}`)).toBe(String(parseLapLog(raw).tickCount));
     expect([...data.keys()].every(k => k.includes(`:${cup}:`))).toBe(true);
   });
+
+  for (const { model, name } of availableCars.filter(c => c.class === "gt")) {
+    it(`checks the signed settings and board for a queued ${name} lap`, async () => {
+      const ref = referee(), { data } = ref;
+      const event = base + carSuffix(model), other = base + carSuffix(model === 2 ? 3 : 2);
+      const { raw, lapTicks } = await gtLap(simModule, trackBytes, model), pubkey = await myPubkeyHex();
+      const bad = raw.slice(), locked = raw.slice();
+      new DataView(bad.buffer).setUint16(26, 0x1702, true); // deployment down, shift up
+      locked[locked.length - 16] = 1; // same controls in a sealed roadster
+      data.set("pending:one", await pending(raw, event));
+      data.set("pending:two", await pending(raw, other));
+      data.set("pending:three", await pending(bad, event));
+      data.set("pending:four", await pending(locked, cup));
+      expect(await sweep(ref)).toMatchObject({ processed: 4, accepted: 1, rejected: 3, deferred: 0 });
+      expect(data.get(`best:${event}:${pubkey}`)).toBe(String(lapTicks));
+      expect(data.get(`log:${event}:${pubkey.slice(0, 16)}`).equals(Buffer.from(raw))).toBe(true);
+      expect([...data.keys()].every(k => k.includes(`:${event}:`))).toBe(true);
+    });
+  }
 });

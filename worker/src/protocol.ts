@@ -25,7 +25,7 @@ export interface LapLog {
   /** Version 4 names a stock car. Versions 1–3 always mean the single-seater. */
   carModel?: number;
   setup?: CarSetup | CarSetup3;
-  /** Version 3 only: a control off stock in the setup, or a command in any tick. Needs a track with live controls. */
+  /** A v3 setup off stock or a live command in v3 or v4. Only v3 needs the track feature. */
   usesControls?: boolean;
   tickRate: number;
   trackHash: bigint;
@@ -36,7 +36,7 @@ export interface LapLog {
   throttle: Uint16Array;
   /** u16 brake values, one per tick */
   brake: Uint16Array;
-  /** u16 bitfield flags, one per tick (TICK_FLAG_MASK, or TICK_FLAG_MASK_V3 in a version 3 log) */
+  /** u16 bitfield flags, one per tick. Version 4 also checks the model. */
   flags: Uint16Array;
   /** byte offset of the 8·N tick-record block inside the raw buffer */
   ticksByteOffset: number;
@@ -88,7 +88,7 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
     throttle[i] = dv.getUint16(o + 2, true);
     brake[i] = dv.getUint16(o + 4, true);
     const f = dv.getUint16(o + 6, true);
-    if (!flagsValid(f, version)) throw new LogFormatError("reserved flag bits set");
+    if (!flagsValid(f, version, carModel)) throw new LogFormatError("reserved flag bits set");
     if ((f & CONTROL_MASK) !== 0) usesControls = true;
     flags[i] = f;
   }
@@ -103,7 +103,7 @@ export function parseLapLog(data: ArrayBuffer | ArrayBufferView): LapLog {
     brake,
     flags,
     setup,
-    ...(version === 3 ? { usesControls } : {}),
+    ...(version >= 3 ? { usesControls } : {}),
     ticksByteOffset: 20,
     finalStateHash: dv.getBigUint64(tail, true),
     claimedLapTicks: dv.getUint32(tail + 8, true),

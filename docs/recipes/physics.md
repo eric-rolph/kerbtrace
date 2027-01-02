@@ -27,6 +27,27 @@ or unavailable model must fail. Repeat the original golden laps before
 release. These local tests use an in-memory ledger and do not verify a live
 deployment.
 
+For each GT, change brake balance, ABS and traction control on a Club lap.
+Compare the kernel, the immediate referee and the packed ghost. Send that
+lap to the queued referee, then try the wrong GT board, a command from the
+single-seater and the roadster number. Only the original may score.
+The flag check enumerates all 65,536 words per model and format. There
+are 56 valid words for a GT and eight for the roadster.
+
+Use a separate full stop on a flat straight to exercise ABS. Sample
+`sim_aid` every tick, then read the five channels in reverse from a copy
+of the replay tape. Match the four brakes by wheel name in the telemetry
+file. On 2 January 2027, kernel `ce99242a1a81` gave 4,734 traction-control
+cuts in seven Club laps but no brake cuts in seven dry stops at ABS +1.
+A reset in the drivetrain cleared the readings after braking.
+Require a cut on each wheel so a constant reading cannot pass.
+
+With the reset at the start of each tick in `7f290437066f`, all four
+brakes showed cuts in 42 of 42 full stops. That covers seven GTs on
+dry and wet roads at ABS offsets 0, +1 and +5. The seven Club finish
+hashes held. All 968,235 readings on the copied tapes matched the
+kernel, including 30 brake cuts and 4,754 traction-control cuts.
+
 ## What we learned
 
 - Feature bits keep the past alive: 1 controls, 2 surface, 4 car of 2026, 8 tyre, 16 relief, 32 changing road, 64 tyre life, 128 water, 512 driveline. A circuit without the bit must not notice the new code.

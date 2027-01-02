@@ -6,7 +6,7 @@
 //
 // Env: CLOUDFLARE_API_TOKEN (required), CF_ACCOUNT_ID, KV_NAMESPACE_ID, WORKER_URL
 
-import { flagsValid, readLogSetup, setupBytes, setupUsesControls } from "../worker/public/js/car-setup.js";
+import { CONTROL_MASK, flagsValid, readLogSetup, setupBytes, setupUsesControls } from "../worker/public/js/car-setup.js";
 import { carInEvent, carInLog, carSuffix, offeredCar, selectLapCar } from "../worker/public/js/lap-car.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,6 @@ const TICK_RATE = 400;
 const MAX_TICKS = 72_000;
 const MAX_LOG_BYTES = 1024 * 1024;
 const LOG_TTL_S = 2_592_000; // 30 days
-const TICK_FLAG_MASK = 0x001f; // as worker/src/protocol.ts
 const TRACK_LIMITS = 0x10; // as worker/src/replay.ts
 const FP_BINS = 64;
 const FP_LEN = FP_BINS * 2;
@@ -284,6 +283,9 @@ function parseLapLogStrict(log, expectedTrackHashHex) {
     throw new ValidationError(`length ${log.byteLength} != expected ${expectedLen}`);
   }
 
+  let setup, carModel;
+  try { carModel = carInLog(dv); }
+  catch { throw new ValidationError("invalid car model"); }
   const steer = new Int16Array(tickCount);
   const throttle = new Uint16Array(tickCount);
   const brake = new Uint16Array(tickCount);
@@ -294,14 +296,11 @@ function parseLapLogStrict(log, expectedTrackHashHex) {
     throttle[i] = dv.getUint16(o + 2, true);
     brake[i] = dv.getUint16(o + 4, true);
     const f = dv.getUint16(o + 6, true);
-    if (!flagsValid(f, version)) throw new ValidationError("reserved flag bits set");
-    if ((f & ~TICK_FLAG_MASK) !== 0) usesControls = true;
+    if (!flagsValid(f, version, carModel)) throw new ValidationError("reserved flag bits set");
+    if (f & CONTROL_MASK) usesControls = true;
   }
 
-  let setup, carModel;
-  try { carModel = carInLog(dv); }
-  catch { throw new ValidationError("invalid car model"); }
-  if (version >= 2) {
+  if (version === 2 || version === 3) {
     try { setup = readLogSetup(dv, version, tail); }
     catch { throw new ValidationError("invalid car setup"); }
   }

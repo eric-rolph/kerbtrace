@@ -21,7 +21,7 @@ async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worl
   if (!Number.isInteger(lapTicks) || lapTicks < 1 || lapTicks > limit ||
       ticks.byteLength !== RECORD_BYTES * lapTicks) throw new Error("Invalid lap length");
 
-  // Only a version 3 log has a setup with the fields of the wheel, and only it may carry live controls
+  // Version 3 has the single-seater setup. A GT starts stock and records wheel commands in v4.
   const version = carModel ? 4 : isSetup3(setup) ? 3 : 2;
   const sim = await Sim.instantiate(review?.module);
   sim.loadTrack(track, wet, carModel);
@@ -41,7 +41,7 @@ async function trace(track, wet, ticks, lapTicks, limit, finalHash, review, worl
   for (let i = 0; i < lapTicks; i++) {
     const o = RECORD_BYTES * i;
     const flags = ticks.getUint16(o + 6, true);
-    if (!flagsValid(flags, version)) throw new Error("Invalid replay controls");
+    if (!flagsValid(flags, version, carModel)) throw new Error("Invalid replay controls");
     const status = sim.step(ticks.getInt16(o, true), ticks.getUint16(o + 2, true),
       ticks.getUint16(o + 4, true), flags);
     if (status & (STATUS.ERROR | STATUS.LAP_INVALID)) throw new Error("Invalid replay lap");

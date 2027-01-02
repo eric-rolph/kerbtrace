@@ -1,7 +1,7 @@
 // Laps on this computer. A lap is 400 inputs a second, half a megabyte as text, and browsers keep about ten of those in
 // localStorage. Here it is packed to a tenth and kept in IndexedDB; where that is missing, packed in localStorage.
 import { setupBytes } from "./car-setup.js";
-import { carInLog } from "./lap-car.js";
+import { validateLogCar } from "./lap-car.js";
 
 const DB = "sttr", STORES = ["laps", "packs", "outbox"];
 const OPEN_MS = 4000; // some private windows never answer
@@ -29,7 +29,7 @@ async function through(stream, bytes) {
 export async function packLog(log) {
   const TAIL = tailBytes(log, "Not a complete lap");
   if (log[4] === 4) {
-    try { carInLog(new DataView(log.buffer, log.byteOffset, log.byteLength)); }
+    try { validateLogCar(new DataView(log.buffer, log.byteOffset, log.byteLength)); }
     catch { throw new Error("Not a complete lap"); }
   }
   const n = (log.length - HEAD - TAIL) / TICK;
@@ -60,16 +60,16 @@ export async function unpackLog(pack) {
   const log = new Uint8Array(flat.length);
   log.set(flat.subarray(0, HEAD));
   log.set(flat.subarray(HEAD, HEAD + TAIL), log.length - TAIL);
-  if (log[4] === 4) {
-    try { carInLog(new DataView(log.buffer)); }
-    catch { throw new Error("Stored lap is damaged"); }
-  }
   for (let c = 0; c < TICK / 2; c++) {
     const low = HEAD + TAIL + 2 * c * n, high = low + n;
     for (let i = 0, was = 0, at = HEAD + 2 * c; i < n; i++, at += TICK) {
       was = was + (flat[low + i] | flat[high + i] << 8) & 0xffff;
       log[at] = was; log[at + 1] = was >> 8;
     }
+  }
+  if (log[4] === 4) {
+    try { validateLogCar(new DataView(log.buffer)); }
+    catch { throw new Error("Stored lap is damaged"); }
   }
   return log;
 }

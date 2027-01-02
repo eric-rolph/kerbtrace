@@ -3,6 +3,8 @@
 // channel headers, then the samples of each channel as 32-bit floats.
 import { TICK_RATE } from "./sim.js";
 import { REV_SCALE } from "./rev-display.js";
+import { CARS } from "./car-classes.js";
+import { CONTROL } from "./car-setup.js";
 
 const GRAVITY = 9.80665, DEG = 180 / Math.PI;
 export const FAST = 200, SLOW = 20; // samples per second
@@ -73,6 +75,16 @@ export class LapChannels {
     if (!carModel) {
       slow("Battery Charge", "ERS", "%", ({ sim }) => sim.energy() * 100);
       slow("Wing Open", "DRS", "%", ({ sim }) => sim.drsOpen() * 100);
+    } else if (CARS[carModel]?.class === "gt") {
+      // A cut can last less than a 200 Hz sample. Keep the kernel's exact
+      // fraction at each tick, with the settings in force at that tick.
+      const tick = add(TICK_RATE), first = this.list.length;
+      each(tick, "ABS Torque Fraction", "Abs", "", ({ sim }, i) => sim.aid(i));
+      tick("TC Torque Fraction", "Tc", "", ({ sim }) => sim.aid(4));
+      tick("Brake Balance Offset", "Balance", "step", ({ sim }) => sim.control(CONTROL.BRAKE_BALANCE));
+      tick("ABS Offset", "AbsSet", "step", ({ sim }) => sim.control(CONTROL.ABS));
+      tick("TC Offset", "TcSet", "step", ({ sim }) => sim.control(CONTROL.TC));
+      this._atTick = this.list.slice(first);
     }
     fast("Position X", "X", "m", ({ state }) => state.pos[0]);
     fast("Position Y", "Y", "m", ({ state }) => state.pos[1]);
@@ -80,7 +92,13 @@ export class LapChannels {
   }
   take(sim, state, { steer, throttle, brake }, tick) {
     const step = TICK_RATE / FAST;
-    if (tick % step) return;
+    if (tick % step) {
+      if (this._atTick) {
+        const current = { sim };
+        for (const c of this._atTick) c.data[tick - 1] = c.read(current);
+      }
+      return;
+    }
     const frame = { sim, state, steer, throttle, brake, g: [0, 1, 0], stroke: [0, 0, 0, 0], far: Math.max(this.last?.far ?? 0, state.lapProgress * this.lengthM) };
     if (this.last) {
       frame.g = bodyG(this.last.v, state.linVel, state.quat, 1 / FAST);

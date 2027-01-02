@@ -1,7 +1,7 @@
 // One car per standing-start lap. The model number belongs to the wire
 // format. The list of models on offer can be smaller than that format.
 import { availableCars, isCarModel } from "./car-classes.js";
-import { FIELDS3, setupBytes, validSetup } from "./car-setup.js";
+import { FIELDS3, flagsValid, setupBytes, validSetup } from "./car-setup.js";
 
 export const offeredCar = model => isCarModel(model) && availableCars.some(car => car.model === model);
 
@@ -22,10 +22,11 @@ export function carInEvent(event) {
   return isCarModel(model) ? model : null;
 }
 
-/** Version 4 replaces the setup with the model number. These cars run stock. */
+/** Version 4 replaces the setup with the model number. These cars start at stock. */
 export function writeLogCar(view, tail, model, setup) {
   if (!model || !isCarModel(model)) throw new RangeError("Unknown car");
-  if (setup !== null && (!validSetup(setup) || FIELDS3.some(k => k in setup && setup[k] !== 0))) {
+  if (setup !== null && (!validSetup(setup) || FIELDS3.some(k => k in setup && setup[k] !== 0) ||
+      "abs" in setup || "tc" in setup)) {
     throw new RangeError("This car uses the stock setup");
   }
   view.setUint32(tail - 4, model, true);
@@ -41,6 +42,19 @@ export function carInLog(view) {
   if (version !== 4) return 0;
   const model = view.getUint32(tail - 4, true);
   if (!model || !isCarModel(model)) throw new RangeError("Unknown car");
+  return model;
+}
+
+/** Check a v4 recording before storing it or serving a cached replay.
+ * Both referees check the same rules as they decode the tick channels. */
+export function validateLogCar(view) {
+  const model = carInLog(view);
+  if (model) {
+    const count = view.getUint32(16, true);
+    for (let i = 0; i < count; ++i) {
+      if (!flagsValid(view.getUint16(26 + i * 8, true), 4, model)) throw new RangeError("Invalid controls for this car");
+    }
+  }
   return model;
 }
 

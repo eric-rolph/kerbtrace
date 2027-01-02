@@ -237,7 +237,9 @@ previous car on the grid.
 
 **Decision.** Keep LAPLOG versions 1–3 for the single-seater. Version 4 signs
 one fixed model number along with the ticks and finish. The roadster and GTs
-use sealed setups. Bind a ranked start to the model and verify the selection
+start with sealed setups. GTs may change brake balance, ABS and traction
+control through the existing signed command bits. Check the command against
+the recorded model. Bind a ranked start to the model and verify the selection
 on the actual grid. Use a separate event key for each nonzero model. See
 [the wire format and event keys](CONTRACTS.md#3-input-log-format-laplog-v1-through-v4-little-endian).
 

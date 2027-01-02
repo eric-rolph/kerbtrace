@@ -1,5 +1,7 @@
 import { Sim, STATUS, TICK_RATE } from "./sim.js";
 import { gridState } from "./presentation.js";
+import { CARS } from "./car-classes.js";
+import { CONTROL } from "./car-setup.js";
 
 // Sample every fourth tick during verified replay. A five-minute lap
 // needs about 10 MB. Seeking cannot change the live car or its log.
@@ -8,6 +10,9 @@ const SNAPSHOT = 200;  // SimStateV1
 const METRICS = ["tireLoad", "tireCore", "tireUtilization", "tireGrip", "tireFx", "tireFy"];
 const FIELDS = 11 + 4 * METRICS.length, WING = FIELDS - 1;
 const BYTES = SNAPSHOT + FIELDS * 4;
+// GTs can cut torque for a single tick. Append five f32 fractions, then
+// three signed control positions and a pad byte, to the same transfer buffer.
+const GT_BYTES = 24;
 
 // One row per blow: tick, kind (-1 = the set of torn-off car parts changed), material, flags, collider, speed, impulse,
 // then world position, position on the car and world normal. One row per loose object and sample while it moves:
@@ -160,7 +165,9 @@ export class ReplayTape {
     this.world = new WorldLog(world);
     this.lapTicks = lapTicks;
     this.ticks = ticks;
-    const size = (Math.ceil(lapTicks / STRIDE) + 1) * BYTES;
+    const framesSize = (Math.ceil(lapTicks / STRIDE) + 1) * BYTES;
+    this._gtStart = CARS[carModel]?.class === "gt" ? framesSize : 0;
+    const size = framesSize + (this._gtStart ? (lapTicks + 1) * GT_BYTES : 0);
     if (frames && frames.byteLength !== size) throw new Error("Invalid replay snapshot size");
     this.data = frames ?? new ArrayBuffer(size);
     const isView = ArrayBuffer.isView(this.data);
@@ -202,6 +209,13 @@ export class ReplayTape {
   capture(sim, tick, status) {
     const sample = tick % STRIDE === 0 || tick === this.lapTicks;
     this.world.capture(sim, tick, sample);
+    if (this._gtStart) {
+      const at = this._gtStart + tick * GT_BYTES;
+      for (let c = 0; c < 5; ++c) this._view.setFloat32(at + 4 * c, sim.aid(c), true);
+      this._view.setInt8(at + 20, sim.control(CONTROL.BRAKE_BALANCE));
+      this._view.setInt8(at + 21, sim.control(CONTROL.ABS));
+      this._view.setInt8(at + 22, sim.control(CONTROL.TC));
+    }
     if (!sample) return;
     const offset = Math.ceil(tick / STRIDE) * BYTES;
     const memBuf = sim.e.memory.buffer;
@@ -315,6 +329,19 @@ export class ReplayTape {
   damage(i) { return this.info[8+i]; }
   ffbTorque() { return this.info[3]; }
   drsOpen() { return this.info[WING]; }
+  // Follow the same 400 Hz playhead as the pedals, even between frames.
+  aid(channel) {
+    if (!this._gtStart || !Number.isInteger(channel) || channel < 0 || channel > 4) return 1;
+    return this._view.getFloat32(this._gtStart + Math.ceil(this.time) * GT_BYTES + 4 * channel, true);
+  }
+  control(which) {
+    if (!this._gtStart) return 0;
+    const at = this._gtStart + Math.ceil(this.time) * GT_BYTES;
+    if (which === CONTROL.BRAKE_BALANCE) return this._view.getInt8(at + 20);
+    if (which === CONTROL.ABS) return this._view.getInt8(at + 21);
+    if (which === CONTROL.TC) return this._view.getInt8(at + 22);
+    return 0;
+  }
   partFlags() { return this.world.partFlagsAt(Math.min(this._currSample * STRIDE, this.lapTicks)); }
 }
 

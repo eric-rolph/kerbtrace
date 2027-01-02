@@ -1,4 +1,6 @@
 // One format shared by the grid, ghosts, Worker and offline referee.
+import { CARS, isCarModel } from "./car-classes.js";
+
 // LAPLOG 2 retains the 20-byte header and tick offsets. Four bytes directly
 // before the hash are three signed detents and one reserved zero.
 export const STOCK = Object.freeze({ wing: 0, bias: 0, gearing: 0 });
@@ -68,17 +70,24 @@ export function readLogSetup(view, version, tail) {
 // control, bit 12 steps it down instead of up. The kernel acts once when these
 // five bits change, so send the command for one tick and zero in the next.
 export const CONTROL = Object.freeze({ BRAKE_BALANCE: 1, BRAKE_MIGRATION: 2, DIFF_ENTRY: 3, DIFF_MID: 4,
-  DIFF_EXIT: 5, RECOVERY: 6, DEPLOY: 7 });
-/** Which setup field each control moves, by control number. */
+  DIFF_EXIT: 5, RECOVERY: 6, DEPLOY: 7, ABS: 8, TC: 9 });
+/** Which setup field each single-seater control moves, by control number. */
 export const CONTROL_FIELD = Object.freeze([null, "bias", "migration", "diffEntry", "diffMid", "diffExit", "recovery", "deploy"]);
 export const CONTROL_MASK = 0x1f00;
 export const controlFlag = (which, down = false) => ((which & 15) << 8) | (down ? 0x1000 : 0);
 
 /** May a tick of a log of this version carry these flags? */
-export function flagsValid(flags, version) {
-  if (version === 4) return (flags & ~0x0007) === 0; // handbrake and shifts only
-  if (version !== 3) return (flags & ~0x001f) === 0;
+export function flagsValid(flags, version, carModel = 0) {
+  if (!Number.isInteger(flags) || flags < 0 || flags > 0xffff) return false;
   const which = (flags >> 8) & 15;
+  if (version === 4) {
+    if (!isCarModel(carModel) || !carModel || (flags & ~(CONTROL_MASK | 0x0007))) return false;
+    if (!(flags & CONTROL_MASK)) return true; // handbrake and shifts in every car
+    return CARS[carModel].class === "gt" &&
+      (which === CONTROL.BRAKE_BALANCE || which === CONTROL.ABS || which === CONTROL.TC);
+  }
+  if (carModel !== 0) return false;
+  if (version !== 3) return (version === 1 || version === 2) && (flags & ~0x001f) === 0;
   return (flags & ~0x1f1f) === 0 && which <= 7 && (which !== 0 || (flags & 0x1000) === 0);
 }
 

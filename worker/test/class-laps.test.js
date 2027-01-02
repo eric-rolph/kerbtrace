@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { flatOval } from "../../tools/car_table.mjs";
 import { archive } from "../public/js/archive.js";
 import { briefing } from "../public/js/briefing.js";
 import { challengeCard, challengeLink, readChallenge } from "../public/js/challenge.js";
 import { prepareCorner, primeCornerRetry } from "../public/js/corner-practice.js";
 import { CARS, availableCars } from "../public/js/car-classes.js";
 import { Career } from "../public/js/career.js";
-import { STOCK, STOCK3 } from "../public/js/car-setup.js";
+import { CONTROL, controlFlag, flagsValid, STOCK, STOCK3 } from "../public/js/car-setup.js";
+import { fullStop, gtLap, wheel } from "./class-controls.js";
 import { guideLap } from "../public/js/guide-lap.js";
 import { carInEvent, carInLog, carSuffix, offeredCar, selectLapCar } from "../public/js/lap-car.js";
 import { buildLapLog, fetchLeaderboardPayload, fetchPlace, fetchRanked, fetchReplay, fetchSession, LapInputs } from "../public/js/lap.js";
@@ -17,7 +19,7 @@ import { LapChannels } from "../public/js/motec.js";
 import { PaceBook } from "../public/js/pace.js";
 import { markApproach, verifyApproach } from "../public/js/practice-point.js";
 import { buildRecording, buildTrace, prepareRecording } from "../public/js/replay-job.js";
-import { GhostPath } from "../public/js/replay.js";
+import { GhostPath, ReplayTape } from "../public/js/replay.js";
 import { RotationWatch } from "../public/js/rotation-watch.js";
 import { Sim } from "../public/js/sim.js";
 import { TelemetryHUD } from "../public/js/telemetry.js";
@@ -36,6 +38,70 @@ const little = (model, setup = STOCK, ticks = input) => buildLapLog(track, ticks
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); resetReplayCache(); archive.forget(); });
 
 describe("the car on a timed lap", () => {
+  it("admits exactly the permitted 16-bit flag words for each model and format", () => {
+    const words = (version, model) => {
+      const allowed = [];
+      for (let f = 0; f < 65536; ++f) if (flagsValid(f, version, model)) allowed.push(f);
+      return allowed;
+    };
+    const shifts = Array.from({ length: 8 }, (_, i) => i);
+    const classic = Array.from({ length: 32 }, (_, i) => i);
+    const combinations = (low, fields) => fields.flatMap(field => low.map(bits => field | bits));
+    for (const version of [1, 2]) expect(words(version, 0)).toEqual(classic);
+    expect(words(3, 0)).toEqual(combinations(classic, [0, 1, 2, 3, 4, 5, 6, 7, 17, 18, 19, 20, 21, 22, 23].map(id => id << 8)));
+    expect(words(4, 1)).toEqual(shifts);
+    const gt = combinations(shifts, [0, 0x100, 0x800, 0x900, 0x1100, 0x1800, 0x1900]);
+    for (const car of CARS.filter(c => c.class === "gt")) expect(words(4, car.model)).toEqual(gt);
+    for (const wrong of [0, "2", 9, -1, null]) expect(flagsValid(0x800, 4, wrong)).toBe(false);
+    for (const word of [NaN, null, 0.5, -1, "1", 65536]) expect(flagsValid(word, 4, 2)).toBe(false);
+    expect(flagsValid(0, 5)).toBe(false);
+    expect(flagsValid(0, 3, 2)).toBe(false);
+  });
+
+  it("refuses unsupported commands even when combined with a valid shift or aid", async () => {
+    for (const setup of [{ ...STOCK, abs: 1 }, { ...STOCK, tc: -1 }]) {
+      expect(() => little(2, setup)).toThrow();
+    }
+    for (const flags of [0x1002, 0x202, 0x702, 0x1a02, 0xf02, 0x808, 0x910, 0x1920, 0x2900, 0x9800]) {
+      expect(() => little(2, STOCK, [{ ...input[0], flags }])).toThrow(/controls/);
+      const raw = little(2);
+      new DataView(raw.buffer).setUint16(26, flags, true);
+      expect(() => parseLapLog(raw)).toThrow(/flag/);
+      await expect(packLog(raw)).rejects.toThrow(/complete lap/);
+      await expect(new PaceBook("", track, false, false, 2).replay(raw, hash, { module })).rejects.toThrow(/controls/);
+    }
+    const gt = little(2, STOCK, [{ ...input[0], flags: 0x1902 }]);
+    expect(parseLapLog(gt)).toMatchObject({ carModel: 2, usesControls: true });
+    gt[28] = 1;
+    expect(() => parseLapLog(gt)).toThrow(/flag/);
+    vi.stubGlobal("CompressionStream", undefined);
+    const packed = await packLog(little(2));
+    packed[packed.length - 1] = 0x17; // one tick, high flag byte
+    await expect(unpackLog(packed)).rejects.toThrow(/damaged/);
+  });
+
+  it("matches the stops on the wheel and zeros all three controls on reset", async () => {
+    const sim = await Sim.instantiate(module);
+    sim.loadTrack(track, false, 2);
+    for (const [down, atStop] of [[false, [4, 5, 5]], [true, [-4, -7, -7]]]) {
+      for (let i = 0; i < 15; ++i) {
+        for (const id of [CONTROL.BRAKE_BALANCE, CONTROL.ABS, CONTROL.TC]) {
+          sim.step(0, 0, 0, controlFlag(id, down));
+          sim.step(0, 0, 0, 0);
+        }
+      }
+      expect(wheel(sim)).toEqual(atStop);
+    }
+    sim.reset();
+    expect(wheel(sim)).toEqual([0, 0, 0]);
+  });
+
+  it.each(availableCars.filter(c => c.class === "gt").map(c => [c.id, c.model]))(
+    "carries each 400 Hz brake and engine reading to replay and telemetry for %s", async (_, model) => {
+      const cuts = await fullStop(module, flatOval(), model);
+      expect(cuts.slice(0, 4).every(n => n > 0)).toBe(true);
+    });
+
   it("keeps all three original formats and the single-seater event byte for byte", () => {
     for (const [i, setup] of [null, STOCK, STOCK3].entries()) {
       const old = buildLapLog(track, input, 33n, 1, setup);
@@ -229,7 +295,7 @@ describe("the car on a timed lap", () => {
     sim.loadTrack(track, false, model);
     live.resetLap(sim.state());
     for (let i = 1; i <= 20; ++i) {
-      sim.step(0, 26000, 0, 0);
+      sim.step(0, 26000, 0, model >= 2 && i === 19 ? controlFlag(CONTROL.ABS) : 0);
       const state = sim.state();
       channels.take(sim, state, { throttle: 26000 / 65535, brake: 0, steer: 0 }, i);
       live.record(state, i, { throttle: 26000, brake: 0, steer: 0 }, sim, null, false);
@@ -239,6 +305,13 @@ describe("the car on a timed lap", () => {
     expect(read("Gear")).toBe(sim.gear());
     expect(Number.isFinite(read("Battery Charge"))).toBe(!model);
     expect(Number.isFinite(read("Wing Open"))).toBe(!model);
+    expect(Number.isFinite(read("TC Torque Fraction"))).toBe(model >= 2);
+    if (model >= 2) {
+      expect(channels.list.find(c => c.name === "ABS Offset")).toMatchObject({ hz: 400 });
+      expect(channels.list.find(c => c.name === "ABS Offset").data.slice(-3)).toEqual(Float32Array.of(0, 1, 1));
+      expect(read("TC Torque Fraction")).toBe(sim.aid(4));
+      expect(read("ABS Torque Fraction FL")).toBe(sim.aid(1));
+    }
     const row = live.lapRows.at(-1);
     expect(Number(row[3])).toBe(Math.round(sim.rpm()));
     expect(row.slice(60, 62)).toEqual(model ? ["", ""] : [sim.energy().toFixed(4), sim.drsOpen().toFixed(3)]);
@@ -273,16 +346,57 @@ describe("the car on a timed lap", () => {
 
 describe("full Club lap on one warm referee", () => {
   for (const car of availableCars.filter(c => c.class === "gt")) {
-    it(`reproduces every tick of ${car.name} on its own grid`, async () => {
-      const sim = await Sim.instantiate(module), road = parseTrack(track.buffer);
-      const raw = await guideLap(sim, road, { background: true, carModel: car.model });
+    it(`replays ${car.name} after changes to brake balance, ABS and traction control`, async () => {
+      const { raw, controls, finalHash, lapTicks, aids } = await gtLap(module, track, car.model, true);
       const parsed = parseLapLog(raw);
-      expect(parsed.carModel).toBe(car.model);
+      expect(controls).toEqual([-1, 1, -1]);
+      expect(parsed).toMatchObject({ carModel: car.model, usesControls: true, tickCount: lapTicks, finalStateHash: finalHash });
       expect(replayLap(module, track, parsed, raw)).toMatchObject({
-        ok: true, lapTicks: parsed.tickCount, stateHash: parsed.finalStateHash,
+        ok: true, lapTicks, stateHash: finalHash,
       });
+      const packed = await packLog(raw);
+      const book = new PaceBook("", track, false, false, car.model);
+      const ghost = await book.replay(await unpackLog(packed), hash, { module, background: true, tape: false });
+      expect(ghost).toMatchObject({ carModel: car.model, finalHash, lapTicks });
+      const { tape } = await book.review(ghost, { module, background: true });
+      const again = new ReplayTape(lapTicks, tape.ticks, tape.data.slice(0), tape.world.saved, car.model);
+      let cuts = 0;
+      for (let tick = lapTicks; tick > 0; --tick) {
+        again.seek(tick);
+        for (let c = 0; c < 5; c++) {
+          const direct = aids[5 * (tick - 1) + c];
+          if (direct < 1) ++cuts;
+          if (again.aid(c) !== direct) throw new Error(`Torque mismatch at tick ${tick}, channel ${c}`);
+        }
+      }
+      expect(cuts).toBeGreaterThan(0);
+      expect(again.aid(5)).toBe(1);
+      for (const [tick, values] of [[lapTicks, controls], [128, [1, -1, 1]], [32, [1, 0, 0]],
+          [21, [1, 0, 0]], [20, [0, 0, 0]], [22, [1, 0, 0]], [45, [1, -1, 0]], [44, [1, 0, 0]],
+          [143, [0, 0, 0]], [142, [0, 0, 1]], [141, [0, -1, 1]], [140, [1, -1, 1]],
+          [64, [1, -1, 0]], [0, [0, 0, 0]], [lapTicks - 100, controls], [168, [0, 0, 0]]]) {
+        again.seek(tick);
+        again.advance(0);
+        expect(wheel(again)).toEqual(values);
+        expect(again.drsOpen()).toBe(0);
+      }
     });
   }
+
+  it("verifies the final control positions on a track with live controls", async () => {
+    const oval = flatOval(500, 70, 16), road = new Uint8Array(oval.length + 16);
+    road.set(oval);
+    road[4] = 3;
+    road.set([83, 82, 70, 49, 8, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], oval.length); // SRF1, bit 0
+    const { raw, finalHash, lapTicks } = await gtLap(module, road, 2);
+    expect(replayLap(module, road, parseLapLog(raw), raw)).toMatchObject({ ok: true, stateHash: finalHash, lapTicks });
+    const changed = raw.slice(), view = new DataView(changed.buffer);
+    const offset = 26 + 8 * (lapTicks - 1);
+    view.setUint16(offset, view.getUint16(offset, true) | controlFlag(CONTROL.TC), true);
+    expect(replayLap(module, road, parseLapLog(changed), changed).ok).toBe(false);
+    const book = new PaceBook("", road, false, false, 2);
+    await expect(book.replay(changed, fnv1a64(road), { module, background: true, tape: false })).rejects.toThrow(/does not match/);
+  });
 
   it("selects the car again after each road load, including a return to the single-seater", async () => {
     const sim = await Sim.instantiate(module), road = parseTrack(track.buffer);
