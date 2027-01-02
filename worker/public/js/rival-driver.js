@@ -58,13 +58,13 @@ export function ownPlan(road, plan, traits, seed, wet = false) {
   for (let i = 0; i < S; i++) {
     if (apex[i] !== i) continue;
     // Late and hard with less speed in the middle, or early and soft with more of it
-    const lag = spread(rand), pace = 1 + own * (0.06 * spread(rand) - 0.095 * lag), low = plan.plan[i];
+    const lag = spread(rand), pace = 1 + own * (0.07 * spread(rand) - 0.115 * lag), low = plan.plan[i];
     knots.push([i, 1.5 * own * spread(rand)]);
     // Back to where his speed is highest: that stretch is his braking zone
     let first = i, last = i;
     while (v[(first - 1 + S) % S] >= v[first] && (i - first + S) % S < S / 2) first = (first - 1 + S) % S;
     while (v[(last + 1) % S] >= v[last] && (last - i + S) % S < S / 2) last = (last + 1) % S;
-    const steep = 1 + clamp(0.4 * own * lag, -0.25, 0.04 + (plan.spare ?? 0.1));
+    const steep = 1 + clamp(0.46 * own * lag, -0.28, 0.04 + (plan.spare ?? 0.1));
     for (let k = first; k !== i; k = (k + 1) % S) v[k] = Math.sqrt(low * low * pace * pace + (plan.plan[k] * plan.plan[k] - low * low) * steep);
     for (let k = i, n = (last - i + S) % S; k !== last; k = (k + 1) % S) v[k] = plan.plan[k] * (1 + (pace - 1) * ((last - k + S) % S) / Math.max(1, n));
   }
