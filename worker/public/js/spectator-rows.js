@@ -127,6 +127,7 @@ export function rowAccess(d, h) {
     // The two people holding a loaded litter are still at their
     // posts while they climb. Reserve the flight through the last bag.
     const row = w.h.row;
+    if (w.returning && (w.returning.lane === r.head || w.returning.lane === r.foot)) return false;
     if (row?.carry && (row.to === r.head || row.to === r.foot)) return false;
     if (w.phase !== 0) continue;
     if (!w.station && w.h.cared && !w.h.row?.carry) continue;
@@ -141,8 +142,9 @@ export function rowTeam(d, h, medic, second, bearer, relief = 0) {
   const C = d.crowd, row = rowPlan(C, h);
   if (!row) return false;
   const { s, head, foot } = row, top = s.tiers - 1;
-  const at = [], p = {};
+  const at = [], p = {}, lead = !relief && h.who[medic];
   for (const job of [medic, second, bearer]) {
+    if (job === medic && lead) continue;
     if (relief && job !== relief) continue;
     const x = relief && row.carry ? row.to : job === bearer ? foot : head;
     // Beyond the outer aisle everyone comes from one side. Send
@@ -181,11 +183,12 @@ export function rowTeam(d, h, medic, second, bearer, relief = 0) {
     break;
   }
   if (relief) return null;
-  if (at.length === 3) h.bed = C._allocProp(d.kitKind, -1, 0, d.kits.STRETCHER);
+  if (at.length === (lead ? 2 : 3)) h.bed = C._allocProp(d.kitKind, -1, 0, d.kits.STRETCHER);
   if (h.bed < 0) {
     for (const w of at) d._drop(w, true);
     return false;
   }
+  if (lead) lead.scout = false;
   h.team = 1; h.cared = 0;
   return true;
 }
@@ -407,6 +410,46 @@ export function walkOutOfStand(d, h, dt) {
   return false;
 }
 
+// The upper landing is also the way back to the medical post. A
+// released team leaves by the ends it came from, with its own kit.
+// Keep a passing litter ahead of people returning empty handed.
+export function backToPost(d, w, dt) {
+  const h = w.h, r = h.row, { s } = r, a = w.a, C = d.crowd;
+  if (!w.returning) {
+    const foot = w.rowDuty === "foot";
+    const lane = foot ? r.foot : r.head;
+    const door = r.doors?.at(s, lane);
+    const rank = foot ? r.head === lane ? 2 : 0 : w.rowDuty === "medic" ? 1 : 0;
+    const x = lane + (rank === 1 ? .26 : -.26);
+    const p = C._aislePt(a.stand, x, s.tiers - 1, 0, {});
+    w.returning = { door, lane, x };
+    w.rowFloor = s.tiers - 1; w.gx = p.x; w.gz = p.z;
+    w.phase = 0; w.route = null; w.bench = false; w.v = 1.14;
+    w.rowWait = .52 + rank * 1.38;
+    if (foot && h.bed >= 0) r.packed = { w, time: C._time };
+  }
+  const q = w.returning;
+  if (q.inside) return !q.door?.open;
+  if (q.door && (q.crossing || s.depth - depth(s, a.x, a.z) < 1.8)) {
+    r.doors.approach(q.door);
+    if (q.crossing && q.door.open < 1) return false;
+  }
+  if (!q.crossing && !a.tread.flight) {
+    const occupied = d.help.some(v => v.on && v !== w && v.a.stand === a.stand &&
+      (v.h !== h && v.h.row?.carry && v.h.row.to === q.lane ||
+      v.a.tread.flight && Math.hypot(v.a.x - a.x, v.a.z - a.z) < .82 && v.a.y >= a.y));
+    if (occupied) w.rowWait = Math.max(w.rowWait, .1);
+  }
+  if (!walkRow(d, w, dt)) return false;
+  if (!q.door) return true;
+  if (!q.crossing) {
+    const goal = C._standPt(a.stand, q.x, s.tiers * s.stepH, s.depth + 1.25, {});
+    w.gx = goal.x; w.gz = goal.z;
+    q.crossing = true;
+  } else q.inside = true;
+  return false;
+}
+
 // Only a change of level uses an aisle. Reach the landing first,
 // descend on the actual steps, then turn and walk down the footwell.
 // Start each separate leg at zero progress so stairWalk can own it.
@@ -462,7 +505,7 @@ export function walkRow(d, w, dt) {
   if (!route || route.x !== w.gx || route.z !== w.gz || route.i !== w.rowFloor) {
     const i = tier(s, a.y), end = w.rowFloor ?? i;
     const start = along(s, a.x, a.z), x = along(s, w.gx, w.gz);
-    const lane = w.trailing ? w.h.row.to : aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x);
+    const lane = w.returning?.lane ?? (w.trailing ? w.h.row.to : aisle(s, Math.abs(aisle(s, start) - start) < .44 ? start : x));
     const points = [];
     if (w.entering && i === end) {
       // Top row call. Reach the landing before turning along the
@@ -487,7 +530,7 @@ export function walkRow(d, w, dt) {
         points.push(C._standPt(a.stand, at, (i + 1) * s.stepH, landing(s, i), {}));
       points.push(C._standPt(a.stand, at, (end + 1) * s.stepH, landing(s, end), {}));
     }
-    if (w.rowDuty === "medic" && w.h.over && w.h.row.bay && !w.refuge && !w.bench && !w.trailing && i === end) {
+    if (w.rowDuty === "medic" && w.h.over && w.h.row.bay && !w.refuge && !w.bench && !w.trailing && !w.returning && i === end) {
       // After covering, leave between the bench and the head, in the
       // space the second medic has just cleared.
       const r = w.h.row, side = -r.feet, k = w.h.a.scale;
@@ -550,6 +593,21 @@ export function rowBed(C, h, B, loading, arrived) {
   const sn = Math.sin(h.yaw), cs = Math.cos(h.yaw);
   const side = Math.sign(cs * s.fx - sn * s.fz) || 1;
   const bed = C._props[h.bed];
+  const pickup = r.packed;
+  if (pickup && pickup.w.on && pickup.w.h === h && pickup.w.returning) {
+    const w = pickup.w, a = w.a;
+    const u = ease((C._time - pickup.time) / .92);
+    const angle = h.yaw + wrap(a.yaw + Math.PI - h.yaw) * u;
+    const x = a.x + .405 * k * Math.sin(angle) + side * .33 * Math.cos(angle);
+    const z = a.z + .405 * k * Math.cos(angle) - side * .33 * Math.sin(angle);
+    const offset = (1.634 + .90 * .45) * k;
+    const px = h.px + sn * offset + s.fx * .413 * k;
+    const pz = h.pz + cs * offset + s.fz * .413 * k;
+    C._placeKit(h.bed, px + (x - px) * u, h.y + .272 + (a.y - h.y + .448) * u,
+      pz + (z - pz) * u, angle, 0, side * 1.37, .45 * k, .9 * k);
+    foldedGrip(w, C._propArr[bed.kind], bed.idx * 16, side, ease((C._time - pickup.time) / .38));
+    return;
+  }
   if (!r.setDown && !loading && !arrived && B?.on) {
     const b = B.a, angle = b.yaw + Math.PI;
     const x = b.x + .405 * k * Math.sin(angle) + side * .33 * Math.cos(angle);

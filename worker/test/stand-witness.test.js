@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RowEscape, ROW_SLOTS } from "../public/js/row-escape.js";
-import { seatContact } from "../public/js/stand-contact.js";
+import { seatContact, offerSeat } from "../public/js/stand-contact.js";
 import { createStandView } from "../public/js/crowd-mesh.js";
 
 const flags = { PERSON: 4, MODE: 3, KID: 8, WHEELS: 16, UMBRELLA: 32, CUP: 64, FLAG: 128, SMASHED: 256, BANNER: 512 };
@@ -47,6 +47,61 @@ describe("witnesses in a grandstand", () => {
     v.array[20 * seat + 6] = flags.PERSON;
     C.casualties.solids.blocksFlight = () => true;
     expect(contact()).toBeNull();
+  });
+
+  it.each(["alarm", "heat"])("uses the displaced hip for %s, including offers of help", source => {
+    const { v, e, s, part, C } = rig(), seat = 23, j = seat * 20;
+    for (let i = 0; i < v.count; ++i) if (i !== seat) v.array[20 * i + 6] = 0;
+    v.array[j + 4] = .43;
+    const zero = { x: 0, y: 0, z: 0, w: 0 }, none = { value: [zero, zero] };
+    const u = { uCrowdZone: none, uCrowdZoneK: none, uCrowdClear: none, uCrowdEvac: none };
+    const r = { s, i: 1, feet: 1, x: .42 };
+    expect(offerSeat(v, e, r, false)?.seat).toBe(seat);
+    if (source === "alarm") {
+      u.uCrowdZone = { value: [{ x: 3.2, y: 2, z: -1.5, w: 20 }, zero] };
+      u.uCrowdZoneK = { value: [{ x: 1, y: 5, z: 0 }, zero] };
+    } else {
+      u.uCrowdHeat = { value: [{ x: 3.2, y: -1.5, z: 2.2, w: 1 }] };
+      u.uCrowdHeatInfo = { value: [{ x: 2, y: 0 }] };
+      u.uCrowdHeatN = { value: 1 };
+    }
+    const view = createStandView(u, e), moved = view.begin();
+    const { x } = moved(v.array, j);
+    expect(1.3 - x).toBeGreaterThan(1.8);
+    expect(e.shift(v, seat)).toBeCloseTo(1.3 - x, 5);
+    expect(offerSeat(v, e, r, false)).toBeNull();
+    const ray = (x, z) => seatContact(C, [v], e, { ...part, x, y: 2.2, z }, x, 3.5, z, .25);
+    expect(ray(1.3, -1.765)).toBeNull();
+    const hit = ray(x, -1.266);
+    expect(hit?.seat).toBe(seat);
+    expect(hit.x).toBeCloseTo(x, 5);
+    expect(hit.sitting).toBe(false);
+    for (const keep of [flags.KID, flags.WHEELS]) {
+      v.array[j + 6] = flags.PERSON | keep;
+      expect(ray(x, -1.266)).toBeNull();
+    }
+  });
+
+  it("withdraws an opposing voluntary request without losing the offset in the camera", () => {
+    const { v, e, q, advance } = rig();
+    const i = 24, j = i * 20;
+    const zero = { x: 0, y: 0, z: 0, w: 0 }, none = { value: [zero, zero] };
+    const alarm = { x: 0, y: 6, z: 0 };
+    const view = createStandView({ uCrowdZone: { value: [{ x: -2, y: 2, z: -1.5, w: 20 }, zero] },
+      uCrowdZoneK: { value: [alarm, zero] }, uCrowdClear: none, uCrowdEvac: none }, e);
+    e.reserve(v, q, true);
+    advance(630);
+    const start = e.shift(v, i);
+    expect(start).toBeGreaterThan(1.5);
+    alarm.x = 1;
+    const moved = view.begin();
+    const old = e.shift(v, i);
+    expect(old).toBeLessThan(start - 2);
+    expect(moved(v.array, j).x).toBeCloseTo(v.array[j] - old, 4);
+    advance(720);
+    expect(e.displacement(-v.array[j+14])).toBeCloseTo(0, 3);
+    expect(e.shift(v, i)).toBeCloseTo(old - start, 3);
+    expect(moved(v.array, j).x).toBeCloseTo(v.array[j] - e.shift(v, i), 4);
   });
 
   it("keeps the camera on the actual people after the alarm expires, even in a reordered batch", () => {

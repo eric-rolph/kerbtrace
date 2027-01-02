@@ -688,6 +688,27 @@ describe("CrowdLife access to occupied tiers", () => {
     return { cl, ctx, C, s, p, sys, patient };
   }
 
+  it.each([false, true])("resolves a nearer seated adult before a farther helper on a split sweep %s", split => {
+    const { cl, C, p, s, sys } = start();
+    const wheel = { serial: 115, mass: 19, r: .24, vx: 41 * s.fx, vy: 0, vz: 41 * s.fz,
+      x0: p.x - .51 * s.fx, y0: p.y + 1.31, z0: p.z - .51 * s.fz,
+      x: p.x + .22 * s.fx, y: p.y + 1.31, z: p.z + .22 * s.fz };
+    const seat = sys.seatHit(cl, wheel, wheel.x0, wheel.y0, wheel.z0, .44);
+    const a = cl._care("MEDIC", seat.x + s.fx * .63, p.y, seat.z + s.fz * .63, 0, 311);
+    a.stand = 0; cl._take(a, 2);
+    if (split) {
+      wheel.x = seat.x; wheel.z = seat.z;
+      C._parts([wheel], Math.hypot(wheel.x - wheel.x0, wheel.z - wheel.z0) / 41);
+      wheel.x0 = wheel.x; wheel.z0 = wheel.z;
+    }
+    wheel.x = a.x + .18 * s.fx; wheel.z = a.z + .18 * s.fz;
+    C._parts([wheel], Math.hypot(wheel.x - wheel.x0, wheel.z - wheel.z0) / 41);
+    expect(C.log[0]?.seat).toBe(seat.seat);
+    expect(C.log[0].elapsed).toBeCloseTo(seat.t * .73 / 41, 5);
+    if (C.log.length > 1) expect(C._of(a)?.e).toBe(C.log[1]);
+    cl.reset(); cl.dispose();
+  });
+
   it("promotes one occupied seat, restores it on reset and selects the same seat in replay", () => {
     const { cl, ctx, C, s, p, sys } = start();
     const wheel = { serial: 115, mass: 19, r: .24, vx: 26 * s.fx, vy: 0, vz: 26 * s.fz,
@@ -1705,6 +1726,42 @@ describe("CrowdLife access to occupied tiers", () => {
       expect(attr.array.slice(first, first + count)).toEqual(leaf.closed);
     }
     cl.dispose();
+  });
+
+  it("recovers tier teams and kit during twelve simultaneous losses and a later urgent call", () => {
+    const { cl, ctx, C, patient } = start();
+    const cases = Array.from({ length: 12 }, (_, i) =>
+      patient(i + 1, 2.8 + (i % 4) * 11.18, 6, 111 + i));
+    let urgent, called, arrival, checked, moves = 0, first = 0, uncovered = 0, peak = 0;
+    run(cl, ctx, 590, () => {
+      if (!urgent && cases.filter(h => h.team === 4).length >= 4) {
+        urgent = patient(0, 17.64, 5, 317, false);
+        called = C.time;
+      }
+      if (urgent?.signs?.checked && !checked) checked = C.time - called;
+      if (urgent?.assessed && !arrival) arrival = C.time - called;
+      for (const h of cases) if (h.team === 4) {
+        if (h.cover < .98 || h.kit < 0 || !cl._props[h.kit].active) uncovered++;
+        if (h.bed < 0 && h.bagAt < 0) moves++;
+      }
+      peak = Math.max(peak, C.help.filter(w => w.on).length);
+      if (!cases.every(h => h.team === 4)) return;
+      first ||= C.time;
+      if (C.time - first > 95 && !urgent?.on) return false;
+    }, 1 / 24);
+    expect(peak).toBeGreaterThan(9);
+    expect(called).toBeGreaterThan(0);
+    expect(checked).toBeLessThan(12);
+    expect(arrival).toBeLessThan(92);
+    expect(urgent.on).toBe(false);
+    expect(uncovered).toBe(0);
+    expect(cases.filter(h => h.team === 4).length).toBe(12);
+    expect(moves).toBeGreaterThan(0);
+    expect(cases.every(h => h.bed < 0 && h.bagAt < 0)).toBe(true);
+    expect(C.help.some(w => w.on && (w.returning || w.scout))).toBe(false);
+    expect(C._free(4)).toBe(true);
+    expect(C.n).toBe(12);
+    cl.reset(); cl.dispose();
   });
 
   it("stages separate teams and keeps screens out of a multiple casualty response", () => {

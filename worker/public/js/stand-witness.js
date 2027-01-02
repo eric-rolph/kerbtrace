@@ -4,7 +4,7 @@ const clip = (x, a, b) => Math.max(a, Math.min(x, b));
 const fract = x => x - Math.floor(x);
 const ease = x => (x = clip(x, 0, 1), x * x * (3 - 2 * x));
 
-export function notice(v, page, dt, flags, stride, step) {
+export function notice(v, page, dt, flags, stride, step, field) {
   const calls = page.calls;
   if (!calls && !page.look) return false;
   const people = v.array, a = page.look ??= new Float32Array(4 * v.count);
@@ -18,7 +18,8 @@ export function notice(v, page, dt, flags, stride, step) {
   for (let i = 0, o = 0, j = 0; i < v.count; i++, o += stride, j += 4) {
     const fl = people[o + 6];
     if (!(fl & flags.PERSON) || fl & (flags.BANNER | flags.SMASHED)) { a.fill(0, j, j + 4); continue; }
-    const seed = people[o + 4], shift = page.data[i * step];
+    const seed = people[o + 4], gap = page.data[i * step];
+    const shift = field ? field(people, o, gap) : gap;
     const x = people[o] - sz * shift, z = people[o + 2] + sx * shift;
     let amount = 0, yaw = a[j], pitch = a[j + 1], hands = 0;
     if (calls) for (const q of calls) {

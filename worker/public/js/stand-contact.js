@@ -28,6 +28,24 @@ function cover(C, s, a, j) {
   return duck;
 }
 
+// Clip the swept cylinder to the part's actual travel during this
+// step. Both kinds of person use the first time of contact, including
+// vertical falls. Distance from the path sets the grazing fraction.
+const scratch = {};
+export function partEntry(ex, ez, dx, dz, length2, sy, dy, bottom, top, radius, out) {
+  if (Math.min(sy, sy + dy) > top || Math.max(sy, sy + dy) < bottom) return Infinity;
+  const mid = length2 ? (ex * dx + ez * dz) / length2 : 0;
+  const miss2 = (ex - mid * dx) ** 2 + (ez - mid * dz) ** 2;
+  if (miss2 > radius * radius) return Infinity;
+  const half = length2 ? Math.sqrt((radius * radius - miss2) / length2) : 1;
+  const lo = dy > 0 ? (bottom - sy) / dy : dy < 0 ? (top - sy) / dy : 0;
+  const hi = dy > 0 ? (top - sy) / dy : dy < 0 ? (bottom - sy) / dy : 1;
+  const t = Math.max(0, lo, mid - half);
+  if (t > Math.min(1, hi, mid + half)) return Infinity;
+  out.graze = clamp((Math.sqrt(miss2) / radius - .6) / .4, 0, 1);
+  return t;
+}
+
 export function seatContact(C, venues, escape, p, sx, sy, sz, radius) {
   const dx = p.x - sx, dy = p.y - sy, dz = p.z - sz;
   const length2 = dx * dx + dz * dz, reach = Math.sqrt(length2) + radius;
@@ -53,17 +71,8 @@ export function seatContact(C, venues, escape, p, sx, sy, sz, radius) {
       if (ex * ex + ez * ez > reach * reach) continue;
       const height = (sitting ? 1.39 : 1.74) * scale;
       const top = floor + height - .49 * scale * cover(C, s, a, j) + (p.r || .25);
-      if (Math.min(sy, p.y) > top) continue;
-      // Intersect the horizontal sweep with the time spent between
-      // the floor and the head. Also handles a vertical falling part.
-      const mid = length2 ? (ex * dx + ez * dz) / length2 : 0;
-      const miss2 = (ex - mid * dx) ** 2 + (ez - mid * dz) ** 2;
-      if (miss2 > radius * radius) continue;
-      const dt = length2 ? Math.sqrt((radius * radius - miss2) / length2) : 1;
-      const lo = dy > 0 ? (floor - sy) / dy : dy < 0 ? (top - sy) / dy : 0;
-      const hi = dy > 0 ? (top - sy) / dy : dy < 0 ? (floor - sy) / dy : 1;
-      const t = Math.max(0, lo, mid - dt);
-      if (t >= first || t > Math.min(1, hi, mid + dt)) continue;
+      const t = partEntry(ex, ez, dx, dz, length2, sy, dy, floor, top, radius, scratch);
+      if (t >= first) continue;
       const y = sy + dy * t, px = sx + dx * t, pz = sz + dz * t;
       const fence = C.casualties.solids;
       // Only the first segment is travelled by the part. A person
@@ -72,7 +81,7 @@ export function seatContact(C, venues, escape, p, sx, sy, sz, radius) {
       first = t;
       hit = { si, seat: i, seed: a[j + 4], x, y: floor, z, t, sitting,
         high: clamp((y - floor) / height, 0, 1),
-        graze: clamp((Math.sqrt(miss2) / radius - .6) / .4, 0, 1) };
+        graze: scratch.graze };
     }
   }
   return hit;

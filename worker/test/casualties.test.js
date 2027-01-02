@@ -174,6 +174,14 @@ describe("debris flight and cover", () => {
     const part = { x0: x - 1.2, y0: y + 0.8, z0: z, x: x + 0.1, y: y + 0.8, z, vx: 39, vy: 0, vz: 0, r: 0.18, mass: 14, hard: 1, serial: 11 };
     return { ...R, a, part, x, y, z };
   }
+  it("chooses the first intersection even when a farther responder has an earlier actor slot", () => {
+    const { cl, C, a, part, x, y, z } = scene();
+    const near = cl._care("MEDIC", x - .78, y, z, 0, 23);
+    C._parts([part], 1 / 30);
+    expect(C.log[0]).toBe(C._of(near)?.e);
+    expect(C.log[0].elapsed).toBeCloseTo(.04 / 39, 5);
+    expect(C._of(a)).toBeNull();
+  });
   it("uses the measured flight across the person and the height at contact, including vertical drops", () => {
     const { C, a, part, x, y } = scene();
     C._parts([{ ...part, x0: x - 1, x: x + 1, y0: y + 0.1, y: y + 2.6, vx: 60, vy: 75 }], 1 / 30);

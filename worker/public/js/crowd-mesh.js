@@ -3216,8 +3216,8 @@ function instancedGeometry(body, buffer, start, count) {
 
 // The GPU moves a spectator out of their original seat. A camera following
 // them can then lose the seat, even the whole block, behind a frustum plane.
-// This is a visibility estimate only. Never write back to the animation or
-// change who owns the near/middle boundary (measured at the original seat).
+// The signed displacement also locates a witness, volunteer or impact.
+// Keep near and middle quality selection at the original seat.
 export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEvac, uCrowdHeat, uCrowdHeatInfo, uCrowdHeatN }, escape) {
   const regions = Array.from({ length: 6 + MAX_HAZARDS }, () => ({})), point = new THREE.Vector3();
   let count = 0, yaw = NaN, c = 0, s = 0;
@@ -3241,6 +3241,7 @@ export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEv
       q.travel = panic ? Math.min(p.w * 0.25, 6.4) : 1.05 * p.z + 0.2;
       q.fixedTravel = panic ? Math.min(p.w * 0.16, 6.4) : q.travel;
     }
+    escape.field = count ? alongRow : null;
     return count || escape.active ? moved : null;
   }
   // A cell may be outside the lens even though one of its runners is in
@@ -3256,7 +3257,7 @@ export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEv
   // Keep this centre in step with the row displacement in crowdDrive.
   // No pose or skinning work on the CPU. The body sphere covers the 27 cm
   // walking strip and the small offsets from leaning and swinging the arms.
-  function moved(a, o) {
+  function alongRow(a, o, offset) {
     const x = a[o], z = a[o+2], key = -a[o+14];
     const tracked = key >= 1 && key !== Math.floor(key);
     let shift = 0, side = 1;
@@ -3291,16 +3292,16 @@ export function createStandView({ uCrowdZone, uCrowdZoneK, uCrowdClear, uCrowdEv
       }
       if (distance > shift) { shift = distance; side = along >= 0 ? 1 : -1; }
     }
-    if (tracked && escape.active) {
-      // A passage can outlast every alarm. Allocate detail and cull at
-      // the person's actual position, including a reversal through zero.
-      let offset = escape.displacement(key);
-      if (offset * side < 0) offset += side * shift;
-      else if (Math.abs(offset) < shift) offset = side * shift;
-      shift = Math.abs(offset); side = Math.sign(offset);
-      if (shift && yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
-    }
-    if (!shift) return null;
+    if (!tracked || !offset) return side * shift;
+    if (offset * side < 0) return offset + side * shift;
+    return Math.abs(offset) > shift ? offset : side * shift;
+  }
+  function moved(a, o) {
+    const x = a[o], z = a[o+2];
+    const offset = alongRow(a, o, escape.active ? escape.displacement(-a[o+14]) : 0);
+    if (!offset) return null;
+    if (yaw !== a[o+3]) { yaw = a[o+3]; c = Math.cos(yaw); s = Math.sin(yaw); }
+    const shift = Math.abs(offset), side = Math.sign(offset);
     point.set(x - c * side * shift, a[o+1] + 0.8, z + s * side * shift);
     if (a[o+6] & 2) {
       const slope = a[o+15], u = Math.floor(slope / 4096);
@@ -4003,6 +4004,7 @@ export function createCrowdSystem({
       s.amt = s.on ? Math.min(1, s.amt + dt * 1.7) : 0;
       e.set(s.x, s.z, s.r, s.on ? s.amt * (1 - cover) : 0);
     }
+    if (escape.routes.size || escape.active) standView.begin();
     escape.update(venues, circles, dt);
     escapeN.value = escape.active;
     const rv = rates.value, k4 = Math.min(1, dt * 7);
@@ -4105,9 +4107,12 @@ export function createCrowdSystem({
       shader.uniforms.uCrowdHeatInfo = heatInfo;
       shader.uniforms.uCrowdHeatN = heatN;
     },
-    seatHit(C, p, x, y, z, radius) { return seatContact(C, venues, escape, p, x, y, z, radius); },
+    seatHit(C, p, x, y, z, radius) {
+      standView.begin();
+      return seatContact(C, venues, escape, p, x, y, z, radius);
+    },
     takeSeat, restorePeople,
-    offerSeat(r, calling) { return offerSeat(atStand(r.s), escape, r, calling); },
+    offerSeat(r, calling) { standView.begin(); return offerSeat(atStand(r.s), escape, r, calling); },
     reserveRow(s, path) {
       const v = atStand(s);
       if (!v) return;

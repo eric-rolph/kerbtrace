@@ -14,6 +14,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export class RowEscape {
   constructor(texture, flags, recordSize) {
     this.texture = texture;
+    this.field = null;
     this.flags = flags;
     this.size = recordSize;
     this.counts = [];
@@ -42,12 +43,14 @@ export class RowEscape {
   }
 
   reset() {
+    this.field = null;
     this.routes.clear(); this.pages.clear(); this.neighbours = new WeakMap();
     this.active = 0;
   }
 
   shift(v, i) {
-    return this.pages.get(v)?.data[i * STRIDE] || 0;
+    const shift = this.pages.get(v)?.data[i * STRIDE] || 0;
+    return this.field ? this.field(v.array, i * this.size, shift) : shift;
   }
 
   // The instance lists are reordered for the camera. Read the same
@@ -176,7 +179,7 @@ export class RowEscape {
         page.path = routes ? this._space(v, page, routes) : null;
       }
       const moving = this._move(v, page, circles, dt);
-      if (!notice(v, page, dt, this.flags, this.size, STRIDE) && !moving) { this.pages.delete(v); continue; }
+      if (!notice(v, page, dt, this.flags, this.size, STRIDE, this.field) && !moving) { this.pages.delete(v); continue; }
       // A section may span two draw batches. Size for the full range
       // of seat numbers even when only one batch is moving.
       for (const b of page.blocks) n += (counts[b] || 0) * (page.look ? 2 : 1);
@@ -288,7 +291,13 @@ export class RowEscape {
         if (d <= Math.abs(wanted)) continue;
         wanted = along < 0 ? -d : d;
       }
-      const lane = path && path[i];
+      // Do not keep volunteering a step towards a fire or through
+      // an oncoming crowd. Unwind the old footfall at walking speed.
+      let lane = path && path[i];
+      if (lane && !wanted && this.field && this.field(r, o, 0) * Math.sign(lane) < -.01) {
+        lane = 0;
+        if (voluntary) stay = 0;
+      }
       if (!lane && !wanted && !age && !pos) continue;
       const yielding = !wanted && (lane || voluntary && (pos || goal));
       const delay = yielding ? .28 + .85 * fract(seed * 71.6) + (fl & 1 ? 0 : .22) + (wait?.[i] || 0)
