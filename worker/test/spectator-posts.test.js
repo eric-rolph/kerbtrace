@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { EnclosurePosts, lanesOverlap } from "../public/js/spectator-posts.js";
 import { PublicResponse } from "../public/js/spectator-response.js";
+import * as THREE from "../public/vendor/three.module.js";
+import { vehicleGeometry } from "../public/js/rescue-models.js";
+import { numberedAmbulance } from "../public/js/spectator-ambulance.js";
 import { STATE } from "../public/js/injury.js";
 
 function road(x0, z0, yaw = 0) {
@@ -18,6 +21,28 @@ function waiting() {
   v.phase = "ready";
   return { posts, v, response, crowd };
 }
+
+describe("public ambulance identity", () => {
+  it("matches the cab, roof and both plates without altering the circuit ambulance", () => {
+    const base = vehicleGeometry("ambulance", { skinned: true });
+    const { position, uv } = base.attributes, before = uv.array.slice();
+    for (let i = 0; i < 4; i++) {
+      const g = numberedAmbulance(THREE, base, i), places = new Set(), shifts = new Set();
+      expect(g.index).toBe(base.index);
+      expect(g.attributes.position).toBe(position);
+      for (let j = 0; j < uv.count; j++) {
+        const shift = g.attributes.uv.getX(j) - uv.getX(j);
+        if (!shift) continue;
+        shifts.add(shift);
+        const x = position.getX(j), y = position.getY(j), z = position.getZ(j);
+        places.add(y > 2.5 ? "roof" : y < .7 ? z > 0 ? "front" : "back" : x > 0 ? "left" : "right");
+      }
+      expect(shifts).toEqual(new Set([(i + 1) * 39 * 4]));
+      expect(places).toEqual(new Set(["roof", "front", "back", "left", "right"]));
+    }
+    expect(before.every((v, j) => v === uv.array[j])).toBe(true);
+  });
+});
 
 describe("public ambulance access", () => {
   it("reserves the reversing strip and enough room to get out again", () => {

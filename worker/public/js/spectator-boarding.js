@@ -124,9 +124,9 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   let z = -2.96 - radius * s - behind * c - 1.58 * back;
   if (!b.secured) {
     // Outside the swing before advancing to the handles.
-    const round = ease((t - (first ? 1.18 : 1.68)) / .85);
-    if (t < (first ? .56 : .71)) { x = first ? .90 : .58; z = -4.26; }
-    else { x = 1.81 + round * (x - 1.81); z = -4.26 + round * (z + 4.26); }
+    const round = ease((t - (first ? 1.18 : 1.75)) / .85);
+    if (t < (first ? .56 : .71)) { x = first ? .90 : .58; z = -4.29; }
+    else { x = 1.855 + round * (x - 1.855); z = -4.29 + round * (z + 4.29); }
   }
   const pull = v.skin.bones[5 + i].matrixWorld.elements;
   const px = .095 * side, py = 1.22, pz = -2.99;
@@ -137,7 +137,7 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   // can be far enough from the tyre line to catch the person's head.
   const pullX = (barX - v.x) * v.c - (barZ - v.z) * v.s;
   const pullZ = (barZ - v.z) * v.c + (barX - v.x) * v.s;
-  const aligned = first ? ease((t - 1.18) / .85) : ease((t - 1.68) / .85);
+  const aligned = first ? ease((t - 1.18) / .85) : ease((t - 1.75) / .85);
   x += (pullX * side - (.95 - .855 * c + .03 * s)) * aligned;
   z += (pullZ + 2.96 + .855 * s + .03 * c) * aligned;
   const yaw = Math.atan2(barX - a.x, barZ - a.z);
@@ -190,7 +190,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const centreZ = h.a.z - Math.cos(h.yaw) * .92 * k * Math.cos(h.pitch) - v.z;
   const x = centreX * v.c - centreZ * v.s, z = centreZ * v.c + centreX * v.s;
   const atBed = x + Math.sin(h.yaw - v.yaw) * flip * 1.20 * k;
-  const guide = atBed + near * (.27 * k + (.36 + .125 * clear - .026 * (1 - ease((t - .57) / .4))) * front.a.scale);
+  const guide = atBed + near * (.27 * k + (.36 + .125 * clear + .022 * ease((t - 1.72) / .6) - .026 * (1 - ease((t - .57) / .4))) * front.a.scale);
   if (t <= 5.05) place(d, front, v, guide + near * away * .36, sideZ - away * 1.24,
     v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((t - .53) / .52))) * step - .7 * away), .98, dt);
   if (t <= 6.16) place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),

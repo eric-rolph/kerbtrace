@@ -683,8 +683,13 @@ describe("public transport after triage", () => {
     const { R, C } = crowdedScene();
     const lodged = new Set(), loaded = new Set(), left = new Set();
     const held = new Set(), orientations = new Set();
+    const closes = [0, 0];
+    let hinge = 0, stale = 0;
+    const pt = new THREE.Vector3(), handle = new THREE.Vector3();
     let worst = 0, drift = 0, progress = 0, unsafe = 0;
-    run(R, 135, () => {
+    // Budget the slower final turn, both handles and the pause
+    // after the operators have stepped clear.
+    run(R, 165, () => {
       for (const v of C.posts?.bays || []) {
         if (v.phase === "off") continue;
         if (v.speed && v.door || v.loaded && v.owner) unsafe++;
@@ -707,7 +712,23 @@ describe("public transport after triage", () => {
             drift = Math.max(drift, p.distanceTo(new THREE.Vector3(-.20, 1.065, -1.60)));
             lodged.add(h.id);
           }
-          if (h.boarding.secured && v.door > 0 && v.door < 1) progress++;
+          // An end leaving the camera must not leave that person in
+          // the previous frame, including their cast shadow.
+          if (h.a.lodAcc) stale++;
+          const b = h.boarding;
+          if (b.secured && v.door > 0 && v.door < 1) {
+            progress++;
+            for (const [i, side] of [[0, 1], [1, -1]]) {
+              if (v.doors[i + 2] <= .01 || v.doors[i + 2] >= .99) continue;
+              const operator = side === b.near ? b.first : b.last;
+              if (!operator?.active || !operator.railGrip) { unsafe++; continue; }
+              const j = side > 0 ? 69 : 57;
+              pt.fromArray(operator.fr, j);
+              handle.set(side * .095, 1.22, -2.99).applyMatrix4(v.skin.bones[7 + i].matrixWorld);
+              hinge = Math.max(hinge, handle.distanceTo(pt));
+              closes[i]++;
+            }
+          }
         }
         if (h?.phase === K.CARRY || h?.phase === K.SLIDE) {
           for (const job of [K.MEDIC2, K.BEARER]) {
@@ -730,6 +751,9 @@ describe("public transport after triage", () => {
     expect(unsafe).toBe(0);
     expect(orientations.size).toBe(2);
     expect(progress).toBeGreaterThan(20);
+    expect(stale).toBe(0);
+    expect(Math.min(...closes)).toBeGreaterThan(60);
+    expect(hinge).toBeLessThan(.092);
     expect(worst).toBeLessThan(.028);
     expect(drift).toBeLessThan(.002);
     expect(left.size).toBeGreaterThanOrEqual(2);

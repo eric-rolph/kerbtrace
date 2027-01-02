@@ -3,6 +3,7 @@
 // An enclosure can lack a safe service lane. In that case the unit
 // waits beyond the enclosure and the foot team still has a destination.
 import { vehicleSpec, vehicleBones, vehicleGeometry, createVehicleMaterial } from "./rescue-models.js";
+import { AmbulanceCrew, furniture, numberedAmbulance } from "./spectator-ambulance.js";
 import { sceneFire } from "./spectator-response.js";
 
 const KIND = "ambulance";
@@ -150,7 +151,7 @@ function blinds(T, parent) {
 function skin(C, v, geometry, atmo) {
   const T = C._T;
   const mat = createVehicleMaterial(atmo, { axles: S });
-  const mesh = new T.SkinnedMesh(geometry, mat);
+  const mesh = new T.SkinnedMesh(numberedAmbulance(T, geometry, v.slot), mat);
   const bones = Array.from({ length: S.bones }, () => {
     const b = new T.Bone();
     b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false;
@@ -164,7 +165,7 @@ function skin(C, v, geometry, atmo) {
   mesh.renderOrder = -1;
   C._root.add(mesh);
   return {
-    mesh, bones, privacy: blinds(T, mesh), pins: vehicleBones(KIND), u: mat.userData,
+    mesh, bones, privacy: blinds(T, mesh), fixture: furniture(T, mesh), pins: vehicleBones(KIND), u: mat.userData,
     origin: new T.Matrix4(), joint: new T.Matrix4(), rotation: new T.Euler(),
   };
 }
@@ -175,6 +176,8 @@ function pose(v) {
   mesh.boundingSphere.center.set(v.x, v.y + S.H / 2, v.z);
   origin.makeRotationFromEuler(rotation.set(v.pitch, v.yaw, v.roll, "YXZ"));
   origin.setPosition(v.x, v.y, v.z);
+  v.skin.fixture.matrix.copy(origin);
+  v.skin.fixture.matrixWorldNeedsUpdate = true;
   for (let j = 0; j < bones.length; j++) {
     const m = bones[j].matrixWorld.copy(origin);
     if (!j || j === 5 || j === 6) continue;
@@ -200,6 +203,7 @@ export class EnclosurePosts {
     this.director = director;
     this.atmosphere = atmosphere;
     this.bays = director.response.units.map(u => bay(u.id));
+    this.crew = new AmbulanceCrew(director.crowd, this.bays.length);
     this.cursor = this.next = 0;
     this.geometry = null;
     this.owned = false;
@@ -221,6 +225,7 @@ export class EnclosurePosts {
 
   _off(v) {
     for (let k = 0; k < 3; k++) this.director.space.unbox(v.id + k);
+    this.crew.clear(v);
     if (v.skin) v.skin.mesh.visible = false;
     if (v.unit) v.unit.local = false;
     v.unit = v.owner = null;
@@ -233,7 +238,11 @@ export class EnclosurePosts {
       if (!v.skin) continue;
       const m = v.skin.mesh, p = v.skin.privacy;
       p.geometry.dispose(); p.material.dispose(); p.dispose();
-      m.removeFromParent(); m.skeleton.dispose(); m.material.dispose();
+      v.skin.fixture.geometry.dispose(); v.skin.fixture.material.dispose();
+      // The other attributes and index still belong to the track fleet.
+      for (const key in m.geometry.attributes) if (key !== "uv") m.geometry.deleteAttribute(key);
+      m.geometry.setIndex(null);
+      m.removeFromParent(); m.geometry.dispose(); m.skeleton.dispose(); m.material.dispose();
       v.skin = null;
     }
     if (this.owned && this.geometry) {
@@ -364,6 +373,7 @@ export class EnclosurePosts {
       if (v.phase === "off") continue;
       if (v.phase === "holding") {
         if (unseen(C, v, v.x, v.y, v.z)) this._off(v);
+        else this.crew.step(v, D.time, dt);
         continue;
       }
       if (v.phase === "in" || v.phase === "out") this._drive(v, dt);
@@ -388,6 +398,7 @@ export class EnclosurePosts {
       }
       mark(D, v);
       pose(v);
+      this.crew.step(v, D.time, dt);
     }
   }
 }
