@@ -20,7 +20,7 @@ const { values: options } = parseArgs({ options: {
   out: { type: "string", default: join(tmpdir(), "apex-live-check") }, channel: { type: "string" }, only: { type: "string", default: "" },
   "race-seconds": { type: "string", default: "375" }, gpu: { type: "boolean" },
 } });
-const LOAD_MS = 180_000, LAP_TRIES = 3, RACE_TRIES = 2, LAP_SECONDS = 290, STILL_MS = 20_000;
+const LOAD_MS = 180_000, LAP_TRIES = 3, RACE_TRIES = 2, LAP_SECONDS = 290, STILL_MS = 20_000, BEFORE_MS = 300_000; // BEFORE: a qualifying lap and the way to the start, as most rules have them
 const wait = (ms) => new Promise((next) => setTimeout(next, ms));
 
 /** Runs in the page before the game: a gamepad that the pilot below moves. */
@@ -206,7 +206,7 @@ async function race(page, faults, seconds, attempt = 1) {
     if (now.phase === "finished") {
       throw new Error(`the race was over after ${last.toFixed(0)} s, ${now.red ? `red flag in ${attempt} tries` : "too early to prove anything"}`);
     }
-    if (Date.now() - moved > STILL_MS) throw new Error(`the race froze after ${last.toFixed(0)} s`);
+    if (Date.now() - moved > (last > 0 ? STILL_MS : BEFORE_MS)) throw new Error(`the race froze after ${last.toFixed(0)} s, phase ${now.phase}`);
   }
 }
 

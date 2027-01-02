@@ -136,6 +136,16 @@ describe("the safety car", () => {
     M.setRescueCaution({ level: 2, s: 900 }); // and it does not turn round at once
     expect(M.sc.on).toBe(false);
   });
+
+  it("stays out for as long as anybody works there", () => {
+    const { M, run } = field({ laps: 8 });
+    run(60);
+    M.setRescueCaution({ level: 2, s: 900 });
+    run(170);
+    expect(M.sc.phase).toBe("out");
+    M.setRescueCaution({ level: 0, s: 900 });
+    expect(run(240, () => !M.sc.on)).toBe(true);
+  });
 });
 
 describe("trouble during a race", () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordedScore } from "../public/js/recorded-score.js";
+import { ScoreStore } from "../public/js/score-store.js";
 import { SessionScore } from "../public/js/session-score.js";
 import { Aftermath } from "../public/js/aftermath.js";
 
@@ -22,7 +23,7 @@ function rig({ sampleRate = 48000, read, decode, wet = false } = {}) {
   };
   const synth = { setScene: vi.fn() }, ended = vi.fn();
   const load = vi.fn(read ?? (async path => ({ ok: true, arrayBuffer: async () => path })));
-  const player = new RecordedScore(ctx, {}, synth, { read: load, ended, wet });
+  const player = new RecordedScore(ctx, {}, synth, { read: load, decode: ctx.decodeAudioData, ended, wet });
   const cue = async (scene, enabled) => {
     player.setScene(scene, enabled);
     await player.serial;
@@ -85,7 +86,7 @@ describe("the original score", () => {
     ctx.currentTime += 8;
     await enter(film(1), true);
     expect(player.voice.source.start).toHaveBeenCalledWith(19, 4);
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1); // the same piece, fetched once
     after.out.red = true;
     await enter(film(1), true);
     expect(player.voice).toBeNull();
@@ -102,9 +103,8 @@ describe("the original score", () => {
       expect(load).toHaveBeenCalledTimes(1);
       expect(load.mock.calls[0][0]).toBe("/score/rain.mp3");
       player.setScene(incident ? "incident" : "menu", incident);
-      expect(load.mock.calls[0][1].signal.aborted).toBe(true);
       release({ ok: true, arrayBuffer: async () => "late" });
-      await player.serial;
+      await player.store.get("/score/rain.mp3"); // it still arrives, for the next time
       expect(source).toHaveLength(0);
       expect(player.playing).toBe(false);
     }
@@ -169,19 +169,17 @@ describe("the original score", () => {
     expect(player.voice.gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(.34, 2.34);
   });
 
-  it("aborts a slow menu response and ignores it even if the fetch completes during a red flag", async () => {
+  it("ignores a slow menu response that completes during a red flag", async () => {
     let release;
-    const { player, ctx, source, load, synth } = rig({ read: () => new Promise(r => { release = r; }) });
+    const { player, source, load, synth } = rig({ read: () => new Promise(r => { release = r; }) });
     player.setScene("menu");
     await Promise.resolve();
     expect(load).toHaveBeenCalledTimes(1);
     player.setScene("incident");
-    expect(load.mock.calls[0][1].signal.aborted).toBe(true);
-    release({ ok: true, arrayBuffer: async () => 1 });
-    await player.serial;
+    release({ ok: true, arrayBuffer: async () => "late" });
+    await player.store.get("/score/opening.mp3");
     expect(player.playing).toBe(false);
     expect(source).toHaveLength(0);
-    expect(ctx.decodeAudioData).not.toHaveBeenCalled();
     expect(synth.setScene).toHaveBeenLastCalledWith("drive");
   });
 
@@ -202,11 +200,11 @@ describe("the original score", () => {
     expect(source[0].stop.mock.calls[0][0]).toBeLessThan(2.03);
     source[0].onended();
     for (const scene of ["drive", "incident", "replay", "unrecognised"]) await cue(scene);
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(player.playing).toBe(false);
   });
 
-  it("distinguishes a win, classification and retirement and never loops the podium", async () => {
+  it("distinguishes a win, classification and retirement and plays the podium once, then a quiet loop", async () => {
     const score = new SessionScore(), after = new Aftermath();
     const { cue, player, source, ended } = rig();
     for (const [won, out, path, offset] of [[true, false, "win", 0], [false, false, "classified", 0], [false, true, "win", 24.86]]) {
@@ -217,12 +215,18 @@ describe("the original score", () => {
       expect(s.loop).toBe(false);
       expect(s.start.mock.calls[0][1]).toBe(offset);
       s.onended();
-      expect(player.playing).toBe(false);
+      await player.serial;
+      expect(player.playing).toBe(!out);
+      if (!out) {
+        expect(source.at(-1).buffer.path).toBe("/score/grid.mp3"); expect(source.at(-1).loop).toBe(true);
+        expect(player.voice.gain.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(.30, expect.any(Number));
+      }
+      const before = source.length;
       await cue(score.cue("results", after));
-      expect(player.playing).toBe(false);
+      expect(player.playing).toBe(!out); expect(source).toHaveLength(before);
     }
-    expect(ended).toHaveBeenCalledTimes(3);
-    expect(source).toHaveLength(3);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(source.filter(s => s.buffer.path !== "/score/grid.mp3")).toHaveLength(3);
   });
 
   it("reserves cinematic music for a known, finished, healthy local race in automatic TV", () => {
@@ -247,7 +251,7 @@ describe("the original score", () => {
   });
 
   it("does not replay a finish after inspecting footage or switching audio off", async () => {
-    const { player, source, ctx } = rig();
+    const { player, source, ctx } = rig(), wins = () => source.filter(s => s.buffer.path === "/score/win.mp3");
     async function enter(scene, enabled = true, run = 1) {
       player.setScene(scene, enabled, run);
       await player.serial;
@@ -256,20 +260,19 @@ describe("the original score", () => {
     ctx.currentTime += .2;
     await enter("drive");
     await enter("victory"); // the cancelled source was still waiting to start
-    expect(source).toHaveLength(2);
+    expect(wins()).toHaveLength(2);
     ctx.currentTime += .9;
     await enter("drive");
     await enter("victory");
     await enter("victory", false);
     await enter("victory");
-    expect(source).toHaveLength(2);
-    expect(player.playing).toBe(false);
+    expect(wins()).toHaveLength(2);
     await enter("victory", true, 2);
-    expect(source).toHaveLength(3);
-    source[2].onended();
+    expect(wins()).toHaveLength(3);
+    wins()[2].onended();
     await enter("victory", false, 2);
     await enter("victory", true, 2);
-    expect(source).toHaveLength(3);
+    expect(wins()).toHaveLength(3);
   });
 
   it("resumes at the heard sample after a technical view, discards the buffer on exit or injury", async () => {
@@ -292,7 +295,7 @@ describe("the original score", () => {
     expect(player.film).toBeNull();
     player.setScene("cinema", true, 3, true);
     await player.serial;
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
     player.setScene("incident", true, 3, true);
     expect(player.film).toBeNull();
     expect(player.playing).toBe(false);
@@ -326,7 +329,7 @@ describe("the original score", () => {
       await cue(scene);
       expect(synth.setScene).toHaveBeenLastCalledWith(arrangement);
     }
-    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledTimes(4); // the grid has no recording
     expect(source).toHaveLength(0);
   });
 
@@ -362,11 +365,55 @@ describe("the original score", () => {
         this.decodeAudioData = decodeAudioData;
       }
     });
-    const { cue, ctx, source } = rig({ sampleRate });
+    const { player, cue, ctx, source } = rig({ sampleRate });
+    player.store = new ScoreStore({ read: async path => ({ ok: true, arrayBuffer: async () => path }) });
     await cue("cinema");
     expect(source[0].buffer.path).toBe("/score/noon.mp3");
     expect(source[0].loop).toBe(true);
     expect(ctx.decodeAudioData).not.toHaveBeenCalled();
     expect(decodeAudioData).toHaveBeenCalledTimes(1);
+  });
+
+  it("plays at once what was fetched before the first touch, and goes on where a loop was left", async () => {
+    const { player, load, source, ctx } = rig();
+    await player.prepare();
+    expect(load.mock.calls.map(c => c[0]).sort()).toEqual(["/score/classified.mp3", "/score/grid.mp3", "/score/opening.mp3", "/score/win.mp3"]);
+    expect(source).toHaveLength(0); expect(ctx.decodeAudioData).toHaveBeenCalledTimes(2);
+    player.setScene("menu");
+    expect(source).toHaveLength(1); expect(source[0].start).toHaveBeenCalledWith(2, 0); // in the same moment, nothing to wait for
+    player.setScene("drive"); ctx.currentTime += 60; player.setScene("pause");
+    expect(source[1].start).toHaveBeenCalledWith(62, 0);
+    ctx.currentTime += 11; player.setScene("drive"); ctx.currentTime += 90; player.setScene("menu");
+    expect(source[2].start.mock.calls[0][1]).toBeCloseTo(11);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it("covers a slow piece with the synthesizer and tries again without a change of page", async () => {
+    vi.useFakeTimers();
+    try {
+      let good = false;
+      const { player, source, synth, load } = rig({ wet: true, read: async path => good ? { ok: true, arrayBuffer: async () => path } : { ok: false } });
+      player.setScene("menu"); await vi.advanceTimersByTimeAsync(10);
+      expect(synth.setScene).toHaveBeenLastCalledWith("menu"); expect(source).toHaveLength(0); expect(player.playing).toBe(true);
+      good = true; await vi.advanceTimersByTimeAsync(3100);
+      expect(source).toHaveLength(1); expect(synth.setScene).toHaveBeenLastCalledWith("drive"); expect(load).toHaveBeenCalledTimes(2);
+
+      let release; const slow = rig({ wet: true, read: () => new Promise(r => { release = r; }) });
+      slow.player.setScene("menu"); await vi.advanceTimersByTimeAsync(1000); expect(slow.synth.setScene).toHaveBeenLastCalledWith("drive");
+      await vi.advanceTimersByTimeAsync(9000); expect(slow.synth.setScene).toHaveBeenLastCalledWith("menu"); // it used to give up after six seconds
+      release({ ok: true, arrayBuffer: async () => "late" }); await vi.advanceTimersByTimeAsync(10);
+      expect(slow.source).toHaveLength(1); expect(slow.synth.setScene).toHaveBeenLastCalledWith("drive");
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("the store of the score", () => {
+  it("shares one download and one decode, and keeps only the last pieces decoded", async () => {
+    const read = vi.fn(async path => ({ ok: true, arrayBuffer: async () => path })), decode = vi.fn(async path => ({ path })), s = new ScoreStore({ read, decode });
+    const [a, b] = await Promise.all([s.get("a"), s.get("a")]);
+    expect(a).toBe(b); expect(decode).toHaveBeenCalledTimes(1);
+    await s.get("b"); s.ready("a"); await s.get("c");
+    expect(s.ready("b")).toBeNull(); expect(s.ready("a")).toBe(a);
+    await s.get("b"); expect(read).toHaveBeenCalledTimes(3); expect(decode).toHaveBeenCalledTimes(4);
   });
 });

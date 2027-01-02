@@ -5,7 +5,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, Raycaster, Vector3 } from
 import { GLTFLoader } from "../public/vendor/GLTFLoader.js";
 import { HOUSE_PARTS, SHAPES, gillSlots, podPaintLine, teamBend, teamZones } from "../public/js/car-shape.js";
 import { buildCar, evenVertexNormals } from "../public/js/car.js";
-import { HUB_F, HUB_R, HUB_X } from "../public/js/car-size.js";
+import { HUB_F, HUB_R, HUB_X, WARNING_LAMP } from "../public/js/car-size.js";
 import { Crumple } from "../public/js/crumple.js";
 import { LIVERY_ZONES, PLATE_LIFT, FIELD_TEAMS } from "../public/js/liveries.js";
 
@@ -149,6 +149,17 @@ describe("the cars of the teams", () => {
         expect(crest - skin, `${level} ${s} ${z.toFixed(3)}`).toBeGreaterThan(low);
         expect(crest - skin, `${level} ${s} ${z.toFixed(3)}`).toBeLessThan(high); // twice as high they stood as torn blades
       }
+    }
+  });
+
+  it("sets the medical warning lamp into the skin of the nose, near and far", () => {
+    const scene = body.ar01Body.scene, ray = new Raycaster(), [x, y, z] = WARNING_LAMP;
+    scene.updateMatrixWorld(true);
+    for (const id of teams) expect(teamBend(id)(x, y, z, o) === false || Math.hypot(o[0] - x, o[1] - y, o[2] - z) < 0.002, id).toBe(true);
+    for (const level of ["near", "far"]) {
+      ray.set(new Vector3(x, 1.2, z), new Vector3(0, -1, 0));
+      const above = y - ray.intersectObject(scene.getObjectByName(level + "_scarlet"))[0].point.y;
+      expect(above, level).toBeGreaterThan(0.005); expect(above, level).toBeLessThan(0.014); // the lens clear of the paint, the foot of its socket under it
     }
   });
 

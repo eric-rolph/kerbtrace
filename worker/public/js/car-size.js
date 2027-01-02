@@ -10,6 +10,8 @@ export const HUB_X = 0.84;
 export const FW_DROP = 0.045;
 /** Radius of the tyres (vehicle.c: wheel_radius). */
 export const TYRE_R = 0.33;
+/** The lens of the medical warning lamp, on the skin of the nose just ahead of the cockpit. It flashes blue after a hard hit (rescue-lights.js). */
+export const WARNING_LAMP = Object.freeze([0.10, 0.389, 0.90]);
 /** Height of the road below the origin while the car stands still. */
 export const ROAD_Y = -0.30;
 /** The cockpit and everything in it stays here, whatever the length of the car. */

@@ -902,7 +902,7 @@ export class EngineAudio {
     if (MUTE) return Promise.resolve(false);
     if (this._prepared || (this._built && this.ready)) return this._prepared || this.ready;
     this._create();
-    if (this.ctx.state === "running" && !this._awake) this.ctx.suspend().catch(() => {});
+    if (this.ctx.state === "running" && !this._awake) { this.mayPlay = true; this.ctx.suspend().catch(() => {}); } // this browser asks for no click
     return (this._prepared = (async () => {
       while (!this._built) {
         this._work(4);
