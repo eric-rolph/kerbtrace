@@ -113,6 +113,15 @@ export class ChaseDrone {
     return row;
   }
 
+  /** For a replay, which cuts to it when it is already there: behind rows[k], as fast as he is, and it stays until the next cut. */
+  begin(rows, k) {
+    const c = rows[k]; this.state = "chase"; this.t = 4.5; this.subject = k; this.far = Infinity; this.flown = 0; this.last = c.total; this.style = 0; this.shown = true;
+    this.back = 6.5 + 2.5 * this._u(); this.high = 2.9 + 0.9 * this._u(); this.sway = this._u() * 6.28; this.hand = this._u() < 0.5 ? -1 : 1;
+    const r = this._aim(c.s, -this.back, c.lateral * 0.6, this.high);
+    this.p.copy(this.goal); this.was.copy(this.goal); this.v.set(r.tx, 0, r.tz).multiplyScalar(c.speed); this.pace.copy(this.v); this.a.set(0, 0, 0); this.thrust.set(0, G, 0); this.look.set(r.tx, -0.15, r.tz).normalize();
+    this.under = r.y + FLOOR; this.gap = this.p.distanceTo(c.at);
+  }
+
   /** Settled behind its car: television may take its picture. */
   get onAir() { return this.state === "chase" && this.t > 4.4 && (this.shown = this.gap < (this.shown ? 34 : 19)); }
 
@@ -120,7 +129,7 @@ export class ChaseDrone {
   film(camera, car, station, cut) {
     const u = camera.userData, side = this._x.crossVectors(this.look, THREE.Object3D.DEFAULT_UP);
     camera.position.copy(this.p); camera.up.copy(THREE.Object3D.DEFAULT_UP).addScaledVector(side, clamp(this.thrust.dot(side) / 60, -0.16, 0.16)).normalize(); // it leans a little into the bends
-    const aim = (this._f ??= new THREE.Vector3()).copy(car.position).addScaledVector(this._z.copy(this.v).setY(0), 0.045); aim.y += 0.35;
+    const aim = (this._f ??= new THREE.Vector3()).copy(car.position).addScaledVector(this._z.copy(this.v).setY(0).clampLength(0, 42), 0.045); aim.y += 0.35; // never so far ahead of a fast car that it leaves the picture below
     camera.lookAt(aim); camera.up.set(0, 1, 0);
     u.tvFocusObj = car; u.tvStation = station; u.tvShot = null; u.tvArchetype = "drone"; u.tvLabel = "Drone"; u.tvDidCut = !!cut;
     return Math.max(47, Math.atan(0.42 / Math.max(0.32, camera.aspect)) * 360 / Math.PI);
