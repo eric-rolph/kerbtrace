@@ -133,6 +133,13 @@ export class RivalField {
     w.lane = onLine ? NaN : c.targetLat;
     w.quick = obs.evadeDs < Infinity || obs.hasSqueeze;
     w.pass = !!c.carModel && c.atkOn && !onLine;
+    if (c.craft) {
+      w.release = c.carModel === 1 ? 2.35 : 1.35;
+      w.feed = c.craft.feed * (1 - (c.carModel === 1 ? .28 : .16) * c.tireWear);
+      w.coast = c.coasting || c.shiftMiss > 0;
+      w.missed = c.shiftMiss > 0;
+      w.shortShift = c.shortShift;
+    }
     // Round somebody who hardly moves, away from his own line: with less than he would dare there on a free road
     if (obs.evadeDs < Infinity) { const calm = race.wet ? 0.84 : 0.92; w.mul *= calm; w.grip *= calm; }
     else if (!onLine && race.wet) {

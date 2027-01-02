@@ -416,7 +416,7 @@ export function standingLossMs(track, geom, wet = false, carModel = 0) {
  * `sens` is the change of the lap time per change of all speeds (about -0.7): it turns "0.3 % slower" into a speed factor.
  */
 export function solvePace(track, geom, targetMs, style = EVEN, wet = false, carModel = 0) {
-  const line = racingLine(track, geom, wet, style.line, carModel), want = targetMs / FOLLOW_LOSS, tmp = scratch(geom), feet = FEET;
+  const line = racingLine(track, geom, wet, style.line, carModel), want = targetMs / FOLLOW_LOSS, tmp = scratch(geom), feet = style.feet ?? FEET;
   let lo = 0.4, hi = carModel ? Math.sqrt(1 / cornerShare(1, style)) : 1.4;
   let deploy = carModel ? 0 : deployOn(line, speedsFor(geom, line, 0.95, style, wet, tmp, feet), wet);
   for (let i = 0; i < 14; i++) {

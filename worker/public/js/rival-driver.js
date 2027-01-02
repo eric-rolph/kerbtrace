@@ -364,8 +364,11 @@ export class RivalDriver {
     if (sliding) brake *= 0.5;
     const foot = (now, to, up, down) => now + clamp(to - now, -down * DT, up * DT);
     // The brake goes down in a fifth of a second and comes off slowly, the throttle is fed in
-    const hit = this.brake, feed = 0.6 + 0.4 * (1 - this.smooth) + 5 * Math.max(0, this.share - 1.06); // with the car straight he need not wait
-    this.brake = foot(hit, brake, this.lifted < 0.3 ? 8 : 4.6, lifting ? 14 : sliding || this.lock < -0.12 || gas > 0.6 ? 5 : 1.5);
+    if (wish.coast) gas = 0;
+    const hit = this.brake, feed = (0.6 + 0.4 * (1 - this.smooth) + 5 * Math.max(0, this.share - 1.06))
+      * (this.wet ? 1 : wish.feed ?? 1);
+    const release = this.wet ? 1.5 : wish.release ?? 1.5;
+    this.brake = foot(hit, brake, this.lifted < 0.3 ? 8 : 4.6, lifting ? 14 : sliding || this.lock < -0.12 || gas > 0.6 ? 5 : release);
     this.gas = foot(this.gas, this.brake > 0.03 ? Math.min(gas, this.overlap) : gas, v < 12 || this.rash && this.error ? 4 : feed + (4 - feed) * clamp(1 - (used - 0.2) / 0.25, 0, 1), 9);
 
     // ---- Battery and wing. What the plan allows him on a lap he spends early on the straights
@@ -378,7 +381,7 @@ export class RivalDriver {
     this.stuck = this.gas > 0.25 && speed < 0.6 && want > 2 ? this.stuck + DT : 0;
     if (this.stuck > 1.8) { this.doing = DOING.BACK; this.t = 0; this.stuck = 0; }
     this._learn(i, wish, free, off);
-    return this._give(v, rpm, gear);
+    return this._give(v, rpm, gear, wish);
   }
 
   /** Is he as quick as his plan? Asked every eighth of a lap, when nothing was in his way. */
@@ -439,11 +442,11 @@ export class RivalDriver {
     return true;
   }
 
-  _give(v, rpm, gear) {
+  _give(v, rpm, gear, wish) {
     const { CAR } = this.limits;
     const o = this.out;
     if (--this.wait <= 0 && gear > 0 && !(o.flags & (FLAG.SHIFT_UP | FLAG.SHIFT_DOWN))) {
-      if (rpm > CAR.shiftUpRpm && gear < CAR.gears.length && this.gas > 0.1) { o.flags |= FLAG.SHIFT_UP; this.wait = rpm > CAR.redlineRpm ? 4 : 9; }
+      if (rpm > CAR.shiftUpRpm * (wish?.shortShift ?? 1) && gear < CAR.gears.length && this.gas > 0.1 && !wish?.missed) { o.flags |= FLAG.SHIFT_UP; this.wait = rpm > CAR.redlineRpm ? 4 : 9; }
       else if (rpm < CAR.shiftDownRpm && gear > 1) { o.flags |= FLAG.SHIFT_DOWN; this.wait = 11; }
     }
     o.steer = Math.round(clamp(this.steer, -1, 1) * 32767);

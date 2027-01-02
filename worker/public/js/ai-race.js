@@ -30,6 +30,7 @@ import {
 import { performanceOf } from "./car-performance.js";
 import { isCarModel } from "./car-classes.js";
 import { rivalModel } from "./rival-cars.js";
+import { followingDistance, racecraftFor, raceStyle, saveTyres, shareBend, shiftFactor } from "./rival-racecraft.js";
 import { DAMAGE_SHARE } from "./rulebook.js";
 import { raceLifeFactor } from "./tyre-life.js";
 import { mediumLaps } from "./surface-map.js";
@@ -1372,7 +1373,9 @@ export class AIRaceManager {
         defendLat: 0,
         defendUsedOnStraight: false,
         // Racecraft: whom he follows, whom he attacks and how far that has got
-        styleNow: styleOf(prof.style),
+        styleNow: raceStyle(styleOf(prof.style), prof.carModel),
+        ...(prof.carModel ? { craft: racecraftFor(prof.carModel), pairIdx: NOBODY, pairTurns: 0,
+          pairTurn: 0, pairStraight: 0, shiftMiss: 0, shortShift: 1, coasting: false } : {}),
         nerve: clamp((prof.aggression - 0.15) / 0.6, 0, 1),
         stalkIdx: NOBODY,
         stalkDist: 0,
@@ -1619,10 +1622,13 @@ export class AIRaceManager {
     return want.map((who, i) => {
       const r = (known ? raw.find((x) => x.id === who.id) : raw[i]) ?? who;
       const num = (v, d, lo, hi) => clamp(Number.isFinite(v) ? v : d, lo, hi);
-      const share = r.skill > 0 && mean > 0 ? 1 + FIELD_CLOSE * (r.skill / mean - 1) : 1;
+      // Equal equipment makes a short cup qualifying field. Retain each
+      // driver's rank, level and race-day variation, with a smaller spread.
+      const spreadShare = this.carModel === 1 ? .22 : this.carModel ? .58 : FIELD_CLOSE;
+      const share = r.skill > 0 && mean > 0 ? 1 + spreadShare * (r.skill / mean - 1) : 1;
       const rain = this.wet && r.skill > 0 && r.wetSkill > 0 ? clamp(r.wetSkill / r.skill, 0.94, 1.06) : 1;
       const form = clamp(0.006 * 1.6 * spread(this._rand), -0.006, 0.006); // the form of the day
-      const pace = (this.basePace * share * rain) / (1 + form);
+      const pace = (this.basePace * share * rain) / (1 + (this.carModel === 1 ? .6 * form : form));
       const t = resolveTeamLivery(who.teamId);
       const carModel = rivalModel(this.carModel, i);
       const p = {
@@ -1724,7 +1730,9 @@ export class AIRaceManager {
     c.slipNext = 0;
     if (rand() < MISTAKES_PER_LAP * (2.3 - 1.5 * consistency) * (1 + 0.5 * c.pressure)) {
       const kind = rand();
-      c.slipNext = kind < 0.55 ? SLIP_WIDE : kind < 0.85 ? SLIP_APEX : SLIP_SPIN;
+      c.slipNext = c.carModel === 1 ? (kind < .54 ? SLIP_APEX : SLIP_WIDE)
+        : c.carModel ? (kind < .48 + .4 * c.tireWear ? SLIP_WIDE : SLIP_APEX)
+        : kind < 0.55 ? SLIP_WIDE : kind < 0.85 ? SLIP_APEX : SLIP_SPIN;
       c.slipAt = (0.08 + 0.8 * rand()) * this.geom.totalLen;
     }
     this._mixPace(c);
@@ -3868,6 +3876,10 @@ export class AIRaceManager {
       const baseLine = line.off[lineIdx] + (line.off[(lineIdx + 1) % S] - line.off[lineIdx]) * lineF;
       let desiredLat = clamp(baseLine + wander, -maxLat, maxLat);
       let onLine = true; // still the racing line, or already something else (a pass, a defence, room for a neighbour)?
+      if (c.craft?.kerb && !this.wet && absKNow > .007 && baseLine * sample.kappa < 0 && !c.offRoad) {
+        const cut = c.craft.kerb * clamp((absKNow - .007) * 100, 0, 1);
+        desiredLat = clamp(desiredLat - Math.sign(sample.kappa) * cut, -maxLat, maxLat);
+      }
 
       // Off the grid everybody keeps his column first and joins the line over the next 260 m
       if (c.totalDist - c.gridAt < 260) {
@@ -3926,6 +3938,8 @@ export class AIRaceManager {
       obs.aheadIdx = NOBODY;
       obs.aheadDs = Infinity;
       obs.minGapAheadSec = Infinity;
+      obs.pairIdx = NOBODY;
+      obs.pairDist = Infinity;
 
       if (!this._ghostPlayer) {
         this._see(c, env, PLAYER, pProj.s, pProj.lat, pVLon, this.playerVLat, this.playerAx, this._playerStoodSec > STANDS, this.playerTotalDist);
@@ -4027,6 +4041,7 @@ export class AIRaceManager {
 
       // 3b. Attack and defence
       const neutral = this.vsc.active || obs.localYellow || yielding || this.phase === "red" || c.finished || c.pitComing !== "";
+      if (c.craft) shareBend(c, (neutral || playerAlongside) ? NOBODY : obs.pairIdx, env.kappa, c.v * dt);
       const attackLat = this._attack(c, env, neutral, dt);
       if (yielding) {
         desiredLat = clamp(c.blueFlagYieldSide * Math.max(1.8, maxLat - 0.55), -maxLat, maxLat);
@@ -4072,7 +4087,8 @@ export class AIRaceManager {
         if (c.slipKind === SLIP_WIDE) {
           // Missing a class car's apex by a lane is enough to open the door.
           // A target across the entire road cuts across the cars behind.
-          const wide = c.carModel ? baseLine - env.slipSide * 2.8 : -env.slipSide * (halfW + 0.5);
+          const wide = c.carModel === 1 ? clamp(baseLine - env.slipSide * (1.7 - .7 * c.tireWear), -maxLat, maxLat)
+            : c.carModel ? clamp(baseLine - env.slipSide * (2.1 + c.tireWear), -maxLat, maxLat) : -env.slipSide * (halfW + 0.5);
           desiredLat = clamp(wide, -(halfW + 0.7), halfW + 0.7);
         }
         else desiredLat = clamp(desiredLat - env.slipSide * 2.4, -maxLat, maxLat);
@@ -4254,7 +4270,13 @@ export class AIRaceManager {
       const launch = c.carModel ? Math.min(1, c.launchBite + clamp(c.v / 28, 0, 1)) : c.driveline ? startPedal(c, dt)
         : 1 + (c.launchBite - 1) * (1 - clamp(c.v / 28, 0, 1));
       const motor = neutral ? 0 : c.boostOn ? 1 : c.deploy;
-      const demand = (targetV - c.v) / CONTROL_SEC;
+      let demand = (targetV - c.v) / CONTROL_SEC;
+      if (c.craft) {
+        c.shortShift = shiftFactor(c);
+        c.coasting = !neutral && !this.wet && saveTyres(c, env, obs, this.geom, this.scheduledLaps);
+        if (c.shiftMiss > 0) c.shiftMiss = Math.max(0, c.shiftMiss - dt);
+        if (c.shiftMiss > 0 || c.coasting) demand = Math.min(demand, -performanceOf(c.carModel).coastAt(c.v));
+      }
 
       // 5. Aim for the lane. Tyre slip, yaw inertia and brake demand decide
       // whether the car makes it. A change of lane is a calmer move.
@@ -4478,11 +4500,13 @@ export class AIRaceManager {
         const bold = c.stalkIdx === oi && c.stalkDist > 250; // he has studied this gearbox for a while
         const stands = stuck && oV < 1;
         if (stands && absDLat < 1.9 && ds < obs.standDs) obs.standDs = ds;
-        const room = (isPlayer ? 6.4 + env.caution * 2.2 : bold ? 5.1 : 5.4 + env.caution * 1.3)
+        let room = (isPlayer ? 6.4 + env.caution * 2.2 : bold ? 5.1 : 5.4 + env.caution * 1.3)
           + (env.lap1 ? 2.6 : 0) + (this.wet ? 1.8 : 0) + (c.shy > 0 && isPlayer ? 3 : 0) + length
           + (stands ? 6 : 0) // room to turn out from a standstill
           + Math.max(0, closing) * (0.16 + (1 - c.awareness) * 0.24)
           + (oAx < -6 ? clamp((-oAx - 6) * 0.25, 0, isPlayer ? 4.5 : 2.4) * (0.7 + 0.45 * env.caution) : 0);
+        if (c.craft && oi >= 0 && !stuck && !env.lap1 && !this.wet && inLane && !this.vsc.active && !this.sc.on)
+          room = followingDistance(c, room, closing, env.cornerNear, c.pairIdx >= 0 || c.defendTimer > 0);
         const dec = (isPlayer ? 0.55 : 0.72) * brakeAccel(oV, this.wet, c.carModel) * (1.06 - 0.22 * env.caution);
         // Closer than that already: hold the gap, behind the player open it again
         let vSafe = ds > room ? Math.sqrt(oV * oV + 2 * dec * (ds - room)) : isPlayer ? Math.max(0, oV - (room - ds) * 1.4) : oV;
@@ -4543,6 +4567,9 @@ export class AIRaceManager {
     }
     if (ds < near && ds > -near && (absDLat > 1.5 || Math.abs(ds) < 4.2)) {
       const side = dLat >= 0 ? -1 : 1; // the side of him that we are on
+      const paired = c.craft && oi >= 0 && !stuck && absDLat > 1.55 && absDLat < 5.6 &&
+        oV > 10 && c.v > 10 && !env.lap1 && !this.sc.on && !this.vsc.active && !this.wet;
+      if (paired && Math.abs(ds) < obs.pairDist) { obs.pairIdx = oi; obs.pairDist = Math.abs(ds); }
       obs.lateBrakeShare = 1;
       if (dLat >= 0) obs.sideBlockedL = true; else obs.sideBlockedR = true;
       if (isPlayer && !stuck) {
@@ -4568,6 +4595,10 @@ export class AIRaceManager {
       // the other one's rear wheels, and each leaves the other a lane.
       if (env.cornerNear && env.turn && !stuck && oV >= 10 && Math.abs(ds) < 4.9) {
         const inside = env.turn > 0 ? -1 : 1, weInside = (c.lat - oLat) * inside > 0;
+        // A car that has already earned a lane may keep it through more
+        // than one turn. Behind the rear axle, give up the overlap.
+        const bends = c.carModel === 1 ? 2 + Math.round(2 * c.nerve) : 2;
+        if (paired && c.pairIdx === oi && c.pairTurns <= bends && ds < (c.carModel === 1 ? 3.2 : 1.9)) return;
         let yieldV = Infinity;
         if (weInside) {
           if (ds > 3.6 && !(c.late > 0 && c.braking > 0.2)) yieldV = oV * 0.955;
@@ -4660,7 +4691,7 @@ export class AIRaceManager {
   _lunge(c) {
     const lvl = levelFromSettings(this.settings);
     const playerMul = lvl >= 85 ? 1.0 : lvl >= 60 ? 0.85 : 0.6;
-    return c.spare * (0.5 + 0.5 * c.nerve) * (this.wet ? 0.6 : 1) * (c.atkIdx === PLAYER ? playerMul : 1);
+    return c.spare * (0.5 + 0.5 * c.nerve) * (this.wet ? 0.6 : 1) * (c.atkIdx === PLAYER ? playerMul : 1) * (c.craft?.late ?? 1);
   }
 
   /** The lateral place an attack wants, or NaN. A driver commits once and then sees it through or gives it up. */
@@ -4685,6 +4716,7 @@ export class AIRaceManager {
       // Under attack himself: battery on the straight, and the last one to brake
       const beside = obs.sideBlockedL || obs.sideBlockedR;
       if (!env.lap1 && beside) c.late = c.spare * (0.25 + 0.55 * c.nerve) * (this.wet ? 0.6 * obs.lateBrakeShare : 1) * (this._ghostPlayer || obs.hunterIdx !== PLAYER ? 1 : 0.6);
+      if (c.craft) c.late *= c.craft.late;
       if (!c.carModel && (beside || (obs.hunterDs < c.v * 0.5 && obs.hunterV > c.v - 0.5)) && c.profile.defensiveBias > 0.55 && env.toCorner > 60 && Math.abs(env.kappa) < 0.006 && c.energy > 0.2) c.boostOn = true;
       if (c.atkCool > 0 || oi === NOBODY || (oi === PLAYER && this._peaceSec > 0)) return NaN;
       // Choose the lane before loading up the front axle. Snapping across
@@ -4701,15 +4733,18 @@ export class AIRaceManager {
       // A cup car closing by a metre a second cannot wait for the sort
       // of run a single-seater gets on deployment. Leave the tow in time
       // to clear the rear bumper without spending the run on the brakes.
-      const run = c.carModel === 1 ? closing > .65 && obs.aheadDs < 10 + 3 * closing
+      const cup = c.carModel === 1 && oi >= 0 && !this.wet;
+      const tow = cup && !beside && gap < .62 && closing > -.35 && c.v > 27 && Math.abs(env.kappa) < .003;
+      const run = cup ? closing > .35 && obs.aheadDs < 11 + 4 * closing
+        : c.carModel === 1 ? closing > .65 && obs.aheadDs < 10 + 3 * closing
         : c.carModel >= 2 && closing > 1 && obs.aheadDs < 10 + 2.5 * closing;
-      if (!(run || closing > 2.2 || c.stalkDist > need * (oi === PLAYER ? stalkMul : 1))) return NaN;
+      if (!(tow || run || closing > 2.2 || c.stalkDist > need * (oi === PLAYER ? stalkMul : 1))) return NaN;
       if ((c.atkLook -= dt) > 0) return NaN; // ten times a second is often enough to think about it
       c.atkLook = 0.1;
       c.atkIdx = oi;
       c.atkSees = this._reach(c, env, obs.aheadDs, hisV);
       c.atkWay = this._toBrake;
-      if (!(run && env.toCorner > c.v * 2.5) && c.atkSees > (oi === PLAYER ? boldPlayer : 3 + 2 * c.nerve)) return NaN;
+      if (!tow && !(run && env.toCorner > c.v * 2.5) && c.atkSees > (oi === PLAYER ? boldPlayer : 3 + 2 * c.nerve)) return NaN;
       c.atkOn = true;
       c.atkPhase = ATK_TOW;
       c.atkSide = 0;
@@ -4722,12 +4757,13 @@ export class AIRaceManager {
     const ds = signedDeltaS(c.s, oS, this.geom.totalLen);
     c.atkT += dt;
     if (ds < -(player ? 8 : 6.2)) { // through
-      c.atkOn = false; c.atkCool = 4; c.stalkDist = 0;
+      c.atkOn = false; c.atkCool = c.carModel === 1 && !player ? 1.2 : 4; c.stalkDist = 0;
       if (player) {
         const lvl = levelFromSettings(this.settings);
         this._peaceSec = lvl >= 85 ? 1.5 : lvl >= 60 ? 4 : 14;
       }
       if (o && c.v > 15) { o.atkCool = 0; o.stalkIdx = c.idx; o.stalkDist = 900 * o.nerve; } // and the other one wants it back
+      if (o && c.carModel === 1) { o.crossIdx = c.idx; o.crossSide = -c.atkSide; o.crossAt = o.totalDist; }
       return NaN;
     }
     const inCorner = Math.abs(env.kappa) > 0.0085, closing = c.v - oV;
@@ -4748,10 +4784,22 @@ export class AIRaceManager {
         : closing > 2 && ds < 9.5 + closing * 1.1;
       // A car on the full physics needs a second and a half to get across, so he pulls out that much earlier
       const timeAcross = this.field?.seat(c.idx) ? (c.carModel === 1 ? 2.05 : c.carModel ? 1.9 : 1.6) : 1;
+      if (c.carModel === 1 && !player && !this.wet) {
+        // Stay directly behind until either the bumper or the next braking
+        // point is close enough to commit to the adjacent lane.
+        const pullOut = ds < 6.8 + Math.max(.1, closing) * (timeAcross + 1.15);
+        const approach = c.atkWay < c.v * (timeAcross + 1.8) && ds < 11;
+        if (!pullOut && !approach && !inCorner && c.braking < .1 && env.toCorner > 55) return oLat;
+        if (inCorner || c.braking > .15 || env.toCorner < 45 || (!pullOut && !approach)) {
+          c.atkOn = false; c.atkCool = .65; return NaN;
+        }
+      }
       if (!run && c.atkWay > timeAcross * c.v) return oLat;
       const inside = env.turn > 0 ? -1 : 1, want = env.gapLat + (player ? 0.75 : 0.35), bold = player ? 1 + 1.6 * c.nerve : 3 + 2 * c.nerve;
       // The inside of the next corner if there is room for a car, otherwise round the outside, but only level with him
-      const side = (run || at < bold) && this._laneFree(c, env, oLat + inside * want, ds) ? inside
+      const cross = c.carModel === 1 && !player && c.crossIdx === c.atkIdx && c.totalDist - c.crossAt < 350 ? c.crossSide : 0;
+      const side = cross && run && this._laneFree(c, env, oLat + cross * want, ds) ? cross
+        : (run || at < bold) && this._laneFree(c, env, oLat + inside * want, ds) ? inside
         : (run || at < 1.5) && this._laneFree(c, env, oLat - inside * want, ds) ? -inside : 0;
       if (!side) {
         if (c.atkWay > 0.5 * c.v) return oLat;
@@ -4813,6 +4861,22 @@ export class AIRaceManager {
         forced = true;
       }
     }
+    if (c.carModel === 1 && c.slipNext === SLIP_APEX && c.s >= c.slipAt) {
+      // The gear does not go in. Lift, then pick up drive again. A car
+      // already alongside or right behind gets first claim on the lane.
+      const obs = this._obsScratch;
+      if (c.s > c.slipAt + .3 * this.geom.totalLen) c.slipNext = 0;
+      else if (!forced && !env.lap1 && !this.vsc.active && !this.sc.on && !obs.localYellow &&
+          !obs.sideBlockedL && !obs.sideBlockedR && obs.hunterDs > 10 && c.gear < 6 &&
+          c.throttle > .85 && c.rpm > performanceOf(c.carModel).CAR.shiftUpRpm * .96) {
+        c.shiftMiss = .34 + .24 * (1 - c.profile.consistency);
+        c.slipNext = 0;
+        c.mistakes++;
+        c.lapDirty = true;
+        c.atkOn = false;
+      }
+      return 0;
+    }
     const real = this.field?.seat(index);
     if (real) return this._stepRealMistake(c, real, env, forced);
     if (!c.slipNext || c.s < c.slipAt) return 0;
@@ -4829,7 +4893,7 @@ export class AIRaceManager {
     this._tellSlip(c, kind, forced);
     c.lapDirty = true;
     c.atkOn = false;
-    c.lockupTimer = 0.45;
+    c.lockupTimer = c.carModel >= 2 ? 0 : c.carModel === 1 ? .12 : .45;
     c.lockupSide = inside;
     if (kind === SLIP_SPIN) {
       c.slipT = 9;
@@ -4837,7 +4901,7 @@ export class AIRaceManager {
       c.spinVelYaw = inside * (6.4 + 1.6 * this._rand()); // about half way round, the tail going out
       c.vLat = -inside * 2.2;
     } else {
-      c.slipT = kind === SLIP_WIDE ? 1.7 : 1.2;
+      c.slipT = c.carModel === 1 ? .72 : kind === SLIP_WIDE ? 1.7 : 1.2;
     }
     return kind;
   }
@@ -4878,6 +4942,13 @@ export class AIRaceManager {
   _wantsToDefend(c, env, effDef, braking) {
     const obs = this._obsScratch;
     if (c.defendUsedOnStraight || c.defendTimer > 0 || env.lap1 || braking || c.damage > 0.35 || c.shy > 0 || c.atkOn) return false;
+    if (c.craft && obs.hunterIdx >= 0 && !this.wet) {
+      if (obs.sideBlockedL || obs.sideBlockedR || Math.abs(env.kappa) > .004 || !env.turn || effDef < c.craft.defend) return false;
+      if (c.carModel === 1 && (obs.minGapAheadSec < .8 || c.draftLevel > .1 || this.totalLaps - c.lap > 1)) return false;
+      const gt = c.carModel >= 2;
+      return env.toCorner > (gt ? 115 : 80) && env.toCorner < (gt ? 180 : 65) + 235 * effDef &&
+        obs.hunterDs > 8 && obs.hunterDs < 10 + c.v * (gt ? .5 : .35) * effDef && obs.hunterV - c.v > (gt ? .6 : 1.2);
+    }
     if (effDef < 0.36 || obs.sideBlockedL || obs.sideBlockedR || Math.abs(env.kappa) > 0.006) return false;
     if (env.toCorner < 60 || env.toCorner > 60 + 260 * effDef || !env.turn) return false;
     return obs.hunterDs > 7 && obs.hunterDs < 9 + c.v * 0.42 * effDef && obs.hunterV - c.v > 0.7;
@@ -4925,6 +4996,9 @@ export class AIRaceManager {
   }
 
   _rivalHit(c, i, approach, nx, nz) {
+    // A light door rub has already moved the car by its actual impulse.
+    // Keep racing unless this was a nose-to-tail hit or a stronger shove.
+    if (c.craft && approach < 1.8 && Math.abs(nx * Math.sin(c.yaw) + nz * Math.cos(c.yaw)) < .45) return;
     c.incidentCaution = Math.max(c.incidentCaution, 0.25);
     c.atkOn = false;
     if (approach < 4.6) return;

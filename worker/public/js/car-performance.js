@@ -17,7 +17,7 @@ export function performanceOf(model = 0) {
   const read = key => (speed, wet = false) => at((wet ? data.wet : data.dry)[key], speed);
   return limits[model] = Object.freeze({
     CAR: Object.freeze({ ...spec, gears: spec.ratios, redlineRpm: spec.limit, topSpeed: data.topSpeed,
-      massKg: data.massKg, wheelbase: data.wheelbase, halfWidth: data.halfWidth, halfLength: data.halfLength,
+      massKg: data.massKg, wheelbase: data.wheelbase, halfTrack: data.halfTrack, halfWidth: data.halfWidth, halfLength: data.halfLength,
       ride: data.ride, holdRpm: data.holdRpm, drag: data.drag / data.massKg, steeringLockDeg: 30 }),
     accelAt: read("accel"), coastAt: speed => at(data.coast, speed), brakingAt: read("braking"),
     brakePedalAt: read("pedal"), lateralAt: read("lateral"), steeringAt: read("steering"),

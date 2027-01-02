@@ -312,7 +312,7 @@ function dimensions(spec) {
   const ratios = block.match(/\.gear_ratios\s*=\s*\{([^}]+)\}/)[1].split(",").map(parseFloat);
   if (field("gears") !== spec.gears || spec.ratios.some((v, i) => v !== ratios[i + 1]) || field("wheel_radius") !== spec.wheelRadius)
     throw new Error("Update the transmission in car-classes.js for " + spec.id);
-  return { massKg: field("mass"), drag: field("drag_coef"), wheelbase: 2 * field("wheelbase_half"),
+  return { massKg: field("mass"), drag: field("drag_coef"), wheelbase: 2 * field("wheelbase_half"), halfTrack: field("track_half"),
     ride: +((field("ride_front") + field("ride_rear")) / 2 - field("hardpoint_y")).toFixed(6),
     holdRpm: Math.round(field("clutch_hold_omega") * 30 / Math.PI),
     halfWidth: field("half_extent_x"), halfLength: field("half_extent_z") };

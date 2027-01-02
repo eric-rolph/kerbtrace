@@ -103,7 +103,8 @@ export function rivalGear(c) {
   const rpm = c.v / SPEC.wheelRadius * 30 / Math.PI;
   const ratios = SPEC.gears;
   let g = c.carModel ? clamp(c.gear - 1, 0, ratios.length - 1) : c.gear - 1;
-  while (g + 1 < ratios.length && rpm * ratios[g] >= SPEC.shiftUpRpm) ++g;
+  const up = SPEC.shiftUpRpm * (c.shortShift ?? 1);
+  while (!(c.shiftMiss > 0) && g + 1 < ratios.length && rpm * ratios[g] >= up) ++g;
   while (g > 0 && rpm * ratios[g] < SPEC.shiftDownRpm && rpm * ratios[g - 1] < SPEC.shiftUpRpm) --g;
   c.gear = g + 1;
   const launching = c.driveline && c.launchAge > 0 && c.launchAge < 4 && g === 0;
