@@ -42,6 +42,21 @@ export function furniture(T, mesh) {
   box(.08, .96, .34, .46, .10, .395, 0x345474);
   box(.08, 1.318, .564, .46, .75, .09, 0x345474);
   box(.08, 1.743, .569, .295, .193, .095, 0x253e5a);
+  // A fixed rail on the cabinet lets the attendant brace against
+  // the arriving load without leaning on the patient or the moving cot.
+  const pole = new T.CylinderGeometry(.016, .016, .38, 12);
+  const shaft = pole.attributes.position;
+  tint.setHex(0xe5ac37);
+  for (const i of pole.index.array) {
+    xyz.push(.354 + shaft.getX(i), 1.27 + shaft.getY(i), -.176 + shaft.getZ(i));
+    rgb.push(tint.r, tint.g, tint.b);
+  }
+  pole.dispose();
+  for (const y of [1.092, 1.448]) {
+    box(.438, y, -.176, .175, .028, .031, 0x707776);
+    box(.516, y, -.176, .017, .069, .065, 0x343d43);
+    box(.354, y, -.176, .037, .036, .037, 0x31393d);
+  }
   g.dispose();
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
@@ -66,7 +81,7 @@ rest[BOB] = 1.145 - .64 - BODY.HIP_H - Math.cos(rest[HA]) *
 function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
 
 // The rear attendant sits facing the doors. Brace the right hand on
-// the knee, take the near end of the rail as the transfer locks in,
+// the cabinet, take the near end of the rail as the transfer locks in,
 // then look up at the outside crew before turning back to the patient.
 // All targets are in the sprung body frame, so bank cancels out.
 export function receive(P, v, time, seed) {
@@ -76,22 +91,25 @@ export function receive(P, v, time, seed) {
   const reach = ease((t - 3.76) / 2.28) * (1 - ease((t - 7.36) / 1.28));
   const lookUp = ease((t - 7.84) / .87) * (1 - ease((t - 9.61) / .88));
   const nod = ease((t - 8.78) / .31) * (1 - ease((t - 9.09) / .39));
-  const ready = ease((t - 2.76) / 1.73) * (1 - ease((t - 8.45) / 2));
-  P[SB] = -.075 + .16 * watch + .97 * reach + .007 * Math.sin(1.9 * time + seed);
-  P[SY] = .095 * watch - .155 * reach;
-  P[HP] = .255 + .13 * watch - .49 * reach - .35 * lookUp + .23 * nod + .04 * Math.sin(1.5 * time + seed);
-  P[HY] = .23 + .13 * Math.sin(time * .71 + seed) - .17 * reach - .24 * lookUp;
+  const check = ease((t - 7.31) / .41) * (1 - ease((t - 7.87) / .72));
+  const attend = ease((t - 9.13) / 1.41) * (1 - ease((t - 13.04) / 2.17));
+  const ready = ease((t - 2.76) / 1.73) * (1 - ease((t - 9.45) / 1.87));
+  P[SB] = -.075 + .16 * watch + .97 * reach + .18 * check + .53 * attend + .007 * Math.sin(1.9 * time + seed);
+  P[SY] = .095 * watch - .155 * reach + .26 * attend;
+  P[HP] = .255 + .13 * watch - .49 * reach - .35 * lookUp + .23 * nod + .14 * attend + .04 * Math.sin(1.5 * time + seed);
+  P[HY] = .23 + .13 * Math.sin(time * .71 + seed) - .17 * reach - .24 * lookUp + .08 * attend;
   if (ready > 0) {
     const k = h.a.scale;
     // Stop short of the incoming bar until it comes within reach.
     const z = Math.max(-.47, b.along + 1.25 * k);
-    armTo(P, 1, .08, .64, chairZ, Math.PI, 1, -.216 + .27 * k, 1.071 + .26 * (1 - reach), z, 1.12, true);
-    armTo(P, -1, .08, .64, chairZ, Math.PI, 1, .215, 1.194, .005, .69, true);
+    armTo(P, 1, .08, .64, chairZ, Math.PI, 1, -.216 + .27 * k - .125 * attend,
+      1.071 + .26 * (1 - reach) - .026 * check, z + .15 * attend, 1.12 - .62 * attend, true);
+    armTo(P, -1, .08, .64, chairZ, Math.PI, 1, .38, 1.27, -.15, -.43, true);
     for (let j = CH.LR; j <= CH.RE; j++) P[j] = rest[j] + (P[j] - rest[j]) * ready;
     P[CH.LT] = rest[CH.LT] + (P[CH.LT] - rest[CH.LT]) * ready;
     P[CH.RT] = rest[CH.RT] + (P[CH.RT] - rest[CH.RT]) * ready;
   }
-  return t > 6.21 && t < 7.47;
+  return t > 6.12 && b.along + 1.25 * h.a.scale > -.48 && t < 7.47;
 }
 
 export class AmbulanceCrew {
@@ -100,6 +118,7 @@ export class AmbulanceCrew {
     this.cab = new RescueRiders(crowd, count);
     this.attendant = new Int16Array(count).fill(-1);
     this.frames = new Float64Array(24);
+    this.focus = new Float64Array(3);
     this.pose = new Float64Array(rest.length);
   }
 
@@ -140,6 +159,15 @@ export class AmbulanceCrew {
       f[21+j] = e[12+j] + .64 * e[4+j];
     }
     const hold = receive(P, v, time, seed);
-    F.pose(row, f, 0, 12, P, hold ? HANDS.GRIP : HANDS.LOOSE, HANDS.LOOSE, .11, .11, dt);
+    const h = v.owner, t = h?.boarding ? h.t : 0;
+    const brace = t > 4.45 && t < 9.38;
+    let target = null;
+    if (h?.a?.posed && (t > 6 && t < 7.8 || t > 9.48)) {
+      target = this.focus;
+      for (let j = 0; j < 3; j++) target[j] = h.a.fr[45 + j];
+    }
+    F.pose(row, f, 0, 12, P, hold ? HANDS.GRIP : HANDS.LOOSE, brace ? HANDS.GRIP : HANDS.LOOSE,
+      .11, .11, dt, null, -1, false, target, false);
+    if (t > 8.59 && t < 9.16 || t > 10.62 && t < 12.45) F.talk(row);
   }
 }

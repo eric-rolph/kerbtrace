@@ -672,6 +672,7 @@ class Actor {
     this.shown = true;        // castDraw
     this.balance = false;      // stabilize head roll only when free of the load
     this.fixation = null;      // exact gaze specified by the medical rig
+    this.lids = 0;
     this.sight = new Float64Array(3); this.tracking = false; // world point resolved with the animated head
     this.taken = 0;           // 1 hurt, 2 helping: casualties.js moves them, nobody else gives them orders
     this.spin = 0;            // turned about their own length while lying: 0 on the back, pi on the face
@@ -1524,6 +1525,11 @@ if (aAux.y > 5.5) vColor.xyz = color;
 // The fine mesh has rails but no crossbars. Keep the same two end tubes
 // through every level of detail, including the hand-over-hand turn.
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5 && !(aAux.x == ${T_ENDS}.0 && iKit.x == ${T_STRETCHER}.0)) transformed = vec3(0.0);
+else if (aAux.x == ${T_COVER}.0 || aAux.x == ${T_BELTS}.0) {
+  // The belt and the blanket underneath it rise together at the chest.
+  float chest = smoothstep(.74, 1.19, -transformed.z) * (1.0 - smoothstep(1.29, 1.52, -transformed.z));
+  transformed.y += iKit.w * chest * (1.0 - smoothstep(.15, .34, abs(transformed.x)));
+}
 else if (aAux.y > 8.5) {
   // Hinge each outer leaf at its own upright. The centre and both
   // handles stay rigid. A folded panel is lifted clear of the ground.
@@ -3260,6 +3266,7 @@ export class CrowdLife {
   _giveBack(a, now = false) {
     if (!a.active || !a.taken) return;
     a.fixation = null;
+    a.lids = 0;
     a.taken = 0; a.own = false; a.spin = 0; a.moving = false;
     this._handProp(a, null, true); this._handProp(a, null, false);
     if (now) { this._freeActor(a); return; }
@@ -4612,6 +4619,7 @@ export class CrowdLife {
     if (!a) return;
     // A reset can interrupt care between two poses. Don't keep a hand
     // grip, a phone call or another person's companions in the pool.
+    a.lids = 0;
     a.railGrip = a.hands = a.returnTo = null;
     a.loadingSteps = false;
     forgetContact(a);
@@ -8609,7 +8617,7 @@ export class CrowdLife {
       a.simple = false; a.figT = this._time;
       this._simple(a, false);
     }
-    F.pose(a.fig, a.fr, F_PELV, F_ROOT, a.fin, a.leftHand, a.rightHand, (a.tgt[HY] - a.fin[HY]) * 1.6, (a.fin[HP] - a.tgt[HP]) * 1.6, clamp(this._time - a.figT, 0, 0.5), a.tread.leg, F_BASE, true, a.fixation ?? (a.tracking ? a.sight : null), a.tracking || !!(a.fixation && a.balance));
+    F.pose(a.fig, a.fr, F_PELV, F_ROOT, a.fin, a.leftHand, a.rightHand, (a.tgt[HY] - a.fin[HY]) * 1.6, (a.fin[HP] - a.tgt[HP]) * 1.6, clamp(this._time - a.figT, 0, 0.5), a.tread.leg, F_BASE, true, a.fixation ?? (a.tracking ? a.sight : null), a.tracking || !!(a.fixation && a.balance), a.lids);
     if (a.speaking) F.talk(a.fig);
     a.figT = this._time;
   }

@@ -828,6 +828,7 @@ export class Casualties {
     h.Q[RP] = rp;
     const s = Math.sin(h.yaw), c = Math.cos(h.yaw), H = hipHeight(h.Q) * a.scale, k = Math.sin(rp) * H;
     a.x = h.px - s * k; a.z = h.pz - c * k; a.yaw = h.yaw; a.faceYaw = h.yaw;
+    a.lids = h.state >= STILL || h.over ? ease(h.age / .23) : 0;
     if (h.stand < 0 && h.phase < LOAD) { const g = this.crowd._ground(a.x, a.z, h.y); h.y = Number.isFinite(g) ? g : h.y; }
     a.y = h.y; a.spin = lying > 0.02 || h.phase === FALL ? h.spin - h.roll * lying : 0; a.lift = h.phase === DRAW ? h.lift - Math.sin(h.pitch) * H : h.phase === SITS_UP ? h.lift + Math.cos(rp) * (hipHeight(SITS[h.region] || SITS[1]) * a.scale - H) : h.lift; // the seat stays on the ground while the back comes up
     a.moving = false; a.own = true; a.ownPose.set(h.Q); a.ownRate = 1e5;
@@ -1120,10 +1121,15 @@ export class Casualties {
   _stepKit(h, dt) {
     const C = this.crowd, a = h.a;
     const lying = h.phase === LIE || h.phase >= LOAD;
+    const rise = h.over || h.state >= DEAD || h.signs?.breathing === false ? 0 :
+      (.5 + .5 * Math.sin(h.age * (1.34 + h.u * .64) + 15 * h.u)) ** 1.45 * .012;
     if (h.cover !== h.coverTo) h.cover += clamp(h.coverTo - h.cover, -dt, dt / (h.over ? 3.2 : 1.8));
     if (h.kit >= 0) {
       if (!lying || h.cover <= 0.02) { C._placeKit(h.kit, 0, -500, 0, 0, 0, 0, 0.01, 0.01); }
-      else C._placeKit(h.kit, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.roll, ease(h.cover) * a.scale, a.scale);
+      else {
+        C._placeKit(h.kit, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.roll, ease(h.cover) * a.scale, a.scale);
+        C._setKit(C._props[h.kit], 0, 0, rise);
+      }
     }
     if (h.collar >= 0 && a.posed && !a.zeroed) C._placeKit(h.collar, a.fr[HEAD_AT] * 0.55 + a.fr[33] * 0.45, a.fr[HEAD_AT + 1] * 0.55 + a.fr[34] * 0.45 + 0.012, a.fr[HEAD_AT + 2] * 0.55 + a.fr[35] * 0.45, h.yaw, -HALF_PI + h.pitch, 0, a.scale, a.scale);
     if (h.bed >= 0) {
@@ -1133,6 +1139,7 @@ export class Casualties {
         C._placeKit(h.bed, a.x + s * d, h.y + up, a.z + c * d, h.yaw, h.pitch, h.phase === LOAD || h.post && h.phase === SLIDE ? h.roll : 0, k, k);
         if (h.belts < 0 && h.phase !== LOAD) h.belts = C._allocProp(this.kitKind, -1, 0, this.kits.BELTS); // drawn tight before they lift him
         if (h.belts >= 0) C._placeKit(h.belts, a.x, h.y + h.lift + 0.004, a.z, h.yaw, h.pitch, h.post && h.phase === SLIDE ? h.roll : 0, k, k * (h.phase === RAISE ? ease(0.05 + h.t / 0.45) : 1));
+        if (h.belts >= 0) C._setKit(C._props[h.belts], 0, 0, rise);
       } else if (B && B.on && B.phase === GO && B.a.posed) { // folded, under the arm
         const b = B.a, ss = Math.sin(b.yaw), cc = Math.cos(b.yaw);
         C._placeKit(h.bed, b.x - cc * 0.36 + ss * 0.55, b.y + 0.72, b.z + ss * 0.36 + cc * 0.55, b.yaw, 0, -1.35, 0.55, 0.9);
@@ -2015,7 +2022,26 @@ export class Casualties {
   _intoVan(h, dt) {
     const F = h.who[h.back ? MEDIC2 : BEARER], R = h.who[h.back ? BEARER : MEDIC2], D = h.who[MEDIC], v = h.post || h.drv?.van, k = h.a.scale;
     if (!F || !R || !v) { this._finish(h); return; }
-    h.P.set(STRAIGHT); this._blend(h, dt, 3);
+    h.P.set(STRAIGHT);
+    if (h.post && h.state < STILL && !h.over) {
+      // Follow the medic changing sides, then look back up as the
+      // attendant takes the rail. Leave an unresponsive person still.
+      const glance = ease((h.t - 1.3) / .94) * (1 - ease((h.t - 3.46) / 1.12));
+      const inside = ease((h.t - 6.63) / 1.15);
+      h.P[HY] = (h.back ? -1 : 1) * (.24 * h.boarding.near * glance + .11 * inside);
+      h.P[HP] -= .12 * (h.back ? 1 : -1) * inside;
+      if (F.a.posed && glance > .1) {
+        const look = h.lookAt ??= new Float64Array(3);
+        for (let i = 0; i < 3; i++) look[i] = F.a.fr[HEAD_AT + i];
+        h.a.fixation = look;
+      } else if (inside > .1) {
+        const look = h.lookAt ??= new Float64Array(3);
+        const e = v.skin.origin.elements;
+        for (let i = 0; i < 3; i++) look[i] = e[12+i] + .08 * e[i] + 1.80 * e[4+i] + .24 * e[8+i];
+        h.a.fixation = look;
+      } else h.a.fixation = null;
+    }
+    this._blend(h, dt, 3);
     if (h.post) {
       board(this, h, F, R, D, hipHeight(h.Q), CARRYING, LEADS, dt);
       // Keep the patient and rails visible through the doors until

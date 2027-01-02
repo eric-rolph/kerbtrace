@@ -401,7 +401,7 @@ export class Gait {
       const side = g * (c * px - n * pz) / s, fore = (n * px + c * pz) / s;
       const old = this.W[j] - yaw, angle = wd - yaw;
       const reach = g * Math.sin(old), toe = g * Math.sin(angle);
-      const need = .114 + Math.max(HEEL * reach, TOE * reach) - Math.min(HEEL * toe, TOE * toe);
+      const need = .128 + Math.max(HEEL * reach, TOE * reach) - Math.min(HEEL * toe, TOE * toe);
       const pass = smooth(.14, .24, side) * (1 - smooth(-.19, -.06, fore));
       const overlap = 1 - smooth(.18, .34, Math.abs(fore - oz / s));
       const wide = Math.max(g * ox, Math.min(.29, side + need) * s);

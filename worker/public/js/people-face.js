@@ -207,6 +207,12 @@ const DRINK = 51, SIT_CHEER = 70, TALK = 73;
 
 export function faceCue(a, prop, pose, at) {
   pose[at + 3] = pose[at + 7] = 0;
+  // A patient has an assigned body pose. Keep the lids under the
+  // same control even while the actor is being carried or treated.
+  if (a.taken === 1 && a.lids > 0) {
+    pose[at + 7] = a.lids;
+    return;
+  }
   const reacting = a.react && (!a.busy || a.act === LEAN);
   const act = reacting ? a.react : a.act, s = a.seed;
   // A scheduled startle has its own elapsed time, even if the person

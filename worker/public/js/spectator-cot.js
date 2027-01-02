@@ -5,7 +5,7 @@
 
 const TIRE = 0x242830, RIM = 0xafbbbd, SLEEVE = 0xf1a128;
 const JOINT = 0x444954, POST = 0x9daab1, LEVER = 0xcc3522;
-const R = .054, TUBES = 44;
+const R = .054, TUBES = 60;
 const LIP = -2.745, FRONT = .965, MIDDLE = .065, TRAVEL = .265;
 
 function ease(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
@@ -46,6 +46,18 @@ export class CotFrames {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.name = "Folding transfer frames";
     C._root.add(mesh);
+    // Sun shadows are much coarser than the tyre. Seat the contact
+    // patch against the actual grade, fading to transparent at the edge.
+    const patch = new T.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
+    const color = new Float32Array(patch.attributes.position.count * 4);
+    color[3] = .59;
+    patch.setAttribute("color", new T.BufferAttribute(color, 4));
+    const shade = this.shade = new T.InstancedMesh(patch,
+      new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), count * 4);
+    shade.frustumCulled = shade.visible = false;
+    shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    shade.name = "Cot tyre contacts";
+    C._root.add(shade);
     this.pos = new T.Vector3();
     this.dir = new T.Vector3();
     this.axis = new T.Vector3(0, 1, 0);
@@ -55,7 +67,7 @@ export class CotFrames {
     this.color = new T.Color();
     this.ground = (x, z, y) => C._ground(x, z, y);
     this.p = Array.from({ length: 8 }, () => new T.Vector3());
-    this.n = this.painted = 0;
+    this.contacts = this.n = this.painted = 0;
   }
 
   // Instance all axles, struts and wheels in one draw for the scene.
@@ -81,6 +93,14 @@ export class CotFrames {
     return this.p[i].set(x, y, this.sign * z - .92).applyMatrix4(this.bed);
   }
 
+  _shadow(x, y, z) {
+    const r = .083;
+    const sx = .5 * (this.ground(x + r, z, y) - this.ground(x - r, z, y));
+    const sz = .5 * (this.ground(x, z + r, y) - this.ground(x, z - r, y));
+    this.mat.set(r, 0, 0, x, sx, 1, sz, y + .009, 0, 0, r, z, 0, 0, 0, 1);
+    this.shade.setMatrixAt(this.contacts++, this.mat);
+  }
+
   _end(leading, fold) {
     const top = leading ? .685 : -.365, base = leading ? .435 : -.615;
     const roller = leading ? FRONT : MIDDLE;
@@ -93,6 +113,7 @@ export class CotFrames {
         const ground = this.ground(wheel.x, wheel.z, wheel.y - .8);
         const height = Math.min(wheel.y, ground + R);
         wheel.y += (height - wheel.y) * (1 - fold);
+        if (Math.abs(wheel.y - ground - R) < .014) this._shadow(wheel.x, ground, wheel.z);
       }
       const mid = this.p[3].lerpVectors(pivot, wheel, .59);
       this._tube(pivot, mid, .026, SLEEVE);
@@ -101,17 +122,24 @@ export class CotFrames {
       this._axle(wheel, R, .037, TIRE);
       this._axle(wheel, .033, .041, RIM);
       this._axle(wheel, .012, .053, JOINT);
-      const latch = this.p[3].lerpVectors(pivot, wheel, .20);
+      const latch = this.p[5].lerpVectors(pivot, wheel, .20);
       this._axle(latch, .024, .055, LEVER);
       const small = this._at(4, .163 * side, -.089, roller);
       this._tube(this._at(5, .163 * side, -.022, roller), small, .014, POST);
       this._axle(small, .034, .05, TIRE);
       this._axle(small, .021, .055, RIM);
+      // A telescopic diagonal takes the side load at the leg collar.
+      const topPin = this._at(4, x, -.05, top - .55);
+      const piston = this.p[5].lerpVectors(topPin, mid, .56);
+      this._tube(topPin, piston, .021, JOINT);
+      this._tube(piston, mid, .014, RIM);
+      this._axle(topPin, .026, .058, SLEEVE);
+      this._axle(mid, .029, .060, JOINT);
     }
     this._tube(this.p[1], this.p[2], .011, JOINT);
   }
 
-  begin() { this.n = 0; }
+  begin() { this.n = this.contacts = 0; }
 
   add(arr, offset, sign, height, boarding) {
     this.bed.fromArray(arr, offset);
@@ -124,6 +152,9 @@ export class CotFrames {
   }
 
   finish() {
+    this.shade.count = this.contacts;
+    this.shade.visible = this.contacts > 0;
+    if (this.contacts) this.shade.instanceMatrix.needsUpdate = true;
     const m = this.mesh;
     m.count = this.n;
     m.visible = this.n > 0;
@@ -135,7 +166,8 @@ export class CotFrames {
   }
 
   dispose() {
-    const m = this.mesh;
-    m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); m.dispose();
+    for (const m of [this.mesh, this.shade]) {
+      m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); m.dispose();
+    }
   }
 }

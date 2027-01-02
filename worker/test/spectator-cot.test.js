@@ -30,9 +30,17 @@ describe("transfer from the folding frame to the deck", () => {
       wheels++;
     }
     expect(wheels).toBe(8);
+    expect(frames.shade.count).toBe(8);
+    expect(frames.shade.visible).toBe(true);
+    for (let i = 0; i < 8; i++) {
+      frames.shade.getMatrixAt(i, p);
+      v.setFromMatrixPosition(p);
+      expect(v.y - ground(v.x, v.z)).toBeCloseTo(.009, 5);
+    }
     expect(m.count).toBe(m.instanceMatrix.count);
     frames.begin(); frames.finish();
     expect(m.visible).toBe(false);
+    expect(frames.shade.visible).toBe(false);
     expect(m.count).toBe(0);
     frames.dispose();
     expect(scene.children).toHaveLength(0);
@@ -70,6 +78,7 @@ describe("transfer from the folding frame to the deck", () => {
         }
       }
       expect(last).toBeCloseTo(-1.6, 5);
+      expect(frames.shade.count).toBe(0);
     }
     expect({ floating, hits, backtrack, simultaneous }).toEqual({ floating: 0, hits: 0, backtrack: 0, simultaneous: 0 });
     expect(fastest).toBeLessThan(2.8);

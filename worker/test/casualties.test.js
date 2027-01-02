@@ -712,7 +712,7 @@ describe("public transport after triage", () => {
     const lodged = new Set(), loaded = new Set(), left = new Set();
     const held = new Set(), orientations = new Set();
     const closes = [0, 0];
-    let hinge = 0, stale = 0, boots = 1, checked = 0;
+    let hinge = 0, stale = 0, boots = 1, checked = 0, high = 0, low = 1;
     const carrier = new Person();
     const pt = new THREE.Vector3(), handle = new THREE.Vector3();
     let worst = 0, drift = 0, progress = 0, unsafe = 0;
@@ -729,6 +729,14 @@ describe("public transport after triage", () => {
         const h = v.owner;
         if (h?.phase === K.SLIDE) {
           orientations.add(h.back);
+          if (h.a.lids !== (h.state >= STATE.STILL ? 1 : 0)) unsafe++;
+          if (h.kit >= 0 && h.belts >= 0) {
+            const height = id => R.cl._propKit[C.kitKind].array[R.cl._props[id].idx * 4 + 3];
+            const chest = height(h.kit);
+            if (height(h.belts) !== chest || !h.signs.breathing && chest !== 0) unsafe++;
+            high = Math.max(chest, high);
+            low = Math.min(chest, low);
+          }
           if (!h.a.active || h.bed < 0 || !h.boarding.secured && v.door < 1) unsafe++;
           if (h.t >= 6.5) {
             // Recover the stretcher centre from the visible prop and
@@ -787,6 +795,8 @@ describe("public transport after triage", () => {
     expect(unsafe).toBe(0);
     expect(orientations.size).toBe(2);
     expect(checked).toBeGreaterThan(500);
+    expect(low).toBeLessThan(.001);
+    expect(high).toBeGreaterThan(.011);
     expect(boots).toBeGreaterThan(0);
     expect(progress).toBeGreaterThan(20);
     expect(stale).toBe(0);
@@ -802,7 +812,7 @@ describe("public transport after triage", () => {
     R.cl.reset();
     expect(C.posts).toBeNull();
     expect(meshes.every(m => !m.parent)).toBe(true);
-    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps)).toBe(false);
+    expect(R.cl._actors.some(a => a.railGrip || a.loadingSteps || a.lids)).toBe(false);
   });
 });
 

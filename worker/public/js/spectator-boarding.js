@@ -134,7 +134,11 @@ function closeLeaf(d, h, w, side, first, carrying, dt) {
   // the outside boot on the old heading as the other steps across.
   const aligned = ease((t - corner) / 1.27);
   if (!b.secured) {
-    const out = first ? .93 + .95 * ease((t - .41) / 1.43) : -.095 + 1.995 * ease(t / 2.62);
+    // The rear carrier starts at the actual handle. The table is off
+    // centre and the vehicle can be banked to either side. A fixed
+    // starting point can pull a trailing boot across its partner.
+    if (!first) b.exitX ??= side * ((a.x - v.x) * v.c - (a.z - v.z) * v.s);
+    const out = first ? 1.003 + .877 * ease((t - .41) / 1.43) : b.exitX + (1.90 - b.exitX) * ease(t / 2.62);
     const retreat = first ? -3.57 - .79 * ease((t + .08) / .9) : -3.47 - .89 * ease((t + .05) / 1.47);
     x = out + aligned * (x - out);
     z = retreat + aligned * (z - retreat);
@@ -209,7 +213,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
   const x = centreX * v.c - centreZ * v.s, z = centreZ * v.c + centreX * v.s;
   const atBed = x + Math.sin(h.yaw - v.yaw) * flip * 1.20 * k;
   const guide = atBed + near * (.27 * k + (.36 + .125 * clear + .022 * ease((t - 1.72) / .6) - .026 * (1 - ease((pivot - .57) / .4))) * front.a.scale);
-  if (t <= 5.05) place(d, front, v, guide + near * .05 * clear, sideZ,
+  if (t <= 5.05) place(d, front, v, guide + near * (.05 * clear + .073 * ease((t - 4.38) / .65)), sideZ,
     v.yaw - near * ((Math.PI / 2 + .44 * (1 - ease((pivot - .53) / .52))) * step + 3.28 * ease((t - 4.54) / 1.53)), t < 1.50 ? .585 : .98, dt);
   if (t <= 6.16) place(d, rear, v, x - .42 * near * away, Math.min(z - 1.22 * k - (.18 + .155 * ease(t / 1.2)) * rear.a.scale, -half - .36 - 1.65 * away),
     h.yaw + (h.back ? Math.PI : 0), 1.55, dt);
@@ -249,7 +253,7 @@ export function board(d, h, front, rear, doctor, hip, carrying, leads, dt) {
         const lat = (inside ? side + (near - side) * sweep : near) + .107 * near * ease((t - 1.24) / .64);
         const load = inside ? 1 : (1 - ease(pivot / .19)) + ease((pivot - .72) / .48);
         const alongRail = ease((pivot - .72) / .48);
-        const end = inside ? 1.20 - .087 * ease(pivot / .185) : 1.20;
+        const end = inside ? 1.20 - .076 * ease(pivot / .185) : 1.20;
         rail(w, h, side, flip * (end * k + (along - end * k) * alongRail), flip * lat, weight * load, .76 - .73 * ease(t / .35) * (1 - ease((pivot - .33) / .28)));
       } else rail(w, h, side, -1.22 * flip * k, flip * side, weight);
     }

@@ -83,12 +83,23 @@ describe("public ambulance crew and identity", () => {
     const v = { owner: h, door: 1 };
     const seat = { x: .08, y: .64, z: .366, yaw: Math.PI, scale: 1 };
     let frames = 0, gap = Infinity, miss = 0, low = Infinity, high = -Infinity;
+    let palm = 0, fingers = 0;
     for (let j = 0; j <= 660; j++) {
       h.t = j / 60;
       const takes = receive(P, v, h.t, .28);
       bodyCapsules(P, seat.x, seat.y, seat.z, seat.yaw, 1, body);
       for (let i = 7 * 7; i < 10 * 7; i += 7)
         gap = Math.min(gap, .52 - Math.max(body[i], body[i+3]) - body[i+6]);
+      if (h.t >= 4.5 && h.t <= 8) {
+        gloveContacts(seat, P, -1, HANDS.GRIP, hand);
+        // The cabinet handle runs vertically through the curled fingers.
+        for (const k of [0, 3, 6]) {
+          const d = Math.hypot(hand[k] - .354, hand[k+2] + .176,
+            Math.max(0, Math.abs(hand[k+1] - 1.27) - .16));
+          if (k) fingers = Math.max(fingers, d);
+          else palm = Math.max(palm, d);
+        }
+      }
       if (takes && h.t >= 6.5) {
         gloveContacts(seat, P, 1, HANDS.GRIP, hand);
         // The palm pad should meet the 18 mm tube. Along the tube
@@ -104,6 +115,8 @@ describe("public ambulance crew and identity", () => {
     expect(gap).toBeGreaterThan(.03);
     expect(miss).toBeLessThan(.032);
     expect(high - low).toBeGreaterThan(.19);
+    expect(palm).toBeLessThan(.025);
+    expect(fingers).toBeLessThan(.024);
   });
 
   it("matches the cab, roof and both plates without altering the circuit ambulance", () => {
