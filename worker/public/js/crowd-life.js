@@ -69,6 +69,7 @@ const WALK_RAMP = .38, VERGE_PIVOT = .5; // seconds
 const WAVE_WIDTH = 4.0;  // Mexican-wave crest half-width [m]; keep equal to uCrowdWave.w in ambience.js
 
 // Pose channels (radians unless noted)
+const SWAY = new Float32Array(32);
 const SB = 0, SR = 1, SY = 2, HP = 3, HY = 4, LR = 5, LA = 6, LE = 7, RR = 8, RA = 9, RE = 10;
 const HL = 11, KL = 12, HR = 13, KR = 14, BOB = 15, RP = 16, HA = 17, LT = 18, RT = 19;
 const ARMS = [LR, LA, LE, LT, RR, RA, RE, RT]; // in the order of human-gait.js
@@ -9701,7 +9702,16 @@ export class CrowdLife {
       if (act === A_KNEEL_WORK) { osc[RE] *= 0.4; osc[LE] *= 0.4; osc[RR] *= 0.4; osc[SY] = 0; } else if (act === A_IDLE) osc[SR] = 0;
       // Where there is little room the arms keep still, but nobody stops breathing, shifting his weight and holding his head up
       const kind = low ? "kneel" : tg[SB] > 0.55 ? "lift" : tg[SB] > 0.28 ? "lean" : "wait", quiet = 1 - G.walk;
+      SWAY.set(osc);
       sway(osc, kind, t, s % 1, (low ? 0.8 : kind === "wait" ? 1.25 : 1) * quiet * (1 - 0.45 * a.calm), (plain ? a.propR >= 0 ? 0.25 : 0.7 : 0) * (1 - a.calm));
+      // From one recording to the other on the way down or up: it goes over in a moment, else the hands would jump by a hand's breadth
+      const W = a.sways ??= { kind: "", at: 0, was: new Float32Array(NPOSE), off: new Float32Array(NPOSE) }, known = W.kind && !a.zeroed && Math.abs(a.time - W.at) < 0.3, fade = Math.exp(-dt / 0.14);
+      for (let c = 0; c < NPOSE; c++) {
+        const own = osc[c] - SWAY[c];
+        W.off[c] = known ? (W.kind === kind ? W.off[c] : W.was[c] - own) * fade : 0;
+        osc[c] += W.off[c]; W.was[c] = own + W.off[c];
+      }
+      W.kind = kind; W.at = a.time;
     }
 
     else if (programme) sway(osc, "wait", t, s % 1, .23, .12);
