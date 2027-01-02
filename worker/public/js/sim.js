@@ -133,6 +133,8 @@ export class Sim {
     this._trackCap = 0;
     this._colliderPtr = 0;
     this._colliderCap = 0;
+    /** The other cars on this road (addCars), car 1 first. */
+    this.cars = [];
   }
 
   static _blankImpact() {
@@ -180,6 +182,7 @@ export class Sim {
     if (trackBytes.length > 0) {
       new Uint8Array(this.e.memory.buffer, this._trackPtr, trackBytes.length).set(trackBytes);
     }
+    this.cars = []; // the kernel takes them apart with the old circuit
     if (this.e.sim_load_track(this._trackPtr, trackBytes.length) !== 0) throw new Error("track load failed");
     useCar(carYear(this.features())); // rivals, guide lap and driving help reckon with the car of this circuit
     if (wet && !this.e.sim_set_wetness) throw new Error("Wet sessions require the latest practice physics");
@@ -189,6 +192,29 @@ export class Sim {
     if (wet && this.features() & 128) this.setCompound(1);
     this.e.sim_reset();
   }
+
+  /** Puts `n` more cars on the road of this one, 0 to 23, and returns them (docs/SEVERAL-CARS.md). Each is a SimCar with
+   *  its own state, controls, tyres and damage, fresh as after a load: then give it its place, tyres and setup. Earlier
+   *  ones are gone, also after loadTrack(). Null when the kernel knows only one car. For local races only. */
+  addCars(n) {
+    if (!this.e.sim_cars_create) return null;
+    if (!(Number.isInteger(n) && n >= 0) || this.e.sim_cars_create(n + 1) !== n + 1) {
+      this.cars = [];
+      throw new Error(`${n} more cars refused`);
+    }
+    if (n) this._carInputs ||= this.e.sim_alloc(8 * 23);
+    return this.cars = Array.from({ length: n }, (_, i) => new SimCar(this, i + 1));
+  }
+
+  /** One tick for all of them with what their drive() asked for last. Call it before step(), which moves the road on by
+   *  a tick. Returns their STATUS bits together; each car has its own in status(). */
+  stepCars() { return this.cars.length ? this.e.sim_cars_step(this._carInputs, this.cars.length) >>> 0 : 0; }
+
+  /** Whether the other cars leave rubber, marbles and tracks in the water for everybody. Off after addCars(). */
+  carsMarkRoad(on) { this.e.sim_cars_mark_road?.(on ? 1 : 0); }
+
+  /** The state hash of this car without the road it shares with others. */
+  carHash() { return (BigInt(this.e.sim_car_hash_hi() >>> 0) << 32n) | BigInt(this.e.sim_car_hash_lo() >>> 0); }
 
   reset() { this.e.sim_reset(); }
 
@@ -555,7 +581,7 @@ export class Sim {
     const buffer = this.e.memory.buffer;
     const ptr = this.e.sim_moved_ptr();
     if (this._movedView?.buffer !== buffer || this._movedView.byteOffset !== ptr) {
-      this._movedView = new DataView(buffer, ptr, MAX_WORLD_COLLIDERS * MOVED_STRIDE);
+      this._movedView = new DataView(buffer, ptr); // as long as the list is, which differs from car to car
     }
     const dv = this._movedView;
     const pool = this._movedPool;
@@ -642,6 +668,58 @@ export class Sim {
   setPitSurface(onPitAsphalt) {
     if (this.e.sim_set_pit_surface) this.e.sim_set_pit_surface(onPitAsphalt ? 1 : 0);
   }
+}
+
+// Calls that mean the same whichever car is selected.
+const NO_CAR = new Set(["sim_alloc", "sim_abi_version", "sim_features", "sim_cars", "sim_cars_step", "sim_car_status", "sim_cars_mark_road"]);
+
+/** The kernel's calls for one car: each selects it, asks, and selects the player's again. */
+function callsOf(e, car) {
+  const calls = { memory: e.memory };
+  for (const [name, call] of Object.entries(e)) {
+    if (typeof call !== "function" || !name.startsWith("sim_")) continue;
+    calls[name] = NO_CAR.has(name) ? call : (a, b, c, d, f, g, h, i, j) => {
+      e.sim_select_car(car);
+      const answer = call(a, b, c, d, f, g, h, i, j);
+      e.sim_select_car(0);
+      return answer;
+    };
+  }
+  return calls;
+}
+
+/** Another car on the road of a Sim (Sim.addCars). Everything a Sim can be asked or told about its car works here for
+ *  this one: state(), gear(), tireTemp(), setGridPose(), setCompound(), setDraftFactor(), applyCarContact(), reset() ...
+ *  Circuit, objects and weather belong to the road and are set on the Sim alone. */
+export class SimCar extends Sim {
+  constructor(sim, number) {
+    super(callsOf(sim.e, number));
+    this.number = number;
+    this.wet = sim.wet;
+    this.wetness = sim.wetness;
+    this._inputsAt = sim._carInputs + 8 * (number - 1);
+    this._inputView = null;
+    this.drive(0, 0, 0, 0);
+  }
+
+  /** What the driver does from the next stepCars() on, until told otherwise. Units as in step(). */
+  drive(steer, throttle, brake, flags = 0) {
+    const buffer = this.e.memory.buffer;
+    if (this._inputView?.buffer !== buffer) this._inputView = new DataView(buffer, this._inputsAt, 8);
+    const to = this._inputView;
+    to.setInt16(0, Math.max(-32767, Math.min(32767, steer)), true);
+    to.setUint16(2, Math.max(0, Math.min(65535, throttle)), true);
+    to.setUint16(4, Math.max(0, Math.min(65535, brake)), true);
+    to.setUint16(6, flags, true);
+  }
+
+  /** STATUS bits of its last step. */
+  status() { return this.e.sim_car_status(this.number) >>> 0; }
+
+  loadTrack() { throw new Error("The circuit belongs to the player's Sim"); }
+  registerColliders() { throw new Error("The objects belong to the player's Sim"); }
+  addCars() { throw new Error("Only the player's Sim adds cars"); }
+  setWeather() { return false; }
 }
 
 const SPACING = 2.5; // metres between two centre line samples

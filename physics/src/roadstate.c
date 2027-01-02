@@ -104,6 +104,60 @@ static float sSessionFine( const struct RoadState* s, float off )
 	return s->dust * ( RS_DUST_ON_LINE + ( 1.0f - RS_DUST_ON_LINE ) * sRamp( 1.1f, 3.4f, off ) );
 }
 
+// The tyres of the car this struct belongs to, and a row as it meets it.
+static float ( *sTyres( const Road* r ) )[2]
+{
+	return r->car != NULL ? r->car->dirt : r->state->tyre;
+}
+
+static const RoadCell* sRow( const Road* r, uint32_t row )
+{
+	int32_t slot = road_car_holds( r, row );
+	return slot >= 0 ? r->car->cells[slot] : r->state->cells + (size_t)row * ROADSTATE_COLUMNS;
+}
+
+// A row to change. Only the shared one is marked as used: the sweep looks at
+// the rows of the other cars anyway.
+static RoadCell* sChange( const Road* r, uint32_t row )
+{
+	int32_t slot = road_car_take( r, row );
+	if ( slot >= 0 )
+	{
+		return r->car->cells[slot];
+	}
+	r->state->used[row] = 1u;
+	return r->state->cells + (size_t)row * ROADSTATE_COLUMNS;
+}
+
+int32_t road_car_take( const Road* r, uint32_t row )
+{
+	RoadCar* c = r->car;
+	if ( c == NULL || c->shares )
+	{
+		return -1;
+	}
+	uint32_t slot = road_car_slot( r, row );
+	if ( c->row[slot] != row + 1u )
+	{
+		c->row[slot] = row + 1u;
+		memcpy( c->cells[slot], r->state->cells + (size_t)row * ROADSTATE_COLUMNS, sizeof( c->cells[slot] ) );
+		uint32_t rows;
+		const float* film = water_cells( r, &rows );
+		if ( rows > 0u )
+		{
+			memcpy( c->film[slot], film + (size_t)row * ROADSTATE_COLUMNS, sizeof( c->film[slot] ) );
+		}
+	}
+	return (int32_t)slot;
+}
+
+void road_car_reset( RoadCar* c )
+{
+	memset( c->dirt, 0, sizeof( c->dirt ) );
+	memset( &c->wet, 0, sizeof( c->wet ) );
+	memset( c->row, 0, sizeof( c->row ) );
+}
+
 int32_t roadstate_load( Road* r )
 {
 	r->state = NULL;
@@ -171,14 +225,13 @@ void roadstate_reset( Road* r )
 // samples before and after it, `u` the way between them.
 void roadstate_under( const Road* r, const RoadQuery* q, uint32_t i, uint32_t next, float u, RoadCell* out )
 {
-	const struct RoadState* s = r->state;
 	float c = sColumn( q->half_width, q->lateral );
 	uint32_t k = (uint32_t)c;
 	uint32_t k1 = k + 1u < ROADSTATE_COLUMNS ? k + 1u : k;
 	float t = c - (float)k;
 	u = sClamp01( u );
-	const RoadCell* a = s->cells + (size_t)i * ROADSTATE_COLUMNS;
-	const RoadCell* b = s->cells + (size_t)next * ROADSTATE_COLUMNS;
+	const RoadCell* a = sRow( r, i );
+	const RoadCell* b = sRow( r, next );
 	float w00 = ( 1.0f - u ) * ( 1.0f - t ), w01 = ( 1.0f - u ) * t, w10 = u * ( 1.0f - t ), w11 = u * t;
 	out->rubber = w00 * a[k].rubber + w01 * a[k1].rubber + w10 * b[k].rubber + w11 * b[k1].rubber;
 	out->loose = w00 * a[k].loose + w01 * a[k1].loose + w10 * b[k].loose + w11 * b[k1].loose;
@@ -187,14 +240,14 @@ void roadstate_under( const Road* r, const RoadQuery* q, uint32_t i, uint32_t ne
 
 float roadstate_tyre( const Road* r, int wheel, int fine )
 {
-	return r->state != NULL ? r->state->tyre[wheel][fine ? 1 : 0] : 0.0f;
+	return r->state != NULL ? sTyres( r )[wheel][fine ? 1 : 0] : 0.0f;
 }
 
 void roadstate_clean_tyres( Road* r )
 {
 	if ( r->state != NULL )
 	{
-		memset( r->state->tyre, 0, sizeof( r->state->tyre ) );
+		memset( sTyres( r ), 0, sizeof( r->state->tyre ) );
 	}
 }
 
@@ -267,13 +320,12 @@ static float sCarry( float have, float want, float metres, float pick )
 void roadstate_pass( const Road* r, const RoadQuery* q, const SurfaceContact* ground, int wheel, float speed, float slide_w,
 					 float tread_c )
 {
-	struct RoadState* s = r->state;
-	if ( s == NULL )
+	if ( r->state == NULL )
 	{
 		return;
 	}
 	float metres = speed * SIM_DT;
-	float* tyre = s->tyre[wheel];
+	float* tyre = sTyres( r )[wheel];
 	float soil = 1.0f - ground->firm;
 	if ( soil > 0.05f )
 	{
@@ -301,7 +353,7 @@ void roadstate_pass( const Road* r, const RoadQuery* q, const SurfaceContact* gr
 	pass = pass > 1.0f ? 1.0f : pass;
 	float work = slide_w * SIM_DT * ground->line;
 	float warm = sClamp01( ( tread_c - RS_WARM_FROM ) * ( 1.0f / ( RS_WARM_FULL - RS_WARM_FROM ) ) );
-	RoadCell* row = s->cells + (size_t)i * ROADSTATE_COLUMNS;
+	RoadCell* row = sChange( r, i );
 	int out = sOutward( r, i, q->lateral );
 	float mark_loose = RS_TRAIL * tyre[0], mark_fine = RS_TRAIL * tyre[1];
 	sTread( row, k, pass * ( 1.0f - t ), work * ( 1.0f - t ), warm, out, mark_loose, mark_fine );
@@ -309,8 +361,18 @@ void roadstate_pass( const Road* r, const RoadQuery* q, const SurfaceContact* gr
 	{
 		sTread( row, k + 1u, pass * t, work * t, warm, out, mark_loose, mark_fine );
 	}
-	s->used[i] = 1u;
 	water_pass( r, i, q->half_width, q->lateral, pass );
+}
+
+static void sSettle( const Road* r, uint32_t i, RoadCell* row )
+{
+	const struct RoadState* s = r->state;
+	float back = sClamp01( (float)s->rows * ( SIM_DT / RS_SETTLE ) );
+	float half = 0.5f * r->samples[i].width;
+	for ( uint32_t k = 0; k < ROADSTATE_COLUMNS; ++k )
+	{
+		row[k].fine += ( sSessionFine( s, sAbs( sLateral( half, k ) - r->line[i] ) ) - row[k].fine ) * back;
+	}
 }
 
 // The slow sweep, one row per tick: dust settles again where something drove.
@@ -324,16 +386,17 @@ void roadstate_step( Road* r, uint32_t tick )
 	}
 	uint32_t i = s->sweep;
 	s->sweep = i + 1u < s->rows ? i + 1u : 0u;
-	if ( s->used[i] == 0u )
+	if ( s->used[i] != 0u )
 	{
-		return;
+		sSettle( r, i, s->cells + (size_t)i * ROADSTATE_COLUMNS );
 	}
-	float back = sClamp01( (float)s->rows * ( SIM_DT / RS_SETTLE ) );
-	float half = 0.5f * r->samples[i].width;
-	RoadCell* row = s->cells + (size_t)i * ROADSTATE_COLUMNS;
-	for ( uint32_t k = 0; k < ROADSTATE_COLUMNS; ++k )
+	uint32_t slot = road_car_slot( r, i );
+	for ( RoadCar* c = r->cars; c != NULL; c = c->next )
 	{
-		row[k].fine += ( sSessionFine( s, sAbs( sLateral( half, k ) - r->line[i] ) ) - row[k].fine ) * back;
+		if ( c->row[slot] == i + 1u )
+		{
+			sSettle( r, i, c->cells[slot] );
+		}
 	}
 }
 
@@ -375,32 +438,32 @@ int32_t roadstate_rival( Road* r, uint32_t row, uint32_t rows, float from, float
 	return 1;
 }
 
-void roadstate_debris( Road* r, uint32_t row, b3Vec3 at, float amount )
+void roadstate_debris( Road* r, uint32_t near, b3Vec3 at, float amount )
 {
 	struct RoadState* s = r->state;
-	if ( s == NULL || row >= s->rows )
+	if ( s == NULL || near >= s->rows )
 	{
 		return;
 	}
 	for ( int32_t n = -6; n <= 6; ++n )
 	{
-		uint32_t i = (uint32_t)( ( (int32_t)row + n + (int32_t)s->rows ) % (int32_t)s->rows );
+		uint32_t i = (uint32_t)( ( (int32_t)near + n + (int32_t)s->rows ) % (int32_t)s->rows );
 		const RoadSample* a = &r->samples[i];
 		b3Vec3 d = b3Sub( at, a->pos );
 		float along = b3Dot( d, a->tangent );
 		float side = b3Dot( d, b3Cross( a->up, a->tangent ) );
 		float half = 0.5f * a->width;
+		RoadCell* row = sChange( r, i );
 		for ( uint32_t k = 0; k < ROADSTATE_COLUMNS; ++k )
 		{
 			float e = sLateral( half, k ) - side;
 			float gap2 = along * along + e * e;
 			if ( gap2 < 16.0f )
 			{
-				RoadCell* c = s->cells + (size_t)i * ROADSTATE_COLUMNS + k;
+				RoadCell* c = row + k;
 				c->loose += ( 1.0f - c->loose ) * amount * ( 1.0f - gap2 * ( 1.0f / 16.0f ) );
 			}
 		}
-		s->used[i] = 1u;
 	}
 }
 
@@ -408,6 +471,11 @@ const RoadCell* roadstate_cells( const Road* r, uint32_t* rows )
 {
 	*rows = r->state != NULL ? r->state->rows : 0u;
 	return r->state != NULL ? r->state->cells : NULL;
+}
+
+uint64_t roadstate_tyre_hash( uint64_t h, const Road* r )
+{
+	return r->state != NULL ? gen3_fnv( h, sTyres( r ), sizeof( r->state->tyre ) ) : h;
 }
 
 // FNV-1a over 64-bit words: the grid is about a megabyte, and the host asks
@@ -419,7 +487,7 @@ uint64_t roadstate_hash( uint64_t h, const Road* r )
 	{
 		return h;
 	}
-	h = gen3_fnv( h, s->tyre, sizeof( s->tyre ) );
+	h = roadstate_tyre_hash( h, r );
 	const unsigned char* p = (const unsigned char*)s->cells;
 	size_t words = (size_t)s->rows * ROADSTATE_COLUMNS * sizeof( RoadCell ) / 8u; // rows times 40 cells of 12 bytes: no rest
 	for ( size_t i = 0; i < words; ++i )

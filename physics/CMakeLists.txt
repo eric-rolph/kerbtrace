@@ -223,6 +223,13 @@ target_include_directories(test_water PRIVATE src)
 set_target_properties(test_water PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES)
 add_test(NAME water COMMAND test_water)
 
+# Several cars on one road (docs/SEVERAL-CARS.md): each as in a kernel of its own.
+add_executable(test_cars tests/test_cars.c tests/make_test_track.c)
+target_link_libraries(test_cars PRIVATE sim)
+target_include_directories(test_cars PRIVATE src)
+set_target_properties(test_cars PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES)
+add_test(NAME cars COMMAND test_cars)
+
 # Feature bit 9: the revs of the grid, the clutch, upshifts of 30 ms.
 add_executable(test_driveline tests/test_driveline.c tests/make_test_track.c)
 target_link_libraries(test_driveline PRIVATE sim)
@@ -279,6 +286,7 @@ if (UNIX)
     target_link_libraries(test_gen3_gate PRIVATE m)
     target_link_libraries(test_surface PRIVATE m)
     target_link_libraries(test_car2 PRIVATE m)
+    target_link_libraries(test_cars PRIVATE m)
     target_link_libraries(test_tyre2 PRIVATE m)
     target_link_libraries(brake_envelope PRIVATE m)
     target_link_libraries(test_determinism PRIVATE m)

@@ -654,6 +654,31 @@ float sim_tire_water( uint32_t wheel );
 sim_ptr_t sim_water_ptr( void );
 uint32_t sim_water_rows( void );
 
+// ABI 1.19 (additive): several cars on one road (docs/SEVERAL-CARS.md). Never in
+// a ranked lap. `count` cars in all, 1..24, car 0 among them: each other one
+// as after a load, on the spawn place. Removes earlier ones first. Gives the
+// number of cars, or a SIM_ERR_*; then only car 0 is left. sim_load_track
+// leaves car 0 alone as well. May grow the memory.
+#define SIM_MAX_CARS 24u
+int32_t sim_cars_create( uint32_t count );
+uint32_t sim_cars( void );
+// Every other call means this car from now on. 1 = taken, 0 = no such car.
+// Addresses a car has given stay good while it exists. The weather and the
+// time of the road belong to car 0: sim_set_weather refuses the others, and
+// their reset leaves the road as it is.
+int32_t sim_select_car( uint32_t car );
+// One tick for cars 1..count, 8 bytes each as in a lap log. Call it before the
+// sim_step of car 0, which ends with the road a tick further on. Gives the
+// status bits of all of them together, SIM_STATUS_ERROR if nothing was done.
+uint32_t sim_cars_step( sim_ptr_t inputs, uint32_t count );
+uint32_t sim_car_status( uint32_t car ); // of its last step
+// 1: every car leaves its rubber, marbles and tracks in the water on the one
+// road. 0, as after sim_cars_create: only car 0 does.
+void sim_cars_mark_road( uint32_t on );
+// The state hash of the selected car without the road it shares.
+uint32_t sim_car_hash_lo( void );
+uint32_t sim_car_hash_hi( void );
+
 // Where a control stands now (SIM_CTL_*). Output only.
 int32_t sim_control( uint32_t which );
 

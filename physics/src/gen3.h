@@ -326,6 +326,54 @@ void tyre2_life_carcass( const Vehicle* v, int wheel, float* grip, float* rollin
 // sim_tire_life.
 float tyre2_life_out( const Vehicle* v, int wheel, uint32_t which );
 
+// What the four tyres of a car meet of the water (water.c).
+typedef struct WaterTyres
+{
+	float depth[SIM_WHEEL_COUNT]; // mm under each tyre, settled
+	float fit_speed[SIM_WHEEL_COUNT], fit_tread[SIM_WHEEL_COUNT];
+	uint32_t fit_kind[SIM_WHEEL_COUNT];
+} WaterTyres;
+
+// A car after the first on the shared road: what its tyres carry, and the rows
+// it has changed for itself. Its rear tyres run where its front ones have just
+// swept, as they would in a kernel of its own; the other cars see nothing of
+// it unless `shares` is set, when it changes the one road instead. Slot of a
+// row: its number modulo 16, and 16 more for the rest at the end of the lap,
+// so that no two rows of 16 in a line ever want the same one.
+#define ROAD_CAR_ROWS 16u
+typedef struct RoadCar
+{
+	struct RoadCar* next;
+	int shares;
+	float dirt[SIM_WHEEL_COUNT][2]; // loose, fine
+	WaterTyres wet;
+	uint32_t row[2u * ROAD_CAR_ROWS]; // row + 1 in each slot, 0 = free
+	RoadCell cells[2u * ROAD_CAR_ROWS][ROADSTATE_COLUMNS];
+	float film[2u * ROAD_CAR_ROWS][ROADSTATE_COLUMNS];
+} RoadCar;
+
+static inline uint32_t road_car_slot( const Road* r, uint32_t row )
+{
+	uint32_t whole = r->count & ~( ROAD_CAR_ROWS - 1u );
+	return row < whole ? row & ( ROAD_CAR_ROWS - 1u ) : ROAD_CAR_ROWS + row - whole;
+}
+
+// The slot that holds this row for this car, or -1: the shared road counts.
+static inline int32_t road_car_holds( const Road* r, uint32_t row )
+{
+	if ( r->car == NULL )
+	{
+		return -1;
+	}
+	uint32_t slot = road_car_slot( r, row );
+	return r->car->row[slot] == row + 1u ? (int32_t)slot : -1;
+}
+
+// The same before a change: takes the row over from the shared road first.
+int32_t road_car_take( const Road* r, uint32_t row );
+// New tyres, and no rows of its own.
+void road_car_reset( RoadCar* c );
+
 // ---------------------------------------------------------------------------
 // water.c — water on the road and the weather (packages 8 and 9), behind
 // SIM_FEATURE_WATER and off until the host gives a weather
@@ -360,6 +408,7 @@ void water_pass( const Road* r, uint32_t row, float half, float lateral, float p
 const float* water_cells( const Road* r, uint32_t* rows ); // mm
 float water_now( const Road* r, uint32_t which );		   // SIM_WEATHER_*
 uint64_t water_hash( uint64_t h, const Road* r );
+uint64_t water_tyre_hash( uint64_t h, const Road* r ); // the part of this car alone
 
 // ---------------------------------------------------------------------------
 // roadstate.c — rubber, loose, fine (package 6), behind SIM_FEATURE_ROADSTATE
@@ -388,6 +437,7 @@ int32_t roadstate_rival( Road* r, uint32_t row, uint32_t rows, float from, float
 void roadstate_debris( Road* r, uint32_t row, b3Vec3 at, float amount );
 const RoadCell* roadstate_cells( const Road* r, uint32_t* rows );
 uint64_t roadstate_hash( uint64_t h, const Road* r );
+uint64_t roadstate_tyre_hash( uint64_t h, const Road* r ); // the part of this car alone
 
 // ---------------------------------------------------------------------------
 // grip_combine.c — one rule for combining grip losses (DRIVING-NEXT §2)

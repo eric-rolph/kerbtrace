@@ -42,6 +42,8 @@ Kernel `6f3e7bf3` (1 January 2027) adds the launch revs, the slipping clutch and
 
 Kernel `fe94905a` (1 January 2027) adds water on the road, the weather of a local session and the intermediate and rain tyre ([DRIVING-NEXT](DRIVING-NEXT.md) §9 and §10, packages 8 and 9). All of it lies behind feature bit 7 and sleeps there until a session gives a weather. On a track without the bit, and on one with it and no weather, the car drives bit for bit as before: the stored runs of `tools/golden-laps.mjs` and `tools/water-check.mjs dry`.
 
+Kernel `0ccdef4c` at `3fc849d9` (1 January 2027) can hold several cars on one road ([SEVERAL-CARS](SEVERAL-CARS.md)). With one car it drives bit for bit as before: the stored runs of `tools/golden-laps.mjs`, and a lap on a circuit with every feature, dry and in rain (`tools/cars-check.mjs --against`). It also starts a car dry after a reset in rain on a circuit with water, as after a load; before, the car kept the wetness of its last run. Ranked laps are dry and never met this. The car table was measured again and is unchanged, and all eight cases were driven again and verified with this kernel.
+
 ## Containment and scoring in v4
 
 [World version 6](CONTRACTS.md) includes the wire above the steel fence. Kernel `d26622ba` at `e7e04ac` limits closing speed as a rail folds and preserves the contact side as a wreck slides across a joint. The change starts a fresh leaderboard event.

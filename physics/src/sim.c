@@ -53,13 +53,13 @@ typedef struct Track
 #define SIM_COL_HASH_SIZE 8192u
 #define SIM_COL_HASH_MASK ( SIM_COL_HASH_SIZE - 1u )
 
+// One car with everything that belongs to it alone (docs/SEVERAL-CARS.md).
 typedef struct Sim
 {
-	b3WorldId world;
+	b3WorldId world; // its own: ground, chassis and the loose objects near it
 	int world_valid;
-	Track track;
-	int track_valid;
 	Vehicle vehicle;
+	Road* road; // the circuit's for the first car, a copy with its own tyres for the others
 
 	SimStateV1 state;
 
@@ -82,16 +82,39 @@ typedef struct Sim
 	// ABI 1.6: TRK1 v2 props, registered world colliders, and the per-tick
 	// impact event buffer. crash.c works on both collider arrays.
 	SimColliderRuntime* track_props;
-	SimColliderRuntime world_colliders[SIM_MAX_WORLD_COLLIDERS];
+	SimColliderRuntime* world_colliders;
 	CrashWorld crash;
-	uint32_t col_hash_keys[SIM_COL_HASH_SIZE];
-	uint16_t col_hash_vals[SIM_COL_HASH_SIZE]; // index + 1; 0 = empty
 
 	SimImpactEvent impacts[SIM_MAX_IMPACTS];
 	uint32_t impact_count;
 } Sim;
 
-static Sim g_sim; // zero-initialized: world_valid = 0, track_valid = 0
+// What all cars share: the circuit and the numbers of the things on it.
+static Track g_track;
+static int g_track_valid;
+static uint32_t g_col_hash_keys[SIM_COL_HASH_SIZE];
+static uint16_t g_col_hash_vals[SIM_COL_HASH_SIZE]; // index + 1; 0 = empty
+
+// The first car, the only one of a ranked lap. Its tables have room for
+// everything from the start; those of the others are as long as they need.
+static SimColliderRuntime g_first_colliders[SIM_MAX_WORLD_COLLIDERS];
+static SimMovedObject g_first_moved[SIM_MAX_WORLD_COLLIDERS];
+static Sim g_first = { .road = &g_track.road,
+					   .world_colliders = g_first_colliders,
+					   .crash = { .moved = g_first_moved } };
+
+// Another car, in one block.
+typedef struct OtherCar
+{
+	Sim sim; // first, so that a Sim* of this car is the block
+	Road road;
+	RoadCar tyres;
+} OtherCar;
+
+static Sim* g_cars[SIM_MAX_CARS] = { &g_first };
+static uint32_t g_car_count = 1u;
+static Sim* g_selected = &g_first;
+#define g_sim ( *g_selected ) // the car every call means (sim_select_car)
 
 // Incremental nearest-centerline search window (samples each direction).
 #define SIM_SEARCH_WINDOW 12
@@ -149,13 +172,15 @@ static uint64_t sFnv1a64( uint64_t h, const void* data, size_t len )
 // mask. In SimStateV1 the first group is contiguous: bytes [0, 184).
 // A feature of a version 3 track adds the state it owns behind that, so a
 // track without features hashes as it always did.
-static uint64_t sStateHash( const Sim* sim )
+// `road`: with the rubber, dirt and water on the shared road, as always. Without
+// them only what the car carries itself: for comparing a car with another kernel's.
+static uint64_t sStateHash( const Sim* sim, int road )
 {
 	const SimStateV1* s = &sim->state;
 	uint64_t h = FNV_OFFSET;
 	h = sFnv1a64( h, s, 184 );
 	h = sFnv1a64( h, &s->checkpoint_mask, 4 );
-	uint32_t features = sim->track_valid ? sim->track.features : 0u;
+	uint32_t features = g_track_valid ? g_track.features : 0u;
 	if ( features != 0u )
 	{
 		if ( ( features & SIM_FEATURE_CONTROLS ) != 0u )
@@ -168,8 +193,8 @@ static uint64_t sStateHash( const Sim* sim )
 		}
 		if ( ( features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
 		{
-			h = roadstate_hash( h, &sim->track.road );
-			h = water_hash( h, &sim->track.road );
+			h = road ? roadstate_hash( h, sim->road ) : roadstate_tyre_hash( h, sim->road );
+			h = road ? water_hash( h, sim->road ) : water_tyre_hash( h, sim->road );
 		}
 	}
 	return h;
@@ -257,23 +282,46 @@ static uint32_t sColHashSlot( uint32_t id )
 	return h & SIM_COL_HASH_MASK;
 }
 
-static void sColHashInsert( Sim* sim, uint32_t id, uint16_t index1 )
+static void sColHashInsert( uint32_t id, uint16_t index1 )
 {
 	uint32_t slot = sColHashSlot( id );
 	for ( uint32_t probe = 0; probe < SIM_COL_HASH_SIZE; ++probe )
 	{
 		uint32_t idx = ( slot + probe ) & SIM_COL_HASH_MASK;
-		if ( sim->col_hash_vals[idx] == 0u || sim->col_hash_keys[idx] == id )
+		if ( g_col_hash_vals[idx] == 0u || g_col_hash_keys[idx] == id )
 		{
-			sim->col_hash_keys[idx] = id;
-			sim->col_hash_vals[idx] = index1;
+			g_col_hash_keys[idx] = id;
+			g_col_hash_vals[idx] = index1;
 			return;
 		}
 	}
 }
 
+// Takes every car but the first apart, and selects that one.
+static void sRemoveOthers( void )
+{
+	while ( g_car_count > 1u )
+	{
+		Sim* sim = g_cars[--g_car_count];
+		g_cars[g_car_count] = NULL;
+		if ( sim->world_valid )
+		{
+			vehicle_destroy( &sim->vehicle );
+			b3DestroyWorld( sim->world );
+		}
+		free( sim->crash.moved );
+		crash_free( &sim->crash );
+		free( sim->world_colliders );
+		free( sim->track_props );
+		free( sim );
+	}
+	g_track.road.cars = NULL;
+	g_selected = &g_first;
+}
+
 static void sTeardownWorld( void )
 {
+	sRemoveOthers();
 	if ( g_sim.world_valid )
 	{
 		vehicle_destroy( &g_sim.vehicle );
@@ -281,14 +329,15 @@ static void sTeardownWorld( void )
 		g_sim.world_valid = 0;
 	}
 	crash_free( &g_sim.crash );
+	g_sim.crash.moved = g_first_moved;
 	free( g_sim.track_props );
 	g_sim.track_props = NULL;
-	memset( g_sim.col_hash_vals, 0, sizeof( g_sim.col_hash_vals ) );
+	memset( g_col_hash_vals, 0, sizeof( g_col_hash_vals ) );
 	g_sim.impact_count = 0u;
-	if ( g_sim.track_valid )
+	if ( g_track_valid )
 	{
-		sFreeTrack( &g_sim.track );
-		g_sim.track_valid = 0;
+		sFreeTrack( &g_track );
+		g_track_valid = 0;
 	}
 }
 
@@ -297,7 +346,7 @@ static void sTeardownWorld( void )
 // one a fresh load makes.
 static void sBuildWorld( void )
 {
-	const Track* t = &g_sim.track;
+	const Track* t = &g_track;
 	b3WorldDef worldDef = b3DefaultWorldDef();
 	worldDef.gravity = ( b3Vec3 ){ 0.0f, -9.81f, 0.0f };
 	worldDef.enableSleep = false; // the car must always accept forces
@@ -512,7 +561,7 @@ int32_t sim_load_track( sim_ptr_t ptr, uint32_t len )
 		}
 	}
 
-	Track* t = &g_sim.track;
+	Track* t = &g_track;
 	t->samples = (CenterlineSample*)malloc( sizeof( CenterlineSample ) * sample_count );
 	t->checkpoints = (uint32_t*)malloc( sizeof( uint32_t ) * checkpoint_count );
 	b3Vec3* verts = (b3Vec3*)malloc( sizeof( b3Vec3 ) * vertex_count );
@@ -706,7 +755,7 @@ int32_t sim_load_track( sim_ptr_t ptr, uint32_t len )
 			return rc;
 		}
 	}
-	g_sim.track_valid = 1;
+	g_track_valid = 1;
 
 	// --- TRK1 v2 props (CONTRACTS §8): id 0x80000000|i, kind and material from
 	// the record type. ---
@@ -838,7 +887,7 @@ static void sUpdateLimits( Sim* sim )
 static void sUpdateLap( uint32_t* status )
 {
 	Sim* sim = &g_sim;
-	const Track* t = &sim->track;
+	const Track* t = &g_track;
 	uint32_t n = t->sample_count;
 
 	b3Pos body_pos = b3Body_GetPosition( sim->vehicle.chassis );
@@ -1005,27 +1054,38 @@ static void sExportState( void )
 // Public API
 // ---------------------------------------------------------------------------
 
-// A reset rebuilds the road state from the file (rubber, dirt, water).
+// A reset rebuilds the road state from the file (rubber, dirt, water). The road
+// belongs to the first car; another one only gets clean tyres.
 static void sResetRoadState( Sim* sim )
 {
-	if ( ( sim->track.features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
+	if ( g_track.road.water != NULL )
 	{
-		roadstate_reset( &sim->track.road );
-		water_reset( &sim->track.road );
+		// Here the wetness is no condition of the session: it follows the water
+		// under the car, and starts from nothing as after a load.
+		sim->vehicle.wetness = 0.0f;
+	}
+	if ( sim->road->car != NULL )
+	{
+		road_car_reset( sim->road->car );
+	}
+	else if ( ( g_track.features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
+	{
+		roadstate_reset( &g_track.road );
+		water_reset( &g_track.road );
 	}
 }
 
 void sim_reset( void )
 {
 	Sim* sim = &g_sim;
-	if ( !sim->world_valid || !sim->track_valid )
+	if ( !sim->world_valid || !g_track_valid )
 	{
 		return;
 	}
 
 	sRestoreObjects();
 
-	const Track* t = &sim->track;
+	const Track* t = &g_track;
 	const CenterlineSample* spawn = &t->samples[t->spawn_index];
 	b3Vec3 spawn_pos = b3MulAdd( spawn->pos, 0.9f, spawn->up );
 	vehicle_reset( sim->world, &sim->vehicle, spawn_pos, t->spawn_yaw );
@@ -1046,7 +1106,7 @@ void sim_reset( void )
 
 int32_t sim_set_setup( int32_t wing, int32_t bias, int32_t gearing )
 {
-	if ( !g_sim.world_valid || !g_sim.track_valid || g_sim.state.tick != 0 ||
+	if ( !g_sim.world_valid || !g_track_valid || g_sim.state.tick != 0 ||
 		 wing < -3 || wing > 3 || bias < -4 || bias > 4 || gearing < -3 || gearing > 3 )
 	{
 		return 0;
@@ -1059,60 +1119,60 @@ int32_t sim_set_setup( int32_t wing, int32_t bias, int32_t gearing )
 
 uint32_t sim_features( void )
 {
-	return g_sim.track_valid ? g_sim.track.features : 0u;
+	return g_track_valid ? g_track.features : 0u;
 }
 
 float sim_brake_front( void )
 {
-	return g_sim.track_valid && ( g_sim.track.features & SIM_FEATURE_CAR2 ) != 0u ? g_sim.vehicle.car2_front : 0.0f;
+	return g_track_valid && ( g_track.features & SIM_FEATURE_CAR2 ) != 0u ? g_sim.vehicle.car2_front : 0.0f;
 }
 
 float sim_tire_layer( uint32_t wheel, uint32_t layer )
 {
-	return g_sim.track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
-				   ( g_sim.track.features & SIM_FEATURE_TYRE2 ) != 0u
+	return g_track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
+				   ( g_track.features & SIM_FEATURE_TYRE2 ) != 0u
 			   ? tyre2_layer( &g_sim.vehicle, (int)wheel, layer )
 			   : 0.0f;
 }
 
 float sim_tire_pressure( uint32_t wheel )
 {
-	return g_sim.track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
-				   ( g_sim.track.features & SIM_FEATURE_TYRE2 ) != 0u
+	return g_track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
+				   ( g_track.features & SIM_FEATURE_TYRE2 ) != 0u
 			   ? g_sim.vehicle.t2[wheel].pressure
 			   : 0.0f;
 }
 
 uint32_t sim_compound_name( uint32_t slot )
 {
-	return g_sim.track_valid && g_sim.world_valid && ( g_sim.track.features & SIM_FEATURE_TYRE2 ) != 0u
+	return g_track_valid && g_sim.world_valid && ( g_track.features & SIM_FEATURE_TYRE2 ) != 0u
 			   ? tyre2_compound( &g_sim.vehicle, slot )
 			   : 0u;
 }
 
 float sim_tire_set_pressure( uint32_t wheel )
 {
-	return g_sim.track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
-				   ( g_sim.track.features & SIM_FEATURE_TYRE2 ) != 0u
+	return g_track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT &&
+				   ( g_track.features & SIM_FEATURE_TYRE2 ) != 0u
 			   ? tyre2_set_pressure( &g_sim.vehicle, (int)wheel )
 			   : 0.0f;
 }
 
 float sim_tire_life( uint32_t wheel, uint32_t which )
 {
-	return g_sim.track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT
+	return g_track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT
 			   ? tyre2_life_out( &g_sim.vehicle, (int)wheel, which )
 			   : 0.0f;
 }
 
 int32_t sim_tire_leak( uint32_t wheel, float rate )
 {
-	return g_sim.track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT ? tyre2_leak( &g_sim.vehicle, (int)wheel, rate ) : 0;
+	return g_track_valid && g_sim.world_valid && wheel < SIM_WHEEL_COUNT ? tyre2_leak( &g_sim.vehicle, (int)wheel, rate ) : 0;
 }
 
 int32_t sim_set_setup3( sim_ptr_t ptr )
 {
-	if ( !g_sim.world_valid || !g_sim.track_valid || g_sim.state.tick != 0 || ptr == 0 )
+	if ( !g_sim.world_valid || !g_track_valid || g_sim.state.tick != 0 || ptr == 0 )
 	{
 		return 0;
 	}
@@ -1129,7 +1189,7 @@ int32_t sim_control( uint32_t which )
 #ifdef SIM_PRACTICE_BALANCE
 int32_t sim_set_practice_balance( int32_t roll, int32_t coast )
 {
-	if ( !g_sim.world_valid || !g_sim.track_valid || g_sim.state.tick != 0 ||
+	if ( !g_sim.world_valid || !g_track_valid || g_sim.state.tick != 0 ||
 		 roll < -1 || roll > 1 || coast < -1 || coast > 1 )
 	{
 		return 0;
@@ -1143,7 +1203,7 @@ int32_t sim_set_practice_balance( int32_t roll, int32_t coast )
 uint32_t sim_step( int32_t steer, uint32_t throttle, uint32_t brake, uint32_t flags )
 {
 	Sim* sim = &g_sim;
-	if ( !sim->world_valid || !sim->track_valid )
+	if ( !sim->world_valid || !g_track_valid )
 	{
 		return SIM_STATUS_ERROR;
 	}
@@ -1167,7 +1227,7 @@ uint32_t sim_step( int32_t steer, uint32_t throttle, uint32_t brake, uint32_t fl
 	float throttle_f = (float)th / 65535.0f;
 	float brake_f = (float)br / 65535.0f;
 
-	vehicle_update( sim->world, &sim->vehicle, &sim->track.road, steer_f, throttle_f, brake_f, flags );
+	vehicle_update( sim->world, &sim->vehicle, sim->road, steer_f, throttle_f, brake_f, flags );
 	SimImpactSink sink = { sim->impacts, &sim->impact_count, SIM_MAX_IMPACTS };
 	crash_pre_step( &sim->crash, &sink );
 	b3World_Step( sim->world, SIM_DT, 4 );
@@ -1175,7 +1235,7 @@ uint32_t sim_step( int32_t steer, uint32_t throttle, uint32_t brake, uint32_t fl
 	// Landscape hits of this step, then boards, bollards and loose objects.
 	vehicle_accumulate_damage_ex( sim->world, &sim->vehicle, &sink );
 	crash_post_step( &sim->crash, &sink );
-	if ( ( sim->track.features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
+	if ( ( g_track.features & ( SIM_FEATURE_ROADSTATE | SIM_FEATURE_WATER ) ) != 0u )
 	{
 		for ( uint32_t i = 0; i < sim->impact_count; ++i )
 		{
@@ -1184,11 +1244,16 @@ uint32_t sim_step( int32_t steer, uint32_t throttle, uint32_t brake, uint32_t fl
 			if ( hit->approach_speed > 6.0f )
 			{
 				b3Vec3 at = { hit->world_pos[0], hit->world_pos[1], hit->world_pos[2] };
-				roadstate_debris( &sim->track.road, sim->nearest_idx, at, b3MinFloat( 0.9f, 0.04f * hit->approach_speed ) );
+				roadstate_debris( sim->road, sim->nearest_idx, at, b3MinFloat( 0.9f, 0.04f * hit->approach_speed ) );
 			}
 		}
-		roadstate_step( &sim->track.road, sim->state.tick );
-		water_step( &sim->track.road, sim->state.tick );
+		if ( sim == &g_first )
+		{
+			// The road goes on once per tick, with the first car. The others
+			// have stepped before it (sim_cars_step) and met the same road.
+			roadstate_step( &g_track.road, sim->state.tick );
+			water_step( &g_track.road, sim->state.tick );
+		}
 	}
 
 	sim->state.tick += 1;
@@ -1213,12 +1278,12 @@ uint32_t sim_state_size( void )
 
 uint32_t sim_state_hash_lo( void )
 {
-	return (uint32_t)( sStateHash( &g_sim ) & 0xFFFFFFFFull );
+	return (uint32_t)( sStateHash( &g_sim, 1 ) & 0xFFFFFFFFull );
 }
 
 uint32_t sim_state_hash_hi( void )
 {
-	return (uint32_t)( sStateHash( &g_sim ) >> 32 );
+	return (uint32_t)( sStateHash( &g_sim, 1 ) >> 32 );
 }
 
 uint32_t sim_lap_time_ticks( void )
@@ -1245,48 +1310,52 @@ float sim_tire_temp( uint32_t wheel )
 int32_t sim_set_weather( sim_ptr_t points, uint32_t count )
 {
 	Sim* sim = &g_sim;
-	if ( !sim->world_valid || !sim->track_valid || sim->state.tick != 0u || ( count > 0u && points == 0 ) )
+	if ( sim != &g_first || !sim->world_valid || !g_track_valid || sim->state.tick != 0u || ( count > 0u && points == 0 ) )
 	{
 		return 0;
 	}
-	if ( !water_weather( &sim->track.road, (const SimWeatherPoint*)(uintptr_t)points, count ) )
+	if ( !water_weather( &g_track.road, (const SimWeatherPoint*)(uintptr_t)points, count ) )
 	{
 		return 0;
 	}
-	water_reset( &sim->track.road );
+	water_reset( &g_track.road );
+	for ( RoadCar* c = g_track.road.cars; c != NULL; c = c->next )
+	{
+		memset( c->row, 0, sizeof( c->row ) ); // rows of the road before
+	}
 	sim->vehicle.wetness = 0.0f;
 	return 1;
 }
 
 float sim_weather( uint32_t which )
 {
-	return g_sim.track_valid ? water_now( &g_sim.track.road, which ) : 0.0f;
+	return g_track_valid ? water_now( &g_track.road, which ) : 0.0f;
 }
 
 float sim_tire_water( uint32_t wheel )
 {
-	return g_sim.track_valid && wheel < SIM_WHEEL_COUNT ? water_under( &g_sim.track.road, (int)wheel ) : 0.0f;
+	return g_track_valid && wheel < SIM_WHEEL_COUNT ? water_under( g_sim.road, (int)wheel ) : 0.0f;
 }
 
 sim_ptr_t sim_water_ptr( void )
 {
 	uint32_t rows;
-	return g_sim.track_valid ? (sim_ptr_t)(uintptr_t)water_cells( &g_sim.track.road, &rows ) : 0;
+	return g_track_valid ? (sim_ptr_t)(uintptr_t)water_cells( &g_track.road, &rows ) : 0;
 }
 
 uint32_t sim_water_rows( void )
 {
 	uint32_t rows = 0u;
-	if ( g_sim.track_valid )
+	if ( g_track_valid )
 	{
-		(void)water_cells( &g_sim.track.road, &rows );
+		(void)water_cells( &g_track.road, &rows );
 	}
 	return rows;
 }
 
 void sim_set_wetness( float wetness )
 {
-	if ( g_sim.world_valid && g_sim.track_valid && g_sim.track.road.water != NULL )
+	if ( g_sim.world_valid && g_track_valid && g_track.road.water != NULL )
 	{
 		// A session of one weather: rain that never changes, and the road it
 		// has made. Before the start; 1 is heavy rain, 30 mm/h.
@@ -1295,13 +1364,16 @@ void sim_set_wetness( float wetness )
 		p.rain = (uint16_t)( 300.0f * w );
 		p.cloud = 100u;
 		p.wind = 30u;
-		p.air = (int16_t)( 10.0f * b3ClampFloat( surface_session( &g_sim.track.road, 0u ), -20.0f, 50.0f ) );
+		p.air = (int16_t)( 10.0f * b3ClampFloat( surface_session( &g_track.road, 0u ), -20.0f, 50.0f ) );
 		(void)sim_set_weather( (sim_ptr_t)(uintptr_t)&p, p.rain > 0u ? 1u : 0u );
 		return;
 	}
 	if ( g_sim.world_valid )
 	{
-		g_sim.vehicle.wetness = wetness > 0.0f ? b3MinFloat( 1.0f, wetness ) : 0.0f;
+		for ( uint32_t i = 0; i < g_car_count; ++i )
+		{
+			g_cars[i]->vehicle.wetness = wetness > 0.0f ? b3MinFloat( 1.0f, wetness ) : 0.0f;
+		}
 	}
 }
 
@@ -1337,7 +1409,7 @@ float sim_tire_utilization( uint32_t wheel )
 float sim_tire_grip( uint32_t wheel )
 {
 	const WheelRuntime* w = sTelemetryWheel( wheel );
-	if ( w && ( g_sim.track.features & SIM_FEATURE_TYRE2 ) != 0u )
+	if ( w && ( g_track.features & SIM_FEATURE_TYRE2 ) != 0u )
 	{
 		return g_sim.vehicle.t2p[wheel].thermal; // the three zones, as the tyre itself counts them
 	}
@@ -1400,7 +1472,7 @@ int32_t sim_gear( void )
 // ABI 1.6 (additive): World Collider Registry & Extended Damage Telemetry
 // ---------------------------------------------------------------------------
 
-int32_t sim_register_colliders( sim_ptr_t ptr, uint32_t count )
+static int32_t sRegisterFirst( sim_ptr_t ptr, uint32_t count )
 {
 	Sim* sim = &g_sim;
 	if ( !sim->world_valid )
@@ -1420,7 +1492,7 @@ int32_t sim_register_colliders( sim_ptr_t ptr, uint32_t count )
 	{
 		sRestoreObjects(); // the bodies of the old set go with the old world
 	}
-	memset( sim->col_hash_vals, 0, sizeof( sim->col_hash_vals ) );
+	memset( g_col_hash_vals, 0, sizeof( g_col_hash_vals ) );
 
 	const unsigned char* base = (const unsigned char*)(uintptr_t)ptr;
 	uint32_t reg = 0u;
@@ -1455,7 +1527,7 @@ int32_t sim_register_colliders( sim_ptr_t ptr, uint32_t count )
 		e->deform_max = rec.deform_max;
 		crash_init_collider( e );
 
-		sColHashInsert( sim, e->id, (uint16_t)( reg + 1u ) );
+		sColHashInsert( e->id, (uint16_t)( reg + 1u ) );
 		reg++;
 	}
 
@@ -1464,6 +1536,174 @@ int32_t sim_register_colliders( sim_ptr_t ptr, uint32_t count )
 		return SIM_ERR_ALLOC;
 	}
 	return (int32_t)reg;
+}
+
+// Gives the selected car its own list of the circuit's objects, all in their
+// place and whole, whatever the first car has done to its own.
+static int sCopyColliders( void )
+{
+	Sim* sim = &g_sim;
+	const CrashWorld* from = &g_first.crash;
+	free( sim->crash.moved );
+	free( sim->world_colliders );
+	sim->crash.moved = NULL;
+	sim->world_colliders = NULL;
+	if ( from->col_count > 0u )
+	{
+		sim->world_colliders = (SimColliderRuntime*)malloc( from->col_count * sizeof( SimColliderRuntime ) );
+		sim->crash.moved = (SimMovedObject*)calloc( from->movable_count + 1u, sizeof( SimMovedObject ) );
+		if ( sim->world_colliders == NULL || sim->crash.moved == NULL )
+		{
+			(void)crash_set_colliders( &sim->crash, NULL, 0u );
+			return -1;
+		}
+	}
+	for ( uint32_t i = 0; i < from->col_count; ++i )
+	{
+		SimColliderRuntime* e = &sim->world_colliders[i];
+		*e = from->cols[i];
+		if ( e->movable != 0u )
+		{
+			e->pos = from->movables[e->movable - 1u].home;
+		}
+		e->broken = e->is_awake = e->has_body = 0u;
+		e->body = b3_nullBodyId;
+		crash_init_collider( e );
+	}
+	return crash_set_colliders( &sim->crash, sim->world_colliders, from->col_count );
+}
+
+int32_t sim_register_colliders( sim_ptr_t ptr, uint32_t count )
+{
+	// For every car: the first one's list is the circuit's, the others copy it.
+	Sim* chosen = g_selected;
+	g_selected = &g_first;
+	int32_t registered = sRegisterFirst( ptr, count );
+	for ( uint32_t i = 1u; registered >= 0 && i < g_car_count; ++i )
+	{
+		g_selected = g_cars[i];
+		if ( g_sim.crash.dirty )
+		{
+			sRestoreObjects();
+		}
+		registered = sCopyColliders() == 0 ? registered : SIM_ERR_ALLOC;
+	}
+	g_selected = chosen;
+	return registered;
+}
+
+// ---------------------------------------------------------------------------
+// ABI 1.19 (additive): several cars on one road (docs/SEVERAL-CARS.md)
+// ---------------------------------------------------------------------------
+
+int32_t sim_cars_create( uint32_t count )
+{
+	if ( !g_first.world_valid || !g_track_valid || count < 1u || count > SIM_MAX_CARS )
+	{
+		return SIM_ERR_BAD_COUNTS;
+	}
+	sRemoveOthers();
+	const uint32_t props = g_first.crash.prop_count;
+	while ( g_car_count < count )
+	{
+		OtherCar* block = (OtherCar*)calloc( 1, sizeof( OtherCar ) );
+		if ( block == NULL )
+		{
+			sRemoveOthers();
+			return SIM_ERR_ALLOC;
+		}
+		Sim* sim = &block->sim;
+		block->road = g_track.road;
+		block->road.car = &block->tyres;
+		block->road.cars = NULL;
+		block->tyres.next = g_track.road.cars;
+		g_track.road.cars = &block->tyres;
+		sim->road = &block->road;
+		g_cars[g_car_count++] = sim;
+		g_selected = sim;
+
+		int ok = 1;
+		if ( props > 0u )
+		{
+			sim->track_props = (SimColliderRuntime*)malloc( props * sizeof( SimColliderRuntime ) );
+			ok = sim->track_props != NULL;
+			if ( ok )
+			{
+				memcpy( sim->track_props, g_first.track_props, props * sizeof( SimColliderRuntime ) );
+				sim->crash.props = sim->track_props;
+				sim->crash.prop_count = props;
+			}
+		}
+		if ( !ok || sCopyColliders() != 0 )
+		{
+			sRemoveOthers();
+			return SIM_ERR_ALLOC;
+		}
+		sBuildWorld();
+		if ( g_track.road.water == NULL )
+		{
+			sim->vehicle.wetness = g_first.vehicle.wetness; // else each has its own, from the water under it
+		}
+		sim_reset();
+	}
+	g_selected = &g_first;
+	return (int32_t)g_car_count;
+}
+
+uint32_t sim_cars( void )
+{
+	return g_car_count;
+}
+
+int32_t sim_select_car( uint32_t car )
+{
+	if ( car >= g_car_count )
+	{
+		return 0;
+	}
+	g_selected = g_cars[car];
+	return 1;
+}
+
+uint32_t sim_cars_step( sim_ptr_t inputs, uint32_t count )
+{
+	if ( count >= g_car_count || ( count > 0u && inputs == 0 ) )
+	{
+		return SIM_STATUS_ERROR;
+	}
+	Sim* chosen = g_selected;
+	uint32_t status = 0u;
+	for ( uint32_t i = 1u; i <= count; ++i )
+	{
+		g_selected = g_cars[i];
+		status |= sim_replay( inputs + 8u * ( i - 1u ), 1u );
+	}
+	g_selected = chosen;
+	return status;
+}
+
+uint32_t sim_car_status( uint32_t car )
+{
+	return car < g_car_count ? g_cars[car]->last_status : SIM_STATUS_ERROR;
+}
+
+void sim_cars_mark_road( uint32_t on )
+{
+	for ( RoadCar* c = g_track.road.cars; c != NULL; c = c->next )
+	{
+		c->shares = on != 0u;
+		memset( c->row, 0, sizeof( c->row ) );
+	}
+}
+
+uint32_t sim_car_hash_lo( void )
+{
+	return (uint32_t)sStateHash( &g_sim, 0 );
+}
+
+uint32_t sim_car_hash_hi( void )
+{
+	return (uint32_t)( sStateHash( &g_sim, 0 ) >> 32 );
 }
 
 uint32_t sim_impact_count( void )
@@ -1538,12 +1778,12 @@ uint32_t sim_collider_broken( uint32_t id )
 	for ( uint32_t probe = 0; probe < SIM_COL_HASH_SIZE; ++probe )
 	{
 		uint32_t idx = ( slot + probe ) & SIM_COL_HASH_MASK;
-		uint16_t v1 = sim->col_hash_vals[idx];
+		uint16_t v1 = g_col_hash_vals[idx];
 		if ( v1 == 0u )
 		{
 			return 0u;
 		}
-		if ( sim->col_hash_keys[idx] == id )
+		if ( g_col_hash_keys[idx] == id )
 		{
 			return (uint32_t)sim->world_colliders[v1 - 1u].broken;
 		}
@@ -1567,12 +1807,12 @@ sim_ptr_t sim_moved_ptr( void )
 
 uint32_t sim_drs_zone_count( void )
 {
-	return g_sim.track_valid ? g_sim.track.drs.count : 0u;
+	return g_track_valid ? g_track.drs.count : 0u;
 }
 
 sim_ptr_t sim_drs_zone_ptr( void )
 {
-	return (sim_ptr_t)&g_sim.track.drs.zones[0];
+	return (sim_ptr_t)&g_track.drs.zones[0];
 }
 
 float sim_drs_open( void )
@@ -1593,7 +1833,7 @@ float sim_boost( void )
 void sim_set_compound( uint32_t compound )
 {
 	if ( g_sim.world_valid &&
-		 ( compound < SIM_COMPOUND_COUNT || ( compound <= SIM_COMPOUND_RAIN && g_sim.track.road.water != NULL ) ) )
+		 ( compound < SIM_COMPOUND_COUNT || ( compound <= SIM_COMPOUND_RAIN && g_track.road.water != NULL ) ) )
 	{
 		g_sim.vehicle.compound = compound;
 	}
@@ -1659,42 +1899,42 @@ uint32_t sim_tire_surface( uint32_t wheel )
 float sim_tire_texture( uint32_t wheel )
 {
 	const WheelRuntime* w = sTelemetryWheel( wheel );
-	if ( w == NULL || !g_sim.track_valid || !w->in_contact || !w->road_hint_valid || w->surface == SIM_SURFACE_GRASS )
+	if ( w == NULL || !g_track_valid || !w->in_contact || !w->road_hint_valid || w->surface == SIM_SURFACE_GRASS )
 	{
 		return 0.0f;
 	}
-	return relief_texture( &g_sim.track.road, w->road_hint, w->road_lateral );
+	return relief_texture( &g_track.road, w->road_hint, w->road_lateral );
 }
 
 int32_t sim_road_pass( uint32_t row, uint32_t rows, int32_t from_cm, int32_t to_cm, uint32_t work )
 {
-	if ( !g_sim.world_valid || !g_sim.track_valid || from_cm < -5000 || from_cm > 5000 || to_cm < -5000 || to_cm > 5000 )
+	if ( !g_sim.world_valid || !g_track_valid || from_cm < -5000 || from_cm > 5000 || to_cm < -5000 || to_cm > 5000 )
 	{
 		return 0;
 	}
-	return roadstate_rival( &g_sim.track.road, row, rows, 0.01f * (float)from_cm, 0.01f * (float)to_cm,
+	return roadstate_rival( &g_track.road, row, rows, 0.01f * (float)from_cm, 0.01f * (float)to_cm,
 							(float)( work > 20000u ? 20000u : work ) );
 }
 
 sim_ptr_t sim_road_state_ptr( void )
 {
 	uint32_t rows = 0u;
-	return g_sim.track_valid ? (sim_ptr_t)(uintptr_t)roadstate_cells( &g_sim.track.road, &rows ) : 0;
+	return g_track_valid ? (sim_ptr_t)(uintptr_t)roadstate_cells( &g_track.road, &rows ) : 0;
 }
 
 uint32_t sim_road_state_rows( void )
 {
 	uint32_t rows = 0u;
-	if ( g_sim.track_valid )
+	if ( g_track_valid )
 	{
-		(void)roadstate_cells( &g_sim.track.road, &rows );
+		(void)roadstate_cells( &g_track.road, &rows );
 	}
 	return rows;
 }
 
 static uint64_t sRoadHash( void )
 {
-	return g_sim.track_valid ? roadstate_hash( FNV_OFFSET, &g_sim.track.road ) : 0u;
+	return g_track_valid ? roadstate_hash( FNV_OFFSET, g_sim.road ) : 0u;
 }
 
 uint32_t sim_road_hash_lo( void )
@@ -1710,13 +1950,13 @@ uint32_t sim_road_hash_hi( void )
 float sim_tire_dirt( uint32_t wheel, uint32_t which )
 {
 	const WheelRuntime* w = sTelemetryWheel( wheel );
-	if ( w == NULL || !g_sim.track_valid || which > SIM_DIRT_ON_LOOSE )
+	if ( w == NULL || !g_track_valid || which > SIM_DIRT_ON_LOOSE )
 	{
 		return 0.0f;
 	}
 	return which == SIM_DIRT_LOOSE	? ( w->in_contact ? w->loose : 0.0f )
-		   : which == SIM_DIRT_FINE ? roadstate_tyre( &g_sim.track.road, (int)wheel, 1 )
-									: roadstate_tyre( &g_sim.track.road, (int)wheel, 0 );
+		   : which == SIM_DIRT_FINE ? roadstate_tyre( g_sim.road, (int)wheel, 1 )
+									: roadstate_tyre( g_sim.road, (int)wheel, 0 );
 }
 
 uint32_t sim_tire_material( uint32_t wheel )
@@ -1756,7 +1996,7 @@ const SimStateV1* sim_state( void )
 void sim_set_grid_pose( float x, float y, float z, float yaw )
 {
 	Sim* sim = &g_sim;
-	if ( !sim->world_valid || !sim->track_valid )
+	if ( !sim->world_valid || !g_track_valid )
 	{
 		return;
 	}
@@ -1774,7 +2014,7 @@ void sim_set_grid_pose( float x, float y, float z, float yaw )
 	memset( &sim->state, 0, sizeof( sim->state ) );
 
 	// Locate nearest centerline index across full track so lap progress starts accurate.
-	const Track* t = &sim->track;
+	const Track* t = &g_track;
 	uint32_t best_i = t->spawn_index;
 	float best_d2 = 1.0e30f;
 	for ( uint32_t i = 0; i < t->sample_count; ++i )
@@ -1805,12 +2045,12 @@ void sim_set_grid_pose( float x, float y, float z, float yaw )
 static int sRejoinPose( int32_t opposite, float pose[4] )
 {
 	const Sim* sim = &g_sim;
-	if ( !sim->world_valid || !sim->track_valid || !sim->vehicle.valid || sim->nearest_idx >= sim->track.sample_count ||
+	if ( !sim->world_valid || !g_track_valid || !sim->vehicle.valid || sim->nearest_idx >= g_track.sample_count ||
 		 ( opposite != 0 && opposite != 1 ) )
 	{
 		return 0;
 	}
-	const CenterlineSample* s = &sim->track.samples[sim->nearest_idx];
+	const CenterlineSample* s = &g_track.samples[sim->nearest_idx];
 	const b3Vec3 t = s->tangent;
 	const float h2 = t.x * t.x + t.z * t.z;
 	if ( !( h2 > 1.0e-8f && h2 < 1.0e6f && s->width > 3.0f ) )
@@ -1828,9 +2068,9 @@ static int sRejoinPose( int32_t opposite, float pose[4] )
 	const float sign = ( ( dx * t.z - dz * t.x < 0.0f ) != opposite ) ? -1.0f : 1.0f;
 	const b3Vec3 shift = b3MulSV( sign * b3ClampFloat( 0.5f * s->width - 1.6f, 0.0f, 10.0f ), side );
 	const float lon = ( ( dx - shift.x ) * t.x + ( dz - shift.z ) * t.z ) / h2;
-	const uint32_t n = sim->track.sample_count, i = sim->nearest_idx;
+	const uint32_t n = g_track.sample_count, i = sim->nearest_idx;
 	const uint32_t adj = lon < 0.0f ? ( i + n - 1 ) % n : ( i + 1 ) % n;
-	const float reach = 0.5f * b3Distance( sim->track.samples[adj].pos, s->pos );
+	const float reach = 0.5f * b3Distance( g_track.samples[adj].pos, s->pos );
 	b3Vec3 pos = b3Add( b3Add( s->pos, shift ), b3MulSV( b3ClampFloat( lon, -reach, reach ), t ) );
 	pos.y += 0.86f;
 	if ( !( pos.x >= -1.0e6f && pos.x <= 1.0e6f && pos.y >= -1.0e5f && pos.y <= 1.0e5f &&
@@ -2031,7 +2271,7 @@ void sim_pit_repair( void )
 		return;
 	}
 	vehicle_pit_service( &sim->vehicle );
-	roadstate_clean_tyres( &sim->track.road ); // a new set
+	roadstate_clean_tyres( sim->road ); // a new set
 }
 
 void sim_set_pit_surface( uint32_t on_pit_asphalt )

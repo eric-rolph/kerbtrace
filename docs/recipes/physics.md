@@ -7,6 +7,7 @@
 | Is the car quicker or slower over a lap? | `node tools/dynamics-benchmark.mjs --guide old.wasm new.wasm` | Same guide, both kernels |
 | Water, drying line, rain tyres | `node tools/water-check.mjs` | A dry circuit with the water bit must drive bit for bit as without. Slick to intermediate at 0.23 mm, to full wet at 1.28 mm |
 | Rubber and marbles | `node tools/road-check.mjs` | Grip gained on the line, lost beside it |
+| Does a car in a field drive as it would alone? What does a field cost? | `node tools/cars-check.mjs --against old.wasm same`, `cost` | Every hash equal, dry and in rain. Limits for 21 cars: 1 MB each, 50 ms to add, 200 µs a tick |
 | Do browser, native build and referee agree? | `node tools/browser-agree.mjs`, `native-agree.mjs` | Same hash in all of them |
 
 ## What we learned
