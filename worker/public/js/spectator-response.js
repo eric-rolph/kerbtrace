@@ -73,6 +73,9 @@ export class PublicResponse {
     this.fires = this.peakFires = this.reliefs = 0;
     this.atPost = this.nextCheck = this.nextRelief = 0;
     this.teamLimit = 1;
+    this.careFirst = false;
+    this.holdPanels = this.nextPost = this.nextPanel = 0;
+    this.reassigned = this.reinforcements = this.reserveLimit = 0;
     for (const unit of this.units) {
       unit.called = unit.eta = unit.left = -1;
       unit.patient = -1;
@@ -107,6 +110,13 @@ export class PublicResponse {
     this.unsafe = unsafe; this.fires = fires;
     this.peakFires = Math.max(this.peakFires, fires);
     const down = immediate + delayed;
+    // Do not draw a circle of screen bearers around a mass incident.
+    // Give the public teams time to finish treating the last person
+    // before anyone is released to attend to privacy again.
+    const needHands = down > 2 || down + walking >= 5 || closed > 2 || unsafe || fires && down > 1;
+    if (needHands) this.holdPanels = now + 12;
+    this.careFirst = !!(needHands || now < this.holdPanels || this.peak === 3 && down > 0);
+    this.reserveLimit = this.careFirst ? Math.min(5, Math.ceil(down / 3) + (fires ? 1 : 0)) : 0;
     const severe = immediate >= 3 || down >= 5 || fires && down >= 2 || closed >= 2;
     const busy = down > 1 || fires && down || walking >= 4;
     this.level = severe ? 3 : busy ? 2 : down || walking ? 1 : 0;

@@ -1506,6 +1506,17 @@ attribute vec4 iKit;
 const KIT_COLOR = `if (aAux.y > 5.5) vColor.xyz = color;
 `;
 const KIT_VERTEX = `if (abs(aAux.x - iKit.x) > 0.5) transformed = vec3(0.0);
+else if (aAux.y > 8.5) {
+  // Hinge each outer leaf at its own upright. The centre and both
+  // handles stay rigid. A folded panel is lifted clear of the ground.
+  float side = sign(transformed.x), width = abs(transformed.x) - .30;
+  if (width > .018 && iKit.y > .0) {
+    float a = iKit.y * 1.66, c = cos(a), s = sin(a);
+    transformed.x = side * (.30 + width * c - transformed.z * s);
+    transformed.z = width * s + transformed.z * c;
+  }
+  transformed.y += iKit.z;
+}
 else if (aAux.y > 7.5) transformed.y -= iKit.y < aAux.z ? .003 : 0.0;
 else if (aAux.y > 6.5) transformed.y -= aAux.z * iKit.y;
 else if (aAux.y > 0.5 && aAux.y < 5.5) {
@@ -1867,7 +1878,7 @@ function signatureInk(THREE) {
 }
 
 function buildHandToolGeo(THREE) {
-  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind);
+  const W = 1, part = (g, r, gg, b, kind) => finishGeo(THREE, g, r, gg, b, kind, kind === T_SCREEN ? 9 : 0);
   const tiltX = (g, a) => { g.rotateX(a); return g; };
   return mergeGeos(THREE, [
     // Broom: handle along +y from the lower hand, head about 0.95 m below it

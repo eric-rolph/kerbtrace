@@ -671,3 +671,55 @@ describe("a driver who cannot leave the car", () => {
     expect(R.C.n).toBe(0);
   });
 });
+
+describe("privacy and reinforcement", () => {
+  function scene() {
+    const R = rig("gp", 9), p = meadow(R, 40, 8);
+    camera(R, p, 14); run(R, .2);
+    R.cl._zones.push({ x: p.x + 20, y: p.y, z: p.z, r: 16, fx: 1, fz: 0, rx: 0, rz: 1, half: 5, d0: 0, d1: 2 });
+    const place = i => R.C.place(i < 3 ? STATE.DEAD : i % 2 ? STATE.WEAK : STATE.STILL,
+      p.x + Math.floor(i / 3) * 2.79, p.z + (i % 3 - 1) * 3.2,
+      { seed: 18 + i * 7, region: i % 5, ais: i < 3 ? 6 : 4, vx: 0, vz: 0 });
+    return { R, p, place };
+  }
+  it("plants distinct screens between the bank and each of two treatment spots", () => {
+    const { R, place } = scene();
+    const h = [place(0), place(1)];
+    run(R, 105);
+    const panels = R.C.help.filter(w => w.on && w.panel?.ready);
+    expect(panels).toHaveLength(2);
+    for (const p of h) {
+      expect(p.over && p.cover === 1).toBe(true);
+      const w = panels.find(w => w.h === p);
+      expect(w.a.x - p.px).toBeGreaterThan(1.7);
+      expect(Math.sin(w.a.yaw)).toBeGreaterThan(.9);
+      expect(w.panel.spread).toBe(1);
+    }
+    R.cl.reset();
+    expect(R.C.space.boxes.some(b => b.on && b.id >= 760 && b.id < 776)).toBe(false);
+  });
+  it("returns hands to care when a second wave arrives, without abandoning the original patient", () => {
+    const { R, place } = scene(), C = R.C;
+    const h = place(0);
+    run(R, 44);
+    const bearer = C.help.find(w => w.on && w.panel?.ready);
+    expect(bearer).toBeTruthy();
+    const doctor = h.who[K.MEDIC].a;
+    const others = Array.from({ length: 7 }, (_, i) => place(i + 1));
+    run(R, 3);
+    expect(h.who[K.MEDIC].a).toBe(doctor);
+    expect(C.response.careFirst).toBe(true);
+    expect(bearer.reserve).toBe(true);
+    expect(bearer.panel).toBeNull();
+    let contact = false;
+    run(R, 115, () => {
+      if (bearer.on && bearer.reserve && bearer.phase === K.DO && bearer.k > .9) contact = true;
+    });
+    expect(contact).toBe(true);
+    expect(C.response.reassigned).toBeGreaterThan(0);
+    expect(C.response.reinforcements).toBeGreaterThan(0);
+    expect(C.help.some(w => w.on && w.panel)).toBe(false);
+    expect(others.every(q => !q.on || q.assessed)).toBe(true);
+    expect(h.over).toBe(true);
+  });
+});
