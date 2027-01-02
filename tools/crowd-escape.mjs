@@ -24,6 +24,7 @@ try {
     if (path === "/faces.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-faces.mjs", import.meta.url)) });
     if (path === "/visibility.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-visibility.mjs", import.meta.url)) });
     if (path === "/escape.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-escape.mjs", import.meta.url)) });
+    if (path === "/walkways.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./trackside-escape.mjs", import.meta.url)) });
     if (path === "/reactions.js") return route.fulfill({ contentType: "application/javascript", body: await readFile(new URL("./stand-reactions.mjs", import.meta.url)) });
     if (path === "/people.bin") return route.fulfill({ body: gunzipSync(await readFile(new URL("../worker/public/models/people.bin", import.meta.url))) });
     if (!/^\/(js|vendor)\/[\w.-]+\.js$/.test(path)) return route.abort();
@@ -67,7 +68,7 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
       // WebGL keeps constants on the context, not in a vertex array.
       // A link can assign the same location to iE in the stand and
       // aFlee on the track. Restore each probe's constants on rebind.
-      const constants = new Map();
+      const constants = new Map(), buffers = new Map();
       const set = (name, arr) => {
         const i = attr(p, name);
         if (i < 0) return;
@@ -78,7 +79,8 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
           return;
         }
         constants.delete(i);
-        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        if (!buffers.has(i)) buffers.set(i, gl.createBuffer());
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.get(i));
         gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(arr), gl.STATIC_DRAW);
         gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 0, 0);
@@ -110,7 +112,12 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
     }
     if (impact) {
       const { readRows } = await import("/escape.js");
-      return { impact: [24, 60, 120].flatMap(fps => [0, 3].map(mode => readRows(gl, probe, CROWD_VERTEX, mode, fps))) };
+      const { readWalkways } = await import("/walkways.js");
+      const rates = [24, 60, 120];
+      return {
+        impact: rates.flatMap(fps => [0, 3].map(mode => readRows(gl, probe, CROWD_VERTEX, mode, fps))),
+        camps: rates.map(fps => readWalkways(probe, PEOPLE_GLSL(CROWD_GLSL.pars), CLIP_AT.idle, fps))
+      };
     }
     if (race) {
       const { checkRaceCrowds } = await import("/reactions.js");
@@ -209,6 +216,11 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
   }, { impact: process.argv.includes("--impact"), race: process.argv.includes("--race"), feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
   console.log(JSON.stringify(report, null, 2));
   if (report.impact) {
+    for (const r of report.camps) {
+      assert(r.first > .12 && r.first < .55 && r.distance > 1.6, "notice, plant and move away");
+      assert(r.peak < 3.85 && r.last < .005, "turning car and moving circles cannot fling campers");
+      assert(r.sway < .005 && r.below > .8 && !r.hidden, "a blocked person ducks without vanishing");
+    }
     for (const r of report.impact) {
       assert(r.distance > 1.7 && r.first > .12 && r.first < .65, "a real step after noticing danger");
       assert(r.gap >= .42 && r.top < 4.25, "no swaps or sudden jumps across lanes");

@@ -53,6 +53,18 @@ describe("movement in a threatened row", () => {
     expect(m.active).toBe(0);
   });
 
+  it("reuses the sorted neighbours while a warning falls just short of the row", () => {
+    const { m, v, circles, advance } = rig();
+    Object.assign(circles[0], { x: 0, y: -5, z: 1, w: 1 });
+    advance(1/60);
+    const page = m.neighbours.get(v);
+    expect(page).toBeDefined();
+    for (let i = 0; i < 90; i++) advance(1/60);
+    expect(m.active).toBe(0);
+    expect(m.neighbours.get(v)).toBe(page);
+    m.reset();
+    expect(m.neighbours.get(v)).toBeUndefined();
+  });
   it("keeps moving out of damaged seats, then resets for a fresh race", () => {
     const { advance, value, m, circles, items } = rig();
     expect(items[16].rec[14]).toBeLessThan(-2);

@@ -15,6 +15,7 @@ export class RowEscape {
     this.counts = [];
     this.active = 0;
     this.pages = new Map();
+    this.neighbours = new WeakMap();
   }
 
   // The integer is still the section link. The fraction names a person
@@ -36,7 +37,7 @@ export class RowEscape {
   }
 
   reset() {
-    this.pages.clear();
+    this.pages.clear(); this.neighbours = new WeakMap();
     this.active = 0;
   }
 
@@ -50,11 +51,19 @@ export class RowEscape {
       if (!page) {
         if (!alarm || !v.count || !circles.some(s => s.w > .004 &&
             (s.x - v.x) ** 2 + (s.y - v.z) ** 2 <= (v.r + 3.4 * s.z + 1) ** 2)) continue;
-        page = this._page(v);
+        // A gap can remain close to the venue without reaching a
+        // single seat. Sort only once, including on such a near miss.
+        page = this.neighbours.get(v);
+        if (!page || page.array !== v.array || page.count !== v.count) {
+          page = this._page(v);
+          this.neighbours.set(v, page);
+        }
         this.pages.set(v, page);
       }
       if (!this._move(v, page, circles, dt)) { this.pages.delete(v); continue; }
-      n += v.count;
+      // A section may span two draw batches. Size for the full range
+      // of seat numbers even when only one batch is moving.
+      for (const b of page.blocks) n += counts[b] || 0;
     }
     this.active = this.pages.size;
     if (!this.active) return;
@@ -88,14 +97,16 @@ export class RowEscape {
     tex.needsUpdate = true;
   }
 
-  // Cache neighbours only while a venue is affected. Order is measured
+  // Neighbours belong to their venue. Order is measured
   // along each physical row, independently of render batches and props.
   _page(v) {
-    const r = v.array, F = this.flags, depth = new Float32Array(v.count), order = [];
+    const r = v.array, F = this.flags, depth = new Float32Array(v.count), order = [], blocks = new Set();
     const sx = Math.sin(v.v.yaw), sz = Math.cos(v.v.yaw), size = this.size;
     for (let i = 0; i < v.count; ++i) {
       const o = i * size;
       if (!(r[o + 6] & F.PERSON)) continue;
+      const block = Math.floor(-r[o + 14]) - 1;
+      if (block >= 0) blocks.add(block);
       depth[i] = r[o] * sx + r[o + 2] * sz;
       order.push(i);
     }
@@ -116,7 +127,7 @@ export class RowEscape {
       }
       i = j;
     }
-    return { order, gaps, data: new Float32Array(STRIDE * v.count) };
+    return { order, gaps, blocks, array: r, count: v.count, data: new Float32Array(STRIDE * v.count) };
   }
 
   _move(v, { order, gaps, data: a }, circles, dt) {
