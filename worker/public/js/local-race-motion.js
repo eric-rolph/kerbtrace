@@ -113,20 +113,30 @@ class LocalMotion {
 export class LocalRaceFrames extends RaceReplayRecorder {
   _interval = {};
   _detail = null;
+  // One byte of support per car, indexed like the local body samples.
+  // The network and verified time trial formats stay untouched.
+  _support = null;
+  _backers = new Uint8Array(this.maxCars);
   motion = null;
 
   reset() {
     super.reset();
     this._detail?.reset();
+    this._support?.fill(0);
     this.motion = null;
   }
   stepWheels(state) {
     this._detail ??= new LocalMotion(this.maxFrames);
     this._detail.wheels.stepCar(0, state.wheels);
   }
-  recordFrame(time, player, rivals, state, sim, input, rim) {
+  recordFrame(time, player, rivals, state, sim, input, rim, support = null) {
     if (!super.recordFrame(time, player, rivals)) return false;
     const slot = (this._writeIdx + this.maxFrames - 1) % this.maxFrames;
+    if (support) {
+      this._support ??= new Uint8Array(this.maxFrames * this.maxCars);
+      const start = slot * this.maxCars;
+      for (let i = 0; i < this.maxCars; i++) this._support[start+i] = support[i] ?? 0;
+    } else this._support?.fill(0, slot * this.maxCars, (slot + 1) * this.maxCars);
     if (state && sim && input) {
       this._detail ??= new LocalMotion(this.maxFrames);
       this._detail.capture(slot, state, sim, input, rim, rivals, player?.pickup);
@@ -136,9 +146,40 @@ export class LocalRaceFrames extends RaceReplayRecorder {
     return true;
   }
   copyMotion(source, first, last, offset) {
+    if (source._support) {
+      this._support ??= new Uint8Array(this.maxFrames * this.maxCars);
+      this._support.set(source._support.subarray(first * this.maxCars, last * this.maxCars), offset * this.maxCars);
+    }
     if (!source._detail) return;
     this._detail ??= new LocalMotion(this.maxFrames);
     this._detail.copy(source._detail, first, last, offset);
+  }
+  // After sampling the cars. On a seek, replay the preceding reactions,
+  // not the standings at the finish. Do not play any historical sounds.
+  showAudience(audience, seconds, poses, count) {
+    if (!this._support || !count) { audience.clear(); return; }
+    const { from, to, alpha } = this._interval;
+    const at = alpha >= 1 ? to : from;
+    if (seconds < audience.time || seconds - audience.time > .25) {
+      audience.clear();
+      this._past ??= RaceReplayRecorder.createSamplePool(this.maxCars);
+      const n = this.maxFrames, oldest = this._frameCount < n ? 0 : this._writeIdx;
+      let slot = at;
+      while (slot !== oldest && seconds - this._times[slot] < 2.8) slot = (slot + n - 1) % n;
+      for (; slot !== at; slot = (slot + 1) % n) {
+        const t = this._times[slot];
+        if (t - audience.time < .095 || seconds - t < .02) continue;
+        const cars = this._counts[slot];
+        for (let i = 0; i < cars; i++) {
+          const a = this._past[i], k = slot * this._frameFloats + i * this.stride;
+          a.x = this._buf[k]; a.y = this._buf[k+1]; a.z = this._buf[k+2];
+          this._backers[i] = this._support[slot * this.maxCars + i];
+        }
+        audience.follow(t, this._past, this._backers, cars);
+      }
+    }
+    for (let i = 0; i < count; i++) this._backers[i] = this._support[at * this.maxCars + i];
+    audience.follow(seconds, poses, this._backers, count);
   }
   sampleAt(seconds, poses, interval = null) {
     interval ??= this._interval;

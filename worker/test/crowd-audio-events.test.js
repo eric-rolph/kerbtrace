@@ -632,6 +632,27 @@ const ZONES = {
 };
 
 describe("EngineAudio crowd places", () => {
+
+  it("lets the leading stand clap alone, then hands the sound to the bank and leaves the camp quiet", async () => {
+    const { audio, step } = await placesAudio();
+    audio.setCrowdZones(ZONES);
+    const sections = [1.3, 0, 0, 0, 0];
+    step(.5, { sections });
+    const place = i => audio.places.slots.find(s => s.place === i);
+    expect(place(0).clap.value).toBeGreaterThan(.85);
+    expect(place(0).cheer.value).toBeGreaterThan(.85);
+    expect(place(1).clap.value).toBe(0);
+    expect(place(3).cheer.value).toBeLessThan(.04);
+    sections[0] = 0; sections[1] = 1.25;
+    step(.4, { sections });
+    expect(place(0).clap.value).toBe(0);
+    expect(place(1).clap.value).toBeGreaterThan(.8);
+    step(2, { sections, hush: 1 });
+    expect(place(1).clap.value).toBeLessThan(.09);
+    step(.2, { sections, silent: true });
+    expect(place(1).cheer.value).toBeLessThan(.01);
+  });
+
   it("leaves still stand coordinates alone and snaps all three when assigning another stand", () => {
     const axis = () => ({ setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn() });
     const pan = { positionX: axis(), positionY: axis(), positionZ: axis() };

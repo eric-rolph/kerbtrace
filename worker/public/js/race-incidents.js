@@ -46,8 +46,8 @@ export class LocalRaceRecorder extends LocalRaceFrames {
     if (!this._slots.length) this._slots = Array.from({ length: LIMIT }, () => ({ recording: new LocalRaceFrames(CLIP_FRAMES) }));
   }
 
-  recordFrame(time, player, rivals, state, sim, input, rim) {
-    if (!super.recordFrame(time, player, rivals, state, sim, input, rim)) return false;
+  recordFrame(time, player, rivals, state, sim, input, rim, support = null) {
+    if (!super.recordFrame(time, player, rivals, state, sim, input, rim, support)) return false;
     if (time >= this._due) this._capture(time);
     this.roadTape.record(time, this.roadPicture, this._watchable);
     return true;

@@ -139,6 +139,8 @@ const V_BALLOON = 0, V_SCUFFLE = 1, V_PHOTOG = 2, V_PHONES = 3, V_VENDOR = 4, V_
   V_PIT = 21, V_EVAC = 22, V_MARSHAL = 23, V_PIT_CHEER = 24, V_PIT_HIGHFIVE = 25, V_SECURITY_RUN = 26;
 const NV = 27;
 const N_AMBIENT = 21;
+const OPENING_SCENES = new Set([V_PHOTOG, V_PHONES, V_VENDOR, V_SHOULDERS, V_NAPPER,
+  V_PICNIC, V_RADIO, V_DOG, V_SLEEPER, V_MAP, V_AUTOGRAPH]);
 const V_NAMES = ["balloon", "scuffle", "photographer", "phones", "vendor", "spill", "beachball", "wave",
   "celebrate", "hat", "late", "heli", "shoulders", "napper",
   "picnic", "frisbee", "radio", "dog", "sleeper", "map", "autograph", "pit_life", "evacuate", "fire_marshals",
@@ -678,7 +680,7 @@ class Actor {
     this.gazeT = 0; this.gazeWait = 0; this.gazeX = 0; this.gazeY = 0; this.gazeZ = 0; this.gazeCar = null; // a look that interrupts nothing
     // Watching the race: a pass is one car, or several close together
     this.trackS = NaN; this.trackX = 0; this.trackZ = 0;
-    this.passOn = false; this.passN = 0; this.passT = 0; this.passGap = 0; this.passLook = false; this.passCheer = false; this.passRow = 0;
+    this.passOn = false; this.passN = 0; this.passT = 0; this.passGap = 0; this.passLook = false; this.passCheer = false; this.passPeak = 0; this.passRow = 0;
     this.aside = 0; this.asideYaw = 0; // direction along the pane before ducking, or zero away from it
     this.leadR = false;       // the child they lead away walks on their right
     this.grief = 0;
@@ -1321,7 +1323,7 @@ class Vignette {
 /** One car as the crowd sees it: smoothed velocity, how hard it is turning and where it is on the lap. */
 class Car {
   constructor() {
-    this.on = false; this.player = false; this.seen = false;
+    this.on = false; this.player = false; this.seen = false; this.support = 0;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vz = 0; this.speed = 0; this.yaw = NaN;
     this.turn = 0;            // rad/s
@@ -2160,11 +2162,14 @@ export class CrowdLife {
     this._subdued = false; this._cautionCtx = false; this._cautionNotify = false;
     this._celebrateT = 0;
     this._dirTimer = 0.4;
-    this._initialBurst = 8;
+    this._initialBurst = MAX_AMBIENT_VIG;
+    this._seated = false;
     this._pitCd = 0;
     this._seatTmp = [{ row: 0, x: 0 }, { row: 0, x: 0 }];
     this._rivals = null;
     this._cars = [];
+    this._passing = [];
+    this._watchTime = -Infinity;
     for (let i = 0; i < MAX_CARS; i++) this._cars.push(new Car());
     this._buildTrackLine();
     this._inc = new Incident(); this._mourn = this._mournR = 0;
@@ -2383,12 +2388,14 @@ export class CrowdLife {
     }
   }
 
-  update(dtSec, ctx) {
+  update(dtSec, ctx, opening = false) {
     if (!this._enabled) return;
     let dt = Number.isFinite(dtSec) ? dtSec : 0;
     if (dt < 0) dt = 0; else if (dt > 0.1) dt = 0.1;
     this._readCtx(ctx, dt);
-    if ((ctx && ctx.paused) || dt <= 0) {
+    const paused = ctx?.paused || dt <= 0;
+    if (opening) this._seatAudience(paused);
+    if (paused) {
       this._finalizeMeshes(true); // the photo camera may turn while nothing updates
       this._pushReaction();
       return;
@@ -2539,10 +2546,12 @@ export class CrowdLife {
     this._epoch++;
     this._rs = (this._seed0 + Math.imul(this._epoch, 0x9E3779B9)) >>> 0;
     this._runAt = securityWindow(this._rs);
-    this._dirTimer = 0.4; this._initialBurst = 8; this._pitCd = 0;
+    this._dirTimer = 0.4; this._initialBurst = MAX_AMBIENT_VIG; this._pitCd = 0;
+    this._seated = false;
     this._time = 0;
     this._castSeed = 0;
     for (let k = 0; k < MAX_CARS; k++) this._cars[k].on = false;
+    this._watchField(null);
     this.hush = 0; this.applause = 0;
     this.joy = this._gladAmt = 0; this._inc.glad = 0; this._inc.on = false; this._inc.grade = 0; this._inc.wreck = false; this._inc.hurt = 0; this._inc.hurtT = 0; this._mourn = this._mournR = 0; this._clapT = 0; this._quiet.on = false;
     for (let k = 0; k < 2; k++) { this.clearSlots[k].amt = 0; this.clearSlots[k].r = 0.01; this.clearSlots[k].held = false; this._clearCar[k] = null; }
@@ -2924,7 +2933,10 @@ export class CrowdLife {
     }
     this._cockpit = !!(c && c.cockpit);
     this._rivals = c && Array.isArray(c.rivals) && c.rivals.length ? c.rivals : null;
-    if (dt > 0 && !(c && c.paused)) this._trackCars(dt);
+    if (dt > 0 && !(c && c.paused)) {
+      this._trackCars(dt);
+      this._watchField(c?.audience);
+    }
     const caution = !!(c && c.caution); // debounced race caution; flagMode 2 also means 'you ran wide'
     if (caution !== this._cautionCtx) { this._cautionCtx = caution; this._applySubdued(); }
     const heli = this._amb?.userData?.tvHelicopter;
@@ -2983,6 +2995,26 @@ export class CrowdLife {
     if (!p) return false;
     const along = (x - p.bx) * p.tx + (z - p.bz) * p.tz, out = (x - p.bx) * p.fx + (z - p.bz) * p.fz;
     return out > -8 && out < 0.6 && along > p.minAlong - 45 && along < p.maxAlong + 45;
+  }
+
+  // Stable order for the people beside the course. The small set of
+  // nearby hazards stays separate so this changes no avoidance decisions.
+  _watchField(field) {
+    if (!field?.active) {
+      if (this._watchTime !== -Infinity) for (const c of this._passing) c.on = false;
+      this._watchTime = -Infinity;
+      return;
+    }
+    const dt = field.time - this._watchTime;
+    if (dt === 0) return;
+    this._watchTime = field.time;
+    for (let i = 0; i < Math.max(this._passing.length, field.count); i++) {
+      const c = this._passing[i] ??= new Car();
+      if (i >= field.count || !field.interest[i]) { c.on = false; continue; }
+      if (dt < 0 || dt > .25) c.on = false;
+      c.support = field.interest[i] / 128;
+      this._followCar(c, field.cars[i], 0, c.on ? dt : .033, NaN);
+    }
   }
 
   _trackCars(dt) {
@@ -3879,7 +3911,29 @@ export class CrowdLife {
     return (dx * this._camFwd.x + dy * this._camFwd.y + dz * this._camFwd.z) > 0.35 * d;
   }
 
-  _director(dt) {
+  // Choose ordinary activity already present when the camera arrives.
+  // Keep two scenes free for later arrivals. Use the director's actual
+  // anchor, capacity and cooldown rules, without running the world ahead.
+  _seatAudience(paused) {
+    if (this._seated) return;
+    this._seated = true;
+    if (this._inc.on || this._alarmed || this._quiet.on || this._hazards.some(h => h.active)) return;
+    // A narrow verge can run out of suitable places before the seats fill.
+    for (let i = 0; i < 2 * MAX_AMBIENT_VIG && this._initialBurst > 2; i++) {
+      this._dirTimer = 0;
+      this._director(0, true);
+    }
+    if (paused) {
+      // The player may seek while paused and never press Play. Pose the
+      // actors and the things in their hands once, at their starting marks.
+      this._stepVignettes(0);
+      this._stepActors(0);
+      this._stepProps(0);
+      this._updateStats();
+    }
+  }
+
+  _director(dt, opening = false) {
     // Pit-lane life: always some activity when the pit is near the camera or car
     if (this._pit && this._pit.vig < 0 && this._pitCd <= 0) {
       this._pitPt(this._pit.boxes[this._pit.playerIdx], 0, this._v1);
@@ -3908,7 +3962,7 @@ export class CrowdLife {
     let total = 0;
     const sc = this._scoreTmp;
     for (let t = 0; t < N_AMBIENT; t++) {
-      let w = V_WEIGHT[t];
+      let w = opening && !OPENING_SCENES.has(t) ? 0 : V_WEIGHT[t];
       if (this._vCooldown[t] > 0 || this._vCount[t] >= V_MAXCONC[t]) w = 0;
       if (this._subdued) w *= V_DROPS_ON_CAUTION[t] ? 0 : 0.55;
       if ((this._alarmed || this.hush > 0.2) && t !== V_PHONES && t !== V_PHOTOG) w = 0; // nobody starts a beach ball beside a fire
@@ -8193,7 +8247,9 @@ export class CrowdLife {
           }
         }
         if (a.dist > 70 && a.posed && !security && ((i & 1) !== lodFrame)) continue;
-        this._evalPose(a, a.lodAcc);
+        // Gesture velocities need a finite sample interval even for the
+        // first still of a paused replay. The actor's clock stays frozen.
+        this._evalPose(a, a.lodAcc || 1 / 60);
         a.lodAcc = 0;
         this._rig(a);
         if (this.figures && isCrew(a.role)) this._figure(a);
@@ -8772,9 +8828,10 @@ export class CrowdLife {
       a.trackS = this._ts[i]; a.trackX = a.x; a.trackZ = a.z;
     }
     let best = null, score = Infinity, when = 0;
-    for (let k = 0; k < MAX_CARS; k++) {
-      const c = this._cars[k];
-      if (!c.on || c.fresh < 2 || c.speed < 16) continue;
+    const cars = this._watchTime === -Infinity ? this._cars : this._passing;
+    for (let k = 0; k < cars.length; k++) {
+      const c = cars[k];
+      if (!c.on || c.fresh < 2 || c.speed < (c.support > .8 ? 5 : 16)) continue;
       const dx = a.x - c.x, dz = a.z - c.z, d2 = dx * dx + dz * dz;
       if (d2 > 170 * 170) continue;
       const reach = clamp(c.speed * 2.5, 40, 140);
@@ -8787,7 +8844,7 @@ export class CrowdLife {
       } else ahead = (dx * c.vx + dz * c.vz) / c.speed;
       const t = ahead / c.speed;
       if (ahead > reach || t < -1.5) continue;
-      const s = t > -0.35 ? Math.max(0, t) : 3 - t; // the next one in preference to one that has gone
+      const s = t > -.35 ? Math.max(0, t) - .55 * c.support : 3 - t; // prefer a live battle to one already past
       if (s < score) { score = s; best = c; when = t; }
     }
     if (!best) {
@@ -8802,27 +8859,39 @@ export class CrowdLife {
       const first = !a.passOn;
       a.passOn = true; a.passT = 0; a.passN++;
       a.passLook = hash2(a.seed, a.passN) < share * (a.busy && !a.cast ? 0.85 : 1);
+      a.passPeak = 0;
       a.passCheer = hash2(a.seed + 0.31, a.passN) < (a.passRow >= 4 ? 0.15 : 0.34);
       if (first || a.gazeT <= 0) a.gazeWait = 0.6 * hash2(a.seed + 0.77, a.passN);
+    }
+    // A charge can reach the rail in the middle of an ordinary pack.
+    // Some look up from their picnic, others keep talking. Never interrupt
+    // a task or a scheduled incident response to applaud a driver.
+    const boost = clamp((best.support - .58) / .92, 0, 1);
+    if (boost > a.passPeak) {
+      a.passPeak = boost;
+      if (!a.busy && !a.cast && hash2(a.seed + .29, a.passN) < boost * .79) a.passLook = true;
+      if (hash2(a.seed + .31, a.passN) < .24 + boost * .65) a.passCheer = true;
     }
     a.passT += dt;
     if (!a.passLook) return;
     a.gazeCar = best;
     a.gazeT = 0.35;
-    if (a.passCheer && when < 0.75 && when > -0.6) { a.passCheer = false; this._cheerPass(a); }
+    const reaction = best.support > 0 ? .49 - .67 * hash2(a.seed + .77, a.passN) : .75;
+    if (a.passCheer && when < reaction && when > -.65) { a.passCheer = false; this._cheerPass(a, boost); }
   }
 
   /** Hands join in: only from people who have them free, never under a yellow or beside an accident. */
-  _cheerPass(a) {
+  _cheerPass(a, boost) {
     if (a.cast || a.busy || a.react || a.reply || a.attachTo >= 0 || a.exiting || this._subdued || this._solemnAt(a.x, a.z)) return;
     if (a.role === R_MARSHAL || a.role === R_SECURITY || a.role === R_VENDOR || a.role === R_PHOTOG || a.role === R_MECH || a.role === R_ENGINEER || a.act === A_SELFIE) return;
     const s = hash2(a.seed + 0.13, a.passN);
     if (a.propR >= 0 && this._props[a.propR].kind === P_PHONE) a.react = A_PHONE;
     else if (a.role === R_KID) a.react = s < 0.5 ? A_POINT : A_JUMP;
+    else if (boost > .6) a.react = s < .45 ? A_CLAP : s < .75 ? A_CHEER : s < .86 ? A_POINT : A_FIST;
     else a.react = s < 0.28 ? A_CLAP : s < 0.55 ? A_CHEER : s < 0.72 ? A_POINT : s < 0.86 || !this._handsFree(a) ? A_FIST : A_NERVES;
     a.react = this._raceGesture(a, a.react);
     if (!a.react) return;
-    a.reactT = (a.react === A_NERVES ? 3.6 : 1.7) + a.seed;
+    a.reactT = (a.react === A_NERVES ? 3.6 : 1.7 + .95 * boost) + a.seed;
     a.lookMode = L_CAR;
   }
 

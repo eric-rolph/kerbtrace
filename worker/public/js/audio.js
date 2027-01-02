@@ -3520,7 +3520,8 @@ export class EngineAudio {
       const stir = Math.max(excite, 0.7 * burst);
       this.places.update(this._pose.x, this._pose.y, this._pose.z,
         active ? clamp(0.62 + 0.35 * stir, 0, 1) * (1 - 0.93 * mood.hush) : 0, Math.max(mood.worry, mood.hush),
-        clamp(applause * 0.9, 0, 1), clamp((stir - 0.3) * 1.1, 0, 1) * talk, cockpit);
+        clamp(applause * 0.9, 0, 1), clamp((stir - 0.3) * 1.1, 0, 1) * talk, cockpit,
+        active ? opts.sections : null, talk);
       for (const radio of this._campRadios) radio.level = 1 - mood.hush;
     }
     if (this.crowdWorklet) {

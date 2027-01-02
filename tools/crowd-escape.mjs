@@ -5,7 +5,8 @@
 // inspect the smaller hands in the next rows. --landmarks records the
 // fine skin contacts for tools/stand-hands.py. --guests checks fresh
 // poses without re-fitting the skin. --footing checks seated and standing
-// shoe contact separately. No external requests.
+// shoe contact separately. --race follows passes from the first row
+// to the last with a second, distant stand as a control. No external requests.
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { chromium } from "playwright";
@@ -31,7 +32,7 @@ try {
     await route.fulfill({ contentType: "application/javascript", body });
   });
   await page.goto("http://localhost/");
-  const report = await page.evaluate(async ({ lod, fit, guests, feet }) => {
+  const report = await page.evaluate(async ({ lod, fit, guests, feet, race }) => {
     const { CROWD_VERTEX, CROWD_GLSL } = await import("/js/crowd-mesh.js");
     const { PEOPLE_GLSL, poseTexture, CLIP_AT } = await import("/js/race-day-world.js");
     const gl = document.querySelector("canvas").getContext("webgl2");
@@ -104,6 +105,10 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
         gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, output);
       }
       return { uniform, set, sample, activate, program: p };
+    }
+    if (race) {
+      const { checkRaceCrowds } = await import("/reactions.js");
+      return { race: await checkRaceCrowds(gl, probe, CROWD_VERTEX) };
     }
     if (feet) {
       const { footing } = await import("/footing.js");
@@ -192,9 +197,24 @@ void main() { gl_Position = vec4(0.0); ${main} }`));
     const visibility = await checkStandView(probe, CROWD_VERTEX);
     return { perScene: n, faces, phones, gestures, visibility, reactions, stand: { start: spread(starts), peak: spread(peaks), spacing, drift, clearance },
       trackside: { start: spread(delays), peak: spread(pace), peakJump, endpoint }, reverse };
-  }, { feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
+  }, { race: process.argv.includes("--race"), feet: process.argv.includes("--footing"), lod: process.argv.includes("--middle") ? 1 : 0, fit: process.argv.includes("--landmarks"), guests: process.argv.includes("--guests") });
   console.log(JSON.stringify(report, null, 2));
-  if (report.footing && !process.argv.includes("--observe")) {
+  if (report.race) {
+    const { seats, routine, leader, comeback, winner, close } = report.race;
+    const rank = [routine,leader,comeback,winner];
+    for (let i = 1; i < rank.length; i++) {
+      for (const key of ["totalUp","totalRaised","totalClaps"])
+        assert(rank[i][key] > rank[i-1][key], key + " grows with support");
+    }
+    for (const run of [leader,comeback,winner,close]) {
+      const places = run.people.slice(0,-1), remote = run.people.at(-1);
+      assert(places.every(row => row.standing > seats/10 && row.standing < .86*seats &&
+        row.hands > 10 && row.claps > 10 && !row.tail), "every section rises, cheers, claps and settles");
+      assert(!(remote.standing || remote.hands || remote.claps), "no pass in the distant stand");
+      assert(places.at(-1).when - places[0].when > 52/run.speed, "the crest follows the car");
+      assert(run.jump < .06 && run.neck < .34 && run.together <= .10*seats, "stagger natural turns and rises");
+    }
+  } else if (report.footing && !process.argv.includes("--observe")) {
     for (const pass of report.footing) {
       const { adults, children } = pass;
       if (pass.wave) assert(adults.rose === adults.n, "the row still gets up to join the wave");

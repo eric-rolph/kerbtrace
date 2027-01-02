@@ -5,6 +5,9 @@ import { RecordedRivals } from "./recorded-rivals.js";
 
 const APPLAUSE = ["s_ovation_1", "s_ovation_2"];
 const CHEER = ["s_cheer_1", "s_cheer_3"];
+const STANDS = ["s_p1_2", "s_cheer_3", "s_record_1", "s_ovation_2", "s_cheer_1"];
+const ROWS = ["s_ovation_2", "s_p1_2", "s_cheer_3"];
+const ease = x => { const k = clamp(x); return k*k*(3 - 2*k); };
 const RESPONSES = {
   start: CHEER, overtake: CHEER, lead: ["s_p1_2"], sector: APPLAUSE, pb: APPLAUSE,
   salute: CHEER, victory: APPLAUSE, finish: APPLAUSE, beat_ghost: CHEER, record: ["s_record_1"],
@@ -285,10 +288,18 @@ export class TracksideRecordings {
     if ((win || salute) && !this.race) return;
     if (win && this.shots.some(v => v.on && v.win)) return;
     if (RESPONSES[kind] && (danger || win ? t >= this.panicAfter : t >= this.reactAt)) {
-      const stand = closestPlace(this.places, ear, pos, false, 110, p);
+      // The rising seats already identify the actual place. A smaller
+      // bank by the microphone must not steal another stand's response.
+      const section = salute && this.places[pos.zone];
+      const stand = section || closestPlace(this.places, ear, pos, false, 110, p);
+      if (section) {
+        p.x = pos.x + section.fx * section.back;
+        p.y = section.y;
+        p.z = pos.z + section.fz * section.back;
+      }
       if (stand) {
         const clip = win ? this.banks.clip("s_ovation_win") ?? this.pick(APPLAUSE) ?? this.pick(CHEER)
-          : a.events?.crowd(kind) ?? this.pick(RESPONSES[kind]);
+          : section ? this.pick(STANDS) : a.events?.crowd(kind) ?? this.pick(RESPONSES[kind]);
         if (clip) {
           const strength = clamp(amount, .15, 1.2) * clamp(Math.sqrt(stand.size / 80), .31, 1);
           if (win) {
@@ -296,6 +307,22 @@ export class TracksideRecordings {
           }
           const range = win ? 86 : salute ? 68 : 54;
           this.shot(clip, p, t, strength / (1 + (distance(p, pos) / range) ** 2), false, false, danger, 0, win, salute);
+          // A close cry, then the back rows. Use two different long
+          // recordings. The short attacks for individual overtakes would
+          // sound like tyre strikes repeated at every passing stand.
+          if (section && section.size >= 42 && !this.compact && !a.quality) {
+            const behind = this.pick(ROWS);
+            if (behind && behind.id !== clip.id) {
+              const drift = clamp((pos.x - section.x) * section.rx + (pos.z - section.z) * section.rz,
+                -section.half, section.half);
+              const shift = clamp(drift + (drift > 0 ? -1 : 1) * 17, -section.half, section.half);
+              const other = this.near;
+              other.x = section.x + shift * section.rx + (section.back + 3) * section.fx;
+              other.y = section.y + 1.4;
+              other.z = section.z + shift * section.rz + (section.back + 3) * section.fz;
+              this.shot(behind, other, t, .45 * strength, false, false, false, .19 + .17 * Math.random(), false, true);
+            }
+          }
           // A second section can join a big reaction a few beats later.
           // Give it another take, and leave room for the PA or one person.
           if (!win && !salute && strength > .8 && !this.compact && !a.quality && RESPONSES[kind].length > 1) {
@@ -337,7 +364,7 @@ export class TracksideRecordings {
 
   shot(clip, p, t, strength, words, pa, danger, lag = 0, win = false, salute = false) {
     const d = distance(p, this.audio._pose);
-    const delay = lag + d / 343 + (danger ? .06 : .12 + Math.random() * .15);
+    const delay = lag + d / 343 + (salute ? .02 + Math.random() * .045 : danger ? .06 : .12 + Math.random() * .15);
     const rate = words ? 1 : .956 + .088 * Math.random();
     // One sentence and at most two short responses. A serious alarm
     // supersedes any celebration, including a delayed one.
@@ -351,6 +378,14 @@ export class TracksideRecordings {
     }
     const v = this.play(clip, false, { delay, rate, highpass: pa ? 460 : words ? 145 : 110, stereo: win || salute });
     Object.assign(v, { x: p.x, y: p.y, z: p.z, words, pa, danger, strength, win, salute });
+    if (salute || win) {
+      // The voice starts after propagation. Schedule the shape against
+      // its audible duration, independent of the pan and distance ramps.
+      v.arrival = t + delay;
+      v.end = v.arrival + clip.duration / rate;
+      v.attack = win ? .18 : .27 + Math.random() * .19;
+      v.release = win ? 1.15 : Math.min(.77, .46 * clip.duration / rate);
+    }
     this.shots.push(v);
     this.place(v, t);
   }
@@ -359,9 +394,9 @@ export class TracksideRecordings {
     const ear = this.audio._pose, d = distance(v, ear), cockpit = inside(this.camera);
     // The whole grandstand is louder and carries further than one group.
     // The source stays at the stand as the car pulls away.
-    const far = v.win ? 235 : v.pa ? 145 : v.words ? 62 : 125;
+    const far = v.win ? 235 : v.salute ? 165 : v.pa ? 145 : v.words ? 62 : 125;
     if (d > far) { v.stop(t); return; }
-    const ref = v.win ? 55 : v.salute ? 40 : v.pa ? 39 : v.words ? 21 : 25;
+    const ref = v.win ? 55 : v.salute ? 48 : v.pa ? 39 : v.words ? 21 : 25;
     // A whole section radiates along the straight. Let its applause fall
     // off more slowly than a point source, with a smooth exit at the end.
     const drop = Math.min(1, ref / Math.max(1, d));
@@ -376,7 +411,9 @@ export class TracksideRecordings {
       const vel = this.listenerVelocity;
       const speed = vel ? Math.hypot(vel.x, vel.y, vel.z) : 0;
       const pass = clamp(((Number.isFinite(speed) ? speed : 0) - 10) / 30);
-      scale = v.win ? 2.1 + .8 * pass : 1.5 + .8 * pass;
+      scale = v.win ? 2.1 + .8 * pass : 1.10 + .72 * pass;
+      scale *= ease((t - v.arrival) / v.attack) * ease((v.end - t) / v.release);
+      if (v.salute && cockpit) scale *= 1.26;
       pan *= .72 + .28 * clamp(d / 100);
     }
     const level = v.strength * gain * (cockpit ? .55 : 1) * scale;
@@ -407,7 +444,7 @@ export class TracksideRecordings {
     }
     this.bed.stand = stand;
     const d = distance(ear, p);
-    const gain = .43 * clamp(Math.sqrt(stand.size / 95), .31, 1) * clamp(21 / Math.max(1, d)) *
+    const gain = .49 * clamp(Math.sqrt(stand.size / 95), .31, 1) * clamp(21 / Math.max(1, d)) *
       clamp((85 - d) / 25) * (inside(this.camera) ? .43 : 1) * (1 - .96 * a._crowdMood.hush);
     this.bed.place(t, gain, side(ear, p.x, p.y, p.z, d), (inside(this.camera) ? 3250 : 9600) / (1 + d / 60), 0, .065);
   }

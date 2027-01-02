@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { finishReaction, lapReaction, LeaderStands } from "../public/js/crowd-react.js";
+import { finishReaction, lapReaction, StandAccents } from "../public/js/crowd-react.js";
 import { keepSolemn } from "../public/js/aftermath-audio.js";
 import { FIELD } from "../public/js/field-catalog.js";
 import { EngineAudio } from "../public/js/audio.js";
@@ -78,23 +78,54 @@ function stage({ rate = 48000, compact = false, mono = false, race = true, full 
 }
 
 describe("field bank coverage", () => {
-  it("greets the leader once per section and allows distinct sections on the victory lap", () => {
-    const stands = new LeaderStands();
-    expect(stands.visit(-1, 1, 10, 2, false)).toBe(false);
-    expect(stands.visit(8, .64, 10, 2, false)).toBe(false);
-    expect(stands.visit(8, .68, 10, 2, false)).toBe(true);
-    expect(stands.visit(9, .9, 12, 2, false)).toBe(false);
-    expect(stands.visit(8, .9, 21, 2, false)).toBe(false);
-    expect(stands.visit(9, .9, 22, 2, false)).toBe(false);
-    expect(stands.visit(12, .8, 23, 2, false)).toBe(true);
-    expect(stands.visit(8, .9, 90, 3, false)).toBe(true);
+  it("leaves room for the flag and keeps one recording per passing group", () => {
+    const stands = new StandAccents();
+    expect(stands.visit(-1, 10, false)).toBe(false);
+    expect(stands.visit(8, 10, false)).toBe(true);
+    expect(stands.visit(9, 11, false)).toBe(false);
+    expect(stands.visit(8, 13, false)).toBe(false);
+    expect(stands.visit(9, 14, false)).toBe(false);
+    expect(stands.visit(12, 14, false)).toBe(true);
+    expect(stands.visit(8, 90, false)).toBe(true);
     stands.flag(175);
-    expect(stands.visit(8, .9, 176, 3, true)).toBe(false);
-    expect(stands.visit(9, .9, 181.1, 3, true)).toBe(true);
-    expect(stands.visit(10, .9, 184, 3, true)).toBe(false);
-    expect(stands.visit(11, .9, 185.7, 3, true)).toBe(true);
+    expect(stands.visit(8, 176, true)).toBe(false);
+    expect(stands.visit(9, 181.1, true)).toBe(true);
+    expect(stands.visit(10, 182, true)).toBe(false);
+    expect(stands.visit(11, 184, true)).toBe(true);
     stands.reset();
-    expect(stands.visit(8, .9, 10, 1, false)).toBe(true);
+    expect(stands.visit(8, 10, false)).toBe(true);
+  });
+
+  it("builds a welcome where the fans stood up and tapers the edges of both recordings", async () => {
+    const { a, f, warm, played } = stage();
+    a.setCrowdZones({ stands: [stand(12), stand(-28)] });
+    a.scene = "drive";
+    await warm();
+    const ids = new Set();
+    for (let i = 0; i < 5; i++) {
+      a.ctx.currentTime += 4;
+      f.event("salute", { x: -28, y: 1, z: 9, zone: 1 });
+      const voices = played.filter(v => v.on && v.salute);
+      expect(voices.length).toBeGreaterThan(0);
+      expect(voices.length).toBeLessThanOrEqual(2);
+      ids.add(voices[0].id);
+      if (voices.length > 1) {
+        expect(voices[1].id).not.toBe(voices[0].id);
+        expect(voices[1].arrival - voices[0].arrival).toBeGreaterThan(.10);
+        expect(voices[1].z).not.toBe(voices[0].z);
+      }
+      for (const v of voices) {
+        expect(v.x).toBeLessThan(-27);
+        expect(v.level.gain.value).toBe(0);
+        expect(v.end - v.arrival).toBeGreaterThan(1);
+        f.place(v, v.arrival + v.attack);
+        expect(v.level.gain.value).toBeGreaterThan(0);
+        f.place(v, v.end - .004);
+        expect(v.level.gain.value).toBeLessThan(.002);
+        v.source.onended();
+      }
+    }
+    expect(ids.size).toBe(5);
   });
 
   it("stops a celebration at a serious incident without erasing panic or hush", async () => {

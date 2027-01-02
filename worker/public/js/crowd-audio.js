@@ -883,7 +883,7 @@ export class CrowdCheerSynth {
           this.clapEnv[c] = 0;
         }
       }
-      const clapGain = .83 + .48 * Math.min(1, clapDrive);
+      const clapGain = .61 + .31 * Math.min(1, clapDrive);
       roarL += clapL * clapGain;
       roarR += clapR * clapGain;
 
@@ -1250,7 +1250,7 @@ export class VoiceBank {
     for (let i = from; i < from + n; i++) {
       const t = i / sr, w = R.u() * 2 - 1;
       if (clip.kind === VOICE.CLAP) { // palms, then the air under them
-        const e = Math.min(1, t / 0.0006) * Math.exp(-t / 0.0075);
+        const e = Math.min(1, t / 0.0017) * Math.exp(-t / 0.0105);
         d[i] = (this.f[0].tick(w) * 1.5 + this.f[1].tick(w) * 0.8 * Math.exp(-t / 0.003)) * e;
       } else { // two fingers: up, over and away
         const k = i / d.length, up = k < 0.35 ? k / 0.35 : 1;
@@ -1391,7 +1391,7 @@ export class CrowdPlacesSynth {
       const rate = clamp(o.size * 1.5, 6, 130) * Math.min(1, o.clap);
       o.nextClap -= dt;
       while (o.nextClap <= 0) {
-        this._grain(z, VOICE.CLAP, 0.62 * Math.sqrt(o.clap) * R.r(0.3, 1), Math.max(0, o.nextClap + dt), R.r(0.78, 1.3));
+        this._grain(z, VOICE.CLAP, 0.37 * Math.sqrt(o.clap) * R.r(0.3, 1), Math.max(0, o.nextClap + dt), R.r(0.78, 1.3));
         o.nextClap += -Math.log(1 - 0.999 * R.u()) / rate;
       }
     } else o.nextClap = 0;
@@ -1518,15 +1518,17 @@ export class CrowdPlaces {
   }
 
   /** Once a frame. Amounts 0..1; `cockpit` 0..1 dulls everything. */
-  update(x, y, z, murmur, worry, clap, cheer, cockpit) {
+  update(x, y, z, murmur, worry, clap, cheer, cockpit, sections = null, talk = 1) {
     const t = this.ctx.currentTime, L = this.list, near = this.near, slots = this.slots;
     near.fill(-1);
     for (let i = 0; i < L.length; i++) {
       const p = L[i], along = clamp((x - p.x) * p.rx + (z - p.z) * p.rz, -p.half, p.half);
       const d = this.dist[i] = Math.hypot(p.x + p.rx * along - x, p.z + p.rz * along - z);
       if (d > PLACE_REACH) continue;
-      let rank = d;
-      for (let k = 0; k < PLACE_VOICES; k++) if (slots[k].place === i) rank = d * 0.78 - 4; // whoever is speaking keeps the floor
+      // A nearer quiet group does not always drown out a packed stand.
+      // Keep the previous voice when two groups are much alike.
+      let rank = d - Math.min(22, 20 * (sections?.[i] ?? 0) * talk);
+      for (let k = 0; k < PLACE_VOICES; k++) if (slots[k].place === i) rank -= d * .22 + 4;
       this.rank[i] = rank;
       for (let k = 0; k < PLACE_VOICES; k++) {
         if (near[k] >= 0 && rank >= this.rank[near[k]]) continue;
@@ -1566,7 +1568,15 @@ export class CrowdPlaces {
       this._nearest(p, x, z, s);
       this._move(s, t, false);
       const d = s.d = this.dist[s.place], edge = clamp((PLACE_REACH - d) / 50, 0, 1), k = (1 - 0.42 * cockpit) * edge;
-      this._set(s.murmur, murmur * k); this._set(s.worry, worry); this._set(s.clap, clap * k * (p.camp ? 0.6 : 1)); this._set(s.cheer, cheer * k);
+      // Each output feeds a separate panner. A crest reaches the next
+      // terrace without making a distant campground clap at the same time.
+      const energy = sections?.[s.place];
+      const hands = energy == null ? clap : Math.max(.10 * clap, Math.min(1, .77 * energy) * talk);
+      const voice = energy == null ? cheer : Math.max(.10 * cheer, clamp((energy - .18) * .93, 0, 1) * talk);
+      this._set(s.murmur, murmur * k);
+      this._set(s.worry, worry);
+      this._set(s.clap, hands * k * (p.camp ? .6 : 1));
+      this._set(s.cheer, voice * k);
       this._set(s.cut, (12500 / (1 + d / 70)) * (1 - 0.72 * cockpit));
     }
   }

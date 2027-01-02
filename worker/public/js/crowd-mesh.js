@@ -32,6 +32,7 @@ import { GRASP_GLSL } from "./people-grasp.js";
 import { LIP_GLSL } from "./people-lips.js";
 import { assignFaces, createNearPeople } from "./people-near.js";
 import { startFirst } from "./loader.js";
+import { Audience } from "./race-crowds.js";
 import { CrowdPhones } from "./crowd-phones.js";
 import { HAZARD_PARS, MAX_HAZARDS } from "./crowd-hazards.js";
 
@@ -746,7 +747,7 @@ function eyeLevel(r) {
   if (mode === 2) return r[1] + 0.115 * scale + neck;
   return r[1] + (0.845 - 0.030 * ((r[4] * 131.7) % 1)) * scale + neck;
 }
-const REC = 20; // floats per record: iA world x y z yaw | iB seed group flags scale | iC shirt trim trousers skin | iD hair u halfLength slopes | iE seat kinds girth hat
+const REC = 20; // floats per record: iA world x y z yaw | iB seed group flags scale | iC shirt trim trousers skin | iD hair u halfLength-or-section slopes | iE seat kinds girth hat
 
 const CROWD_VERTEX = /* glsl */ `
 ${CROWD_GLSL.pars}
@@ -762,6 +763,7 @@ attribute vec4 iE;
 uniform float uWindTime;
 uniform float uCrowdFlagPhase;
 uniform float uCrowdCheer;
+uniform highp sampler2D uCrowdSections;
 uniform float uFlagMode;
 uniform float uCrowdWet;
 uniform float uCrowdShock;
@@ -851,7 +853,15 @@ void crowdDrive(float seed, int fl, float scl) {
   float broadcast = max(uCrowdCheer, 0.0) * response.z;
   if (mobile) broadcast *= .82;
   else if (!holder) broadcast *= .20 + .80 * burst;
-  float cheer = max(broadcast, response.y) * interest, hush = clamp(-uCrowdCheer, 0.0, 1.0);
+  // One record per stretch of seats, shared at all three distances.
+  // Quick witnesses turn first, friends rise a little later. A few
+  // film the pass or stay seated. Ignore a race cue during an alarm.
+  int block = int(-iD.z) - 1;
+  vec4 section = block < 0 ? vec4(0.0, 0.0, 0.0, iD.z) : texelFetch(uCrowdSections, ivec2(0, block), 0);
+  float lag = holder ? h5 : .64 * h3 + .36 * fract(iB.y * 37.0);
+  float backing = mix(section.x, section.y, lag) * response.z;
+  backing *= (holder ? 1.0 : (.60 + .40 * burst)) * (mobile ? .85 : 1.0);
+  float cheer = max(max(broadcast, response.y), backing) * interest, hush = clamp(-uCrowdCheer, 0.0, 1.0);
   // Somebody has been badly hurt: silence spreads from there, and after a while people sit down.
   float mourn = clamp(uCrowdMourn.w, 0.0, 1.0) * (1.0 - smoothstep(uCrowdMourn.z - 16.0, uCrowdMourn.z, distance(wp.xz, uCrowdMourn.xy) + 12.0 * h5));
   hush = max(hush, mourn); cheer *= 1.0 - mourn;
@@ -875,8 +885,20 @@ void crowdDrive(float seed, int fl, float scl) {
     float w = s * s * s * s;
     look += d / dist * w;
     wSum += w;
-    best = max(best, s);
+    best = max(best, block >= 0 ? .30 * s : s);
     passing = max(passing, near * loud);
+  }
+  // The nearest four cars may be a long way behind the leader.
+  if (section.z > .005) {
+    vec3 at = texelFetch(uCrowdSections, ivec2(1, block), 0).xyz;
+    vec3 d = at + vec3(0.0, .60, 0.0) - eye;
+    float weight = section.z * (.48 + 1.7 * backing);
+    look += d * (weight / max(1.0, length(d)));
+    wSum += weight;
+    // Ease the turn over the approach and let the gaze travel with
+    // the car. The old near-car ramp was much shorter than a glance.
+    best = max(best, (.223 + h1 * .022) * section.z);
+    passing = max(passing, section.z);
   }
   look /= wSum;
 
@@ -990,7 +1012,7 @@ void crowdDrive(float seed, int fl, float scl) {
     gMove.y = side * shift * su + shift * 0.30 * so;
   }
   // Past the end of the row they have left.
-  gGone = max(gGone, smoothstep(0.0, 0.7, abs(iD.y + side * shift) - iD.z) * step(0.3, shift));
+  gGone = max(gGone, smoothstep(0.0, 0.7, abs(iD.y + side * shift) - section.w) * step(0.3, shift));
   run = smoothstep(0.04, 1.12, abs(speed));
   // A fast start can reach full stride while still above the seat pan.
   // Blend the rise and pivot over the first step, in either direction.
@@ -2933,8 +2955,10 @@ export function createCrowdSystem({
   const mourn = { value: new THREE.Vector4(0, 0, 0, 0) }, glad = { value: new THREE.Vector4(0, 0, 100, 0) };
   const watch = { value: new THREE.Vector4(0, 0, 0, 0) };
   const look = { value: new THREE.Vector4(0, 0, 0, 0) }, beat = { value: V4() }, rates = { value: V4() }, lod = { value: new THREE.Vector4(NEAR_R, MID_R, 150, 0) };
+  const audience = new Audience();
+  const sections = new THREE.DataTexture(new Float32Array(8), 2, 1, THREE.RGBAFormat, THREE.FloatType);
   const uniforms = {
-    uCrowdAtlas: { value: crowdAtlas() },
+    uCrowdAtlas: { value: crowdAtlas() }, uCrowdSections: { value: sections },
     uWindTime: windUniform, uCrowdFlagPhase: flagPhaseUniform || windUniform, uCrowdCheer: cheerUniform,
     uFlagMode: flagModeUniform || { value: 0 }, uCrowdWet: wetUniform, uCrowdNight: WORLD_ATMO?.uNightLampStrength || { value: 0 },
     uCrowdShock: react.uCrowdShock, uCrowdWave: react.uCrowdWave, uCrowdWaveAxis: react.uCrowdWaveAxis,
@@ -3018,6 +3042,8 @@ export function createCrowdSystem({
   let version = 0; // bumped when records change
 
   function addVenue(v, name) {
+    // Match the midpoint the banner carriers use in the pose shader.
+    audience.seat(v, r => r[13] + ((r[6] & F.BANNER) ? (r[5] - .5) * 2 * BANNER_HALF : 0));
     const g = new THREE.Group();
     g.name = name;
     g.matrixAutoUpdate = false;
@@ -3542,6 +3568,7 @@ export function createCrowdSystem({
 
   /** Once per frame, before drawing. Everything here is arithmetic on existing numbers. */
   function update() {
+    audience.bind(sections);
     const now = windUniform.value;
     const dt = last === null ? 0 : Math.max(0, Math.min(0.1, now - last));
     last = now;
@@ -3625,7 +3652,7 @@ export function createCrowdSystem({
   }
 
   return {
-    group,
+    group, audience,
     /** Warm the shared crowd program before the first stand comes into view. */
     slow: [nearPool.mesh],
     uniforms: { react, cars, carVel, clear, look, beat, watch, heat, heatInfo, heatN, flight, flightK, flightN },
@@ -3646,6 +3673,7 @@ export function createCrowdSystem({
       group.removeFromParent();
       group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
       for (const m of mats) m.dispose();
+      sections.dispose();
       phones.dispose();
     },
     stats,

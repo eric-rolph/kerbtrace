@@ -514,3 +514,89 @@ export function checkReactions(gl, probe, stand, people, idle) {
   return { near, mid, far, farReleased, farJump, trackside, released, poses, chair, cheer, terraces, witness, settled, flights, onset: spread(start), recovery: spread(end),
     standGap, trackGap, heldDrift, upperDeck, maxStep, hidden, spacing, hillside, laneGap, jump, resumed, largest };
 }
+
+// Feed the actual seat poses a pass. The car is not one of the four
+// closest to the player. Nobody in the remote stand has a view of it.
+export async function checkRaceCrowds(gl, probe, source) {
+  const { Audience } = await import("/js/race-crowds.js");
+  const seats = 256, sections = 6, count = seats * (sections + 1);
+  const all = Array.from({length: count}, (_, i) => i);
+  const seed = i => (.171 + i * .618033989) % 1;
+  const pitch = i => i % 25 * .62 - 7.4;
+  const p = probe(source, `
+    gClose = true;
+    crowdDrive(iB.x, int(iB.z), iB.w);
+    result = vec4(gHip.y, max(gArmR.x,gArmL.x), gHeadYaw+gTwist+gTurn, gJoin > .60 && gHands.y > .235 ? 2.0 : gRecord);
+  `, count);
+  const a = new Audience();
+  const row = { base: [0, 0, 0], right: [1,0,0], fwdOut: [0,0,-1], halfL: 48, items: [] };
+  a.seat(row, () => 0);
+  a.seat({ ...row, base: [720, 0, 0], halfL: 8 }, () => 0);
+  const tex = { image: {}, dispose() {} };
+  a.bind(tex);
+  const at = i => a.blocks[Math.floor(i / seats)].x + pitch(i);
+  p.set("iA", all.flatMap(i => [at(i), 0, -.75 * Math.floor((i%seats)/25), 0]));
+  p.set("iB", all.flatMap(i => [seed(i), seed(i >> 2), 4, 1]));
+  p.set("iD", all.flatMap(i => [0, pitch(i), -1 - Math.floor(i / seats), 2048 * 4097]));
+  p.set("iE", [0,0,0,0]);
+  p.uniform("uCrowdLod", 20, 85, 400, 0);
+  p.uniform("cameraPosition", 0, 1, 42);
+  p.uniform("uCrowdKind", 1);
+  for (let i = 0; i < 4; i++) p.uniform("uCrowdCars[" + i + "]", 0, -9999, 0, -1);
+  const t = gl.createTexture(), height = a.blocks.length;
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, height, 0, gl.RGBA, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.uniform1i(gl.getUniformLocation(p.program, "uCrowdSections"), 1);
+  function run(power, speed, near = false) {
+    a.clear();
+    const cars = [{ x: -145, y: 0, z: 24 }], interest = [power];
+    const people = a.blocks.map(() => ({ standing: 0, hands: 0, when: 0, tail: 0, filming: 0, claps: 0 }));
+    const up = new Set(), loud = new Set();
+    const clapping = new Set();
+    let jump = 0, neck = 0, together = 0, previous;
+    const duration = 280 / speed + 5;
+    for (let k = 0; k < duration * 24; k++) {
+      const time = k / 24;
+      cars[0].x = -145 + time * speed;
+      if (near) {
+        p.uniform("uCrowdCars[0]",cars[0].x,0,24,speed);
+        p.uniform("uCrowdCarVel[0]",speed,0,0,0);
+      }
+      a.follow(time, cars, interest);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, height, gl.RGBA, gl.FLOAT, tex.image.data);
+      const sample = p.sample(time + 10);
+      for (let j = 0; j < people.length; j++) {
+        let n = 0, arms = 0, rise = 0, claps = 0, filming = 0;
+        for (let i = j*seats; i < (j+1)*seats; i++) {
+          const y = sample[i*4];
+          if (previous) neck = Math.max(neck, Math.abs(sample[i*4+2] - previous[i*4+2]));
+          if (previous) jump = Math.max(jump, Math.abs(y-previous[i*4]));
+          if (y > .7) {
+            n++;
+            if (!up.has(i)) rise++;
+            up.add(i);
+          }
+          if (sample[i*4+1] > 1.4) { arms++; loud.add(i); }
+          if (sample[i*4+3] > 1.5) { claps++; clapping.add(i); }
+          else if (sample[i*4+3] > .6) filming++;
+        }
+        const w = people[j];
+        if (n > w.standing) { w.standing = n; w.when = +time.toFixed(2); }
+        w.hands = Math.max(arms,w.hands);
+        w.claps = Math.max(w.claps,claps);
+        w.filming = Math.max(filming,w.filming);
+        w.tail = n;
+        together = Math.max(together, rise);
+      }
+      previous = sample;
+    }
+    return { power, speed, people, together, jump, neck, totalClaps: clapping.size, totalRaised: loud.size, totalUp: up.size };
+  }
+  const answer = { seats, routine: run(68, 55), leader: run(132, 55), comeback: run(159, 55), winner: run(192, 18), close: run(132, 55, true) };
+  gl.deleteTexture(t);
+  gl.activeTexture(gl.TEXTURE0);
+  return answer;
+}

@@ -273,6 +273,68 @@ describe("CrowdLife contract and budgets", () => {
     expect(cl.root.children.every((m) => m.receiveShadow)).toBe(true);
   });
 
+  it("seats people in a paused replay without spending any race or rescue time", () => {
+    for (const name of TRACKS) {
+      const { cl, ctx, line } = rig(name);
+      drive(ctx, line, 0, 0);
+      const medicine = { step: vi.fn() };
+      cl.medical = medicine;
+      ctx.paused = true;
+      const opening = [];
+      for (let seed = 0; seed < 6; seed++) {
+        cl.reset();
+        const frame = cl._frame;
+        cl.update(0, ctx, true);
+        expect(cl._time).toBe(0);
+        expect(cl._frame).toBe(frame);
+        expect(ctx.paused).toBe(true);
+        expect(nonFinite(cl)).toBe(0);
+        const fans = activeActors(cl);
+        opening.push(fans.length);
+        for (const a of fans) {
+          // Different people start at different phases of the same clip.
+          expect(a.time).toBe(a.seed * 40);
+          expect(a.gestureMemory.every(Number.isFinite)).toBe(true);
+        }
+        const poses = mesh(cl, "torsos").instanceMatrix.array.slice();
+        const started = cl.stats.vignettesStarted;
+        const clocks = fans.map(a => [a.time, a.actT]);
+        cl.update(.05, ctx, true);
+        expect(fans.map(a => [a.time, a.actT])).toEqual(clocks);
+        expect(cl.stats.vignettesStarted).toBe(started);
+        expect(mesh(cl, "torsos").instanceMatrix.array).toEqual(poses);
+      }
+      expect(medicine.step).not.toHaveBeenCalled();
+      expect(Math.min(...opening), name).toBeGreaterThan(0);
+      expect(Math.max(...opening), name).toBeGreaterThan(10);
+      ctx.paused = false;
+      run(cl, ctx, .5);
+      expect(cl._time).toBeCloseTo(.5, 8);
+      expect(medicine.step).toHaveBeenCalledTimes(30);
+      expect(nonFinite(cl)).toBe(0);
+      cl.dispose();
+    }
+  });
+
+  it("never ages an emergency or clears a reaction while filling an opening picture", () => {
+    const runStart = opening => {
+      const { cl, ctx, line } = rig();
+      drive(ctx, line, 0, 0);
+      cl.reset();
+      cl.notify("fire", { id: 71, pos: ctx.carPos.clone(), radius: 2, durationSec: 12 });
+      cl.notify("crash", { pos: ctx.carPos.clone(), severity: 1.3, nearStand: true, devastating: true });
+      cl.update(DT, ctx, opening);
+      run(cl, ctx, 29 * DT);
+      const state = [cl._time, cl._shock, cl._panic, cl._frame, cl.stats.fires, cl.stats.vignettesStarted,
+        ...cl._hazards.map(h => [h.active, h.age, h.gap]), ...activeActors(cl).map(a => [a.x, a.y, a.z, a.time])];
+      expect(cl._time).toBeCloseTo(.5, 8);
+      expect(nonFinite(cl)).toBe(0);
+      cl.dispose();
+      return state;
+    };
+    expect(runStart(true)).toEqual(runStart(false));
+  });
+
   it("freezes when paused and re-staffs an empty stand with settle()", () => {
     const { cl, ctx } = rig();
     run(cl, ctx, 6);
@@ -1489,7 +1551,7 @@ describe("CrowdLife and a car that leaves the road", () => {
 
 describe("CrowdLife watching the race", () => {
   /** Two dozen people along a straight stretch of the road and what they do each time a car goes by. */
-  const passes = (n, { rival = false, caution = false } = {}) => {
+  const passes = (n, { rival = false, caution = false, support, speed = 48 } = {}) => {
     const { cl, ctx, line } = rig("gp", { seed: 21 });
     noDirector(cl);
     const people = [], c = new THREE.Vector3(), q = new THREE.Vector3(), seen = new Set();
@@ -1504,13 +1566,25 @@ describe("CrowdLife watching the race", () => {
       people.push({ a, h, looks: 0, on: false, act: a.act });
     }
     let lead = 0, looks = 0, cheers = 0, full = 0;
+    if (support != null) {
+      // No rival in the player's four closest slots. The last entrant
+      // reaches the line of people while the camera car is far away.
+      const cars = Array(22), interest = new Uint8Array(22);
+      cars[21] = c;
+      interest[21] = support;
+      ctx.audience = { active: true, count: 22, time: 0, cars, interest };
+    }
     ctx.caution = caution;
     for (let p = 0; p < n; p++) {
       for (const w of people) { w.on = false; w.cheer = false; }
       run(cl, ctx, 9, (t) => {
-        const s = mid + (t - 5) * 48;
+        const s = mid + (t - 5) * speed;
         line.at(s, c);
-        if (rival) { ctx.rivals = [{ pos: c.clone(), speed: 48 }]; ctx.carPos.set(5000, 0, 5000); ctx.carSpeed = 0; } else { ctx.carPos.copy(c); ctx.carSpeed = 48; }
+        if (ctx.audience) {
+          ctx.audience.time = p * 9 + t;
+          ctx.carPos.set(5000, 0, 5000);
+          ctx.carSpeed = 0;
+        } else if (rival) { ctx.rivals = [{ pos: c.clone(), speed: 48 }]; ctx.carPos.set(5000, 0, 5000); ctx.carSpeed = 0; } else { ctx.carPos.copy(c); ctx.carSpeed = 48; }
         ctx.camPos.set(c.x, c.y + 40, c.z); ctx.camFwd.set(0, -1, 0);
         for (const w of people) {
           if (w.a.gazeT > 0 && w.a.gazeWait <= 0 && w.a.gazeCar && !w.on) { w.on = true; w.looks++; looks++; if (t < 5) lead++; }
@@ -1525,6 +1599,20 @@ describe("CrowdLife watching the race", () => {
     }
     return { share: looks / (n * people.length), lead: lead / looks, cheers: cheers / (n * people.length), full, kinds: seen.size, people };
   };
+
+  it("follows a comeback and a slow winner outside the local hazard list", () => {
+    const quiet = passes(5, { support: 0 });
+    const middle = passes(12, { support: 68 });
+    const comeback = passes(12, { support: 159 });
+    const winner = passes(8, { support: 192, speed: 9 });
+    const yellow = passes(5, { support: 192, speed: 9, caution: true });
+    expect(quiet.share).toBe(0);
+    expect(middle.share).toBeGreaterThan(.55);
+    expect(comeback.cheers).toBeGreaterThan(middle.cheers + .05);
+    expect(winner.cheers).toBeGreaterThan(.2);
+    expect(winner.cheers).toBeLessThan(.5); // workers keep their hands free
+    expect(yellow.cheers).toBe(0);
+  });
 
   it("mostly looks up, before the car arrives and never everybody at once, for a rival as for the player", () => {
     for (const rival of [false, true]) {
