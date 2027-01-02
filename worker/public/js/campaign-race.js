@@ -25,7 +25,7 @@ export function calendar(c) {
   return list.slice(0, c.rounds).map((x, n) => {
     const wet = r(), clock = r(), rain = x.rainShare ?? 0.15;
     return {
-      n: n + 1, circuitId: x.id, name: x.name, venue: x.venue, laps: clamp(Math.round((c.raceKm * 1000) / x.lengthM), 8, 24), weather: wet < 0.6 * rain ? "wet" : wet < 1.3 * rain ? "changing" : "dry",
+      n: n + 1, circuitId: x.id, name: x.name, venue: x.venue, laps: clamp(Math.round((c.raceKm * 1000) / x.lengthM), 3, 99), weather: wet < 0.6 * rain ? "wet" : wet < 1.3 * rain ? "changing" : "dry",
       time: clock < 0.65 ? "day" : clock < 0.85 ? "evening" : "night", sprint: false, done: n < c.round,
     };
   });

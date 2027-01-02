@@ -3201,6 +3201,7 @@ body:has(#championship[open]) #grid > * { visibility:hidden }
 .csOffer span,.csOffer small { display:block; font-weight:400; line-height:1.4 }
 .csOffer small { margin-top:10px; color:var(--muted) }
 .csChoice { display:grid; grid-template-columns:90px minmax(0,460px); align-items:center; margin:10px 0 }
+#championship .csUnder { margin:-4px 0 12px 90px }
 .csHub { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,25vw); gap:clamp(18px,2.6vw,48px); align-items:start }
 .csMain { display:grid; gap:clamp(16px,2.4vh,28px) }
 .csNext { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px; align-items:center; padding:clamp(16px,1.8vw,30px); border-radius:6px; background:linear-gradient(105deg,#1b2a3ddb,#142031db) }
@@ -3245,8 +3246,11 @@ body:has(#championship[open]) #grid > * { visibility:hidden }
 .csSure { padding:16px 20px; margin-bottom:18px; border-radius:5px; background:#3b2020; border:1px solid #ff8d7e73 }
 .csSure .csActions { margin-top:10px }
 /* On the grid of a championship race the calendar has decided what a single race lets you choose */
-body.championship :is(#liveryPicker,#pickCircuit,#rcGridSize,#rcLaps,#rcFormat,#rcMore,#rcGoalRow,#rcWeekendNew) { display:none }
-body.championship .rcRow:has(> #rcLaps, > #rcFormat),body.championship .rcInline:has(> #rcGridSize) { display:none }
+body.championship :is(#liveryPicker,#pickCircuit,#rcMore,#rcGoalRow,#rcWeekendNew) { display:none }
+body.championship .rcRow:has(> #rcTime, > #rcEvent, > #rcStyle),body.championship .rcInline:has(> #rcGridSize) { display:none }
+.rcRow.changed .rcLbl { color:var(--accent) }
+#rcMore .rcLbl { white-space:nowrap; font-size:12px; letter-spacing:-.01em }
+#rcReset { margin-top:8px }
 @media(max-width:900px) {
   .csHub { grid-template-columns:1fr }
   .csChoice { grid-template-columns:70px minmax(0,1fr) }
