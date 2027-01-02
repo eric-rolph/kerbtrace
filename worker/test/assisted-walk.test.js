@@ -18,3 +18,9 @@ it.each(["leg", "dizzy"])("slow steps, the supporting knee nearly straight, a fo
     expect(r.hand[1]).toBeLessThan(2); // cm from a helping hand to the sleeve it holds
   }
 }, 120_000);
+
+it("at the door of the medical car the doctor's hand lies on his shoulder, and the door waits for the hand that shuts it", async () => {
+  const R = await rig("gp"), rows = audit(R, CASES.find((c) => c[0] === "dizzy"), { seconds: 60 }).filter((r) => r.phase === "into the medical car"), of = (who) => rows.find((r) => r.who === who);
+  expect(of("doc").hand[1]).toBeLessThan(8); // cm at the worst moment; 34 while he reached for the head
+  expect(of("aid").hand[0]).toBeLessThan(10); // 95 % of the time; 13 to 18 while the door ran ahead of him
+}, 120_000);
