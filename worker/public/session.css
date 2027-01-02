@@ -2677,19 +2677,20 @@ body.practice-page :is(#event,#vehicle,#drive,#howTo) { display:none!important }
 body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white-space:nowrap }
 
 /* Loading: pictures of the race, and the name of the game painted by a car that drives along its kerb.
-   Everything moves by transform and opacity alone, so it goes on while the page itself is busy. */
+   Everything moves by transform and opacity alone, so it goes on while the page itself is busy. No blending and no
+   filters, and the shade is part of each picture: without a graphics card every layer of this costs loading time. */
 .loading #splash, .unveiling #splash { --word:min(90vw,150vh); display:block; position:fixed; inset:0; z-index:20; overflow:hidden; background:#070b13; contain:strict }
 #splash .shots, #splash .shots i { position:absolute; inset:0 }
-#splash .shots i { background:center/cover; opacity:0; animation:loadCut 12.8s step-end infinite, loadPan 12.8s linear infinite; will-change:transform,opacity }
-#splash .shots i:nth-child(1) { background-image:url("media/load-1.webp"); opacity:1; --go:scale(1.14) translateX(-2%); animation-name:none,loadPan }
-#splash .shots i:nth-child(2) { background-image:url("media/load-2.webp"); --come:scale(1.13) translateX(2.4%); --go:scale(1.04) translateX(-2%); --at:.25; animation-delay:3.2s }
-#splash .shots i:nth-child(3) { background-image:url("media/load-3.webp"); --come:scale(1.02); --go:scale(1.15) translateY(1.5%); animation-delay:6.4s }
-#splash .shots i:nth-child(4) { background-image:url("media/load-4.webp"); --come:scale(1.15) translateX(-2.4%); --go:scale(1.05) translateX(1.8%); animation-delay:9.6s }
+#splash .shots { --shade:linear-gradient(0deg,#060a12f5,#060a12b8 36%,#060a1230 64%,#060a1200 78%),linear-gradient(180deg,#060a12a6,#060a1200 32%) }
+#splash .shots i { background-position:center; background-size:cover; opacity:0; animation:loadCut 12.8s step-end infinite, loadPan 12.8s linear infinite }
+#splash .shots i:nth-child(1) { background-image:var(--shade),url("media/load-1.webp"); opacity:1; --go:scale(1.14) translateX(-2%); animation-name:none,loadPan }
+#splash .shots i:nth-child(2) { background-image:var(--shade),url("media/load-2.webp"); --come:scale(1.13) translateX(2.4%); --go:scale(1.04) translateX(-2%); animation-delay:3.2s }
+#splash .shots i:nth-child(3) { background-image:var(--shade),url("media/load-3.webp"); --come:scale(1.02); --go:scale(1.15) translateY(1.5%); animation-delay:6.4s }
+#splash .shots i:nth-child(4) { background-image:var(--shade),url("media/load-4.webp"); --come:scale(1.15) translateX(-2.4%); --go:scale(1.05) translateX(1.8%); animation-delay:9.6s }
 @keyframes loadCut { 0% { opacity:1 } 25%,100% { opacity:0 } }
 @keyframes loadPan { 0% { transform:var(--come,scale(1.03)) } 25%,100% { transform:var(--go,none) } }
-#splash .shots::after { content:""; position:absolute; inset:0; background:linear-gradient(0deg,#060a12f5,#060a12b8 34%,#060a1230 62%,#060a1200 76%),linear-gradient(180deg,#060a12a6,#060a1200 30%) }
 /* A red and white slash runs across at every cut */
-#splash .slash { position:absolute; inset:-10% 0; width:34vw; transform:translateX(-60vw) skewX(-15deg); background:linear-gradient(90deg,#e62f2400,#e62f24 46% 62%,#fff 62% 70%,#e62f24 70% 74%,#fff0 74%); animation:loadSlash 3.2s linear infinite; mix-blend-mode:screen; opacity:.85; will-change:transform }
+#splash .slash { position:absolute; inset:-10% 0; width:34vw; transform:translateX(-60vw) skewX(-15deg); background:linear-gradient(90deg,#e62f2400,#e62f24 46% 62%,#fff 62% 70%,#e62f24 70% 74%,#fff0 74%); animation:loadSlash 3.2s linear infinite; opacity:.9 }
 @keyframes loadSlash { 0% { transform:translateX(34vw) skewX(-15deg) } 9% { transform:translateX(125vw) skewX(-15deg) } 9.1%,90.9% { transform:translateX(-60vw) skewX(-15deg) } 91% { transform:translateX(-60vw) skewX(-15deg) } 100% { transform:translateX(34vw) skewX(-15deg) } }
 
 #loadCircuit { position:absolute; top:max(4.4vh,env(safe-area-inset-top)); left:5vw; right:5vw; display:flex; justify-content:space-between; align-items:flex-start; animation:loadIn .5s cubic-bezier(.16,.8,.3,1) both }
@@ -2697,25 +2698,27 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
 #loadCircuit > div { display:grid; gap:6px }
 #loadName { font:italic 800 clamp(28px,4.2vw,74px)/.92 Barlow,"Arial Narrow",sans-serif; text-transform:uppercase; text-shadow:0 2px 18px #0009 }
 #loadFacts { font:700 clamp(13px,1.1vw,19px)/1.2 "JetBrains Mono",monospace; color:#e3eaf5; text-shadow:0 1px 8px #000a }
-#splash #loadMap { width:min(24vw,290px); height:min(22vh,190px); overflow:visible; filter:drop-shadow(0 2px 10px #0009) }
+#splash #loadMap { width:min(24vw,290px); height:min(22vh,190px); overflow:visible }
 #loadMap path { fill:none; stroke:#070d18cc; stroke-width:9; stroke-linejoin:round } #loadMap path + path { stroke:#f4f8ff; stroke-width:3.6 }
 #loadMap circle { fill:var(--red); stroke:#fff; stroke-width:2; will-change:transform }
 
 #loadWord { position:absolute; left:50%; bottom:calc(8.5vh + env(safe-area-inset-bottom)); width:var(--word); margin-left:calc(var(--word) / -2); transform:skewX(-7deg) }
 #loadWord svg { display:block; width:100%; overflow:visible }
 #loadWord .bare { fill:#ffffff12; stroke:#ffffff70; stroke-width:.7 }
-#loadWord .paint { position:absolute; inset:0 0 auto; overflow:hidden; padding-top:2%; margin-top:-2% }
+#loadWord .paint { position:absolute; z-index:1; inset:0 0 auto; overflow:hidden; padding-top:2%; margin-top:-2% }
 #loadWord [data-run] { transform:translateX(0); will-change:transform }
-#loadWord [data-run=paint] { overflow:hidden; transform:translateX(-100%); border-right:max(2px,.18vw) solid #fff } #loadWord [data-run=still] { transform:translateX(100%) }
-#loadWord [data-run=car] { position:absolute; left:0; bottom:0; width:100%; pointer-events:none }
-#loadWord img { position:absolute; right:100%; bottom:calc(var(--word) * .004); width:calc(var(--word) * .25); height:auto; margin-right:calc(var(--word) * -.014); transform:skewX(7deg); filter:drop-shadow(0 .5vw .5vw #000b) }
+#loadWord [data-run=paint] { overflow:hidden; transform:translateX(-100%); } #loadWord [data-run=still] { transform:translateX(100%) }
+#loadWord [data-run=car] { position:absolute; z-index:2; left:0; bottom:0; width:100%; pointer-events:none }
+#loadWord img { position:absolute; right:100%; bottom:calc(var(--word) * .004); width:calc(var(--word) * .25); height:auto; margin-right:calc(var(--word) * -.014); transform:skewX(7deg) }
 /* What the speed leaves behind it */
 #loadWord [data-run=car]::before { content:""; position:absolute; right:calc(100% + var(--word) * .22); bottom:calc(var(--word) * .018); width:calc(var(--word) * .36); height:calc(var(--word) * .034); background:linear-gradient(90deg,#ff433700,#ff4337cc) 0 12%/100% 9% no-repeat,linear-gradient(90deg,#fff0,#ffffffb8) 100% 46%/72% 6% no-repeat,linear-gradient(90deg,#ff433700,#ff4337aa) 100% 86%/86% 8% no-repeat; animation:loadRush .34s ease-in-out infinite alternate; transform-origin:100% 50%; will-change:transform }
 @keyframes loadRush { from { transform:scaleX(.82) } to { transform:scaleX(1.06) } }
 /* The kerb itself: bare concrete, painted red and white as far as the car has come */
-#loadBar { height:calc(var(--word) * .0135); margin-top:calc(var(--word) * .063); position:relative; overflow:hidden; isolation:isolate; background:#3a414e; border-radius:1px }
-#loadBar i { display:block; height:100%; background:#fff; transform:scaleX(0); transform-origin:0 50%; will-change:transform }
-#loadBar::after { content:""; position:absolute; inset:0; mix-blend-mode:multiply; background:repeating-linear-gradient(106deg,#e62f24 0 calc(var(--word) * .026),#fff calc(var(--word) * .026) calc(var(--word) * .052)) }
+#loadBar { height:calc(var(--word) * .0135); margin-top:calc(var(--word) * .063); position:relative; overflow:hidden; border-radius:1px; background:repeating-linear-gradient(106deg,#4b1717 0 calc(var(--word) * .026),#454c59 calc(var(--word) * .026) calc(var(--word) * .052)) }
+/* A thin line that runs along with the paint; what is painted lies over it */
+#loadBar i { display:block; height:100%; background:#8b93a4; transform:scaleX(0); transform-origin:0 50%; will-change:transform }
+#loadWord .kerb { height:calc(var(--word) * .0135); margin-top:calc(var(--word) * .063); border-radius:1px; background:repeating-linear-gradient(106deg,#e62f24 0 calc(var(--word) * .026),#fff calc(var(--word) * .026) calc(var(--word) * .052)) }
+#loadWord:has(.stopped) .kerb { opacity:.35 }
 
 #loadLights { position:absolute; left:5vw; bottom:calc(3.2vh + env(safe-area-inset-bottom)); display:flex; gap:7px; padding:5px 7px; border-radius:5px; background:#05080ecc }
 #loadLights i { width:clamp(11px,1.15vw,19px); aspect-ratio:1; border-radius:50%; background:#2a1113; box-shadow:inset 0 0 0 1.5px #ffffff1c; transition:background .08s,box-shadow .08s }
@@ -2725,7 +2728,7 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
 
 /* Lights out: it tears open along the slant of the name */
 .unveiling #splash { pointer-events:none; animation:loadAway .6s cubic-bezier(.7,0,.25,1) both }
-.unveiling #splash .slash { animation:none; transform:none; inset:-10% 0 -10% auto; right:0; width:16vw; opacity:1; mix-blend-mode:normal; background:linear-gradient(105deg,transparent 40%,#e62f24 40% 70%,#fff 70% 78%,transparent 78%) }
+.unveiling #splash .slash { animation:none; transform:none; inset:-10% 0 -10% auto; right:0; width:16vw; opacity:1; background:linear-gradient(105deg,transparent 40%,#e62f24 40% 70%,#fff 70% 78%,transparent 78%) }
 @keyframes loadAway { 0%,14% { transform:none } 100% { transform:translateX(-118vw) skewX(-9deg) } }
 
 @media (max-width:820px), (max-height:560px) {
@@ -2738,6 +2741,8 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
   .loading #status { left:5vw; max-width:90vw; bottom:calc(4.5vh + env(safe-area-inset-bottom))!important }
   #splash #loadMap { width:30vw; height:15vh }
 }
+.fewCores #splash .shots i { animation-name:loadCut,none } .fewCores #splash .shots i:nth-child(1) { animation-name:none }
+.fewCores.fewCores #splash .slash, .fewCores #loadWord [data-run=car]::before { animation:none }
 @media (prefers-reduced-motion:reduce) {
   #splash .shots i { animation:none } #splash .slash, #loadWord [data-run=car]::before { display:none }
 }
