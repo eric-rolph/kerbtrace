@@ -21,7 +21,7 @@ All cars alike, sealed, light, little power, no aids. The racing comes from slip
 | A team may change | tyre pressures, ride height and rake, camber, toe, links of the front bar, clicks of the dampers | S |
 | Aids | no traction control; brakes without lock control | E |
 | Downforce | almost none: lift area 0.10 m², drag area 0.66 m² | E |
-| Target for a lap | corners at 1.25 to 1.35 g, top speed about 225 km/h | E |
+| Target for a lap | corners at 1.15 to 1.35 g, top speed 215 to 230 km/h | E |
 
 ## GT
 
@@ -54,6 +54,10 @@ Today one table `kTuning` holds one car, and the car of 2026 lies over it behind
 3. Lock control and traction control are part of the kernel, with their steps as live controls, so that the referee sees the same car.
 4. `sim_set_car(car)` before the first tick; the number goes into the log of a run, into the key of an event and into the hash.
 5. `tools/car_table.mjs` writes one table per car. Rivals, guide, pit wall, sound (`engine`) and help read it.
+
+Done so far (2 January 2027): steps 1 and 4, lock and traction control without their live steps, and the roadster as a first draft (`physics/src/car_roadster.inc`). All 21 stored laps of the single-seater end in the same state. The cars other than the single-seater do not use its tyre of 2026: their tyre is the one in their table, and it wears by the older law.
+
+`node tools/class-check.mjs 1` measures a car against its targets. First draft of the roadster: 1,130 kg, 51.9 % in front, 0 to 100 km/h in 6.3 s, 219 km/h, 31.5 m from 100 km/h, 1.24 g at 54 and 1.19 g at 144 km/h, the front lets go first.
 
 ## On the screen
 

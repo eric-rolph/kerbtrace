@@ -62,11 +62,11 @@
 	.brush_cp = 6.1e6f,
 	.brush_a0 = 0.074f,
 	.brush_fz0 = 2800.0f,
-	.brush_mu_s = 1.43f,
-	.mu_front = 1.00f,
-	.mu_rear = 1.02f,
+	.brush_mu_s = 1.545f,
+	.mu_front = 1.025f,
+	.mu_rear = 1.000f,
 	.stiff_front = 1.00f,
-	.stiff_rear = 1.08f,
+	.stiff_rear = 1.02f,
 	.brush_mu_k_ratio = 0.78f,
 	.brush_stribeck = 1.60f,
 	.brush_stribeck_vel = 0.55f,
@@ -121,8 +121,8 @@
 	.shock_max = 260.0f,
 	.shift_push = 14.0f,
 
-	.arb_front = 27000.0f,
-	.arb_rear = 9000.0f,
+	.arb_front = 19000.0f,
+	.arb_rear = 12500.0f,
 
 	.k_load = 0.120f,
 	.load_clamp_lo = 0.70f,
@@ -132,7 +132,7 @@
 	.relax_tau_max = 0.05f,
 
 	// 67 % in front; the full pedal locks the front wheels first, at any speed.
-	.brake_torque_front = 1800.0f,
+	.brake_torque_front = 1850.0f,
 	.brake_torque_rear = 800.0f,
 	.brake_rear_hold = 800.0f,
 	.brake_rear_aero = 0.0f,

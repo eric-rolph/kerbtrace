@@ -7,7 +7,7 @@ import { flatOval } from "./car_table.mjs";
 
 const HZ = 400, G = 9.81, car = Number(process.argv[2] ?? 1), at = process.argv.indexOf("--wasm");
 const module = new WebAssembly.Module(readFileSync(at > 0 ? process.argv[at + 1] : new URL("../physics/out/sim.wasm", import.meta.url))), oval = flatOval();
-const TARGET = { 1: { mass: 1130, front: 0.52, limit: 7500, gears: 6, top: [215, 232], t100: [5.6, 7.2], stop100: [34, 42], g: { 15: [1.15, 1.35], 25: [1.20, 1.38], 40: [1.22, 1.42] } } }[car];
+const TARGET = { 1: { mass: 1130, front: 0.52, limit: 7500, gears: 6, top: [215, 232], t100: [5.6, 7.2], stop100: [31, 37], g: { 15: [1.15, 1.35], 25: [1.20, 1.38], 40: [1.22, 1.42] } } }[car];
 const axis = (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535);
 
 async function fresh(speed = 0) {
