@@ -2741,6 +2741,8 @@ body:has(#board:not([hidden])) #drive { font-size:clamp(19px,1.72vw,30px); white
   .loading #status { left:5vw; max-width:90vw; bottom:calc(4.5vh + env(safe-area-inset-bottom))!important }
   #splash #loadMap { width:30vw; height:15vh }
 }
+.fewCores #splash .shots i { animation-name:loadCut,none } .fewCores #splash .shots i:nth-child(1) { animation-name:none }
+.fewCores.fewCores #splash .slash, .fewCores #loadWord [data-run=car]::before { animation:none }
 @media (prefers-reduced-motion:reduce) {
   #splash .shots i { animation:none } #splash .slash, #loadWord [data-run=car]::before { display:none }
 }

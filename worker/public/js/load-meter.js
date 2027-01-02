@@ -102,6 +102,8 @@ class LoadMeter {
     this.bar = document.querySelector("#loadBar i");
     this.movers = [[this.bar, scale], ...[...document.querySelectorAll?.("#splash [data-run]") ?? []].map((e) => [e, RUNS[e.dataset.run]])];
     this.lights = document.querySelector("#loadLights");
+    // Few processor cores need them all for the loading itself: then the pictures only change, they do not move (session.css)
+    document.documentElement?.classList.toggle("fewCores", navigator.hardwareConcurrency <= 4);
     this.curve = new LoadCurve();
     this.over = !this.bar;
     this.hidden = document.hidden;
