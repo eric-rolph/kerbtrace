@@ -193,10 +193,10 @@ export class LiftRig {
     if (t > 4.75 && this.state === 4) { this.state = 1; this.carrier = c.id; this.hand = "R"; this.hank.fill(1e6); this.stowT = 0; this.a.whole = this.b.whole = true; const x = c.px - k * 0.165, y = c.py + 1.47 * c.scale, z = c.pz + s * 0.165; this.a.lay(x, y, z, x + s * 0.15, y - 0.8, z + k * 0.15, 0.94); this.b.lay(x, y, z, x - s * 0.15, y - 0.8, z - k * 0.15, 0.94); this.a.pin(1, false); this.b.pin(1, false); }
     if (t < 5.1) return false; this.rd.cast.castPose?.(c.h, null); return true;
   }
-  /** The rope comes in arm over arm once the knot is off. */
+  /** The rope comes in arm over arm once the knot is off. Keep the pull short beside the crane. */
   gather(c, k, dt) {
     const g = this.guides[k], s = Math.sin(c.yaw), n = Math.cos(c.yaw), p = 0.5 - 0.5 * Math.cos(g.gather * 2 * Math.PI / 0.62), w = 1 - ramp(2.2, 2.6, g.gather);
-    for (let i = 0; i < 2; i++) { const o = i ? T1 : T0, q = i ? -1 : 1, a = i ? p : 1 - p, f = mix(0.22, 0.52, a); set(o, c.px + s * f + n * q * 0.09, c.py + mix(1.0, 1.22, a) * c.scale, c.pz + n * f - s * q * 0.09); }
+    for (let i = 0; i < 2; i++) { const o = i ? T1 : T0, q = i ? -1 : 1, a = i ? p : 1 - p, f = mix(0.22, 0.42, a); set(o, c.px + s * f + n * q * 0.09, c.py + mix(1.0, 1.22, a) * c.scale, c.pz + n * f - s * q * 0.09); }
     this.reach(c, T0, T1, Math.max(0.02, w), 0.03, 0.2); this._fingers(c, w > 0.5 ? "GRIP" : ""); c.act = "GATHERS"; c.hold = -1; const h = p > 0.5 ? T0 : T1; g.tx = h[0]; g.ty = h[1]; g.tz = h[2]; void dt;
     if (g.gather > 2.55) this.rd.cast.castPose?.(c.h, null);
   }
